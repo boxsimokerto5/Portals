@@ -1,0 +1,387 @@
+{
+  "entities": {
+    "TeacherProfile": {
+      "title": "TeacherProfile",
+      "description": "Profil guru pengajar dan kelas aktif di Portal Sekolah.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID Firebase guru pemilik ruang kelas."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Nama lengkap guru."
+        },
+        "schoolName": {
+          "type": "string",
+          "description": "Nama sekolah."
+        },
+        "className": {
+          "type": "string",
+          "description": "Nama kelas yang diampu (mis. Kelas 5A)."
+        },
+        "email": {
+          "type": "string",
+          "description": "Alamat email guru."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp saat profil dibuat (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp saat profil diperbarui (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["userId", "displayName", "schoolName", "className", "createdAt", "updatedAt"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Data murid dalam kelas binaan guru beserta ringkasan kehadiran dan saldo tabungan.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID guru pemilik data."
+        },
+        "name": {
+          "type": "string",
+          "description": "Nama lengkap siswa."
+        },
+        "nis": {
+          "type": "string",
+          "description": "Nomor Induk Siswa."
+        },
+        "className": {
+          "type": "string",
+          "description": "Nama kelas siswa."
+        },
+        "parentName": {
+          "type": "string",
+          "description": "Nama orang tua atau wali murid."
+        },
+        "attendanceToday": {
+          "type": "string",
+          "enum": ["HADIR", "IZIN", "SAKIT", "ALPHA", "BELUM"],
+          "description": "Status kehadiran terbaru hari ini."
+        },
+        "savingsBalance": {
+          "type": "integer",
+          "description": "Saldo tabungan siswa dalam Rupiah."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pembuatan data siswa."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pembaruan terakhir."
+        }
+      },
+      "required": ["userId", "name", "nis", "className", "parentName", "attendanceToday", "savingsBalance", "createdAt", "updatedAt"]
+    },
+    "GradeRecord": {
+      "title": "GradeRecord",
+      "description": "Catatan nilai akademik siswa per mata pelajaran dan penilaian.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID guru penginput nilai."
+        },
+        "studentId": {
+          "type": "string",
+          "description": "ID dokumen siswa."
+        },
+        "studentName": {
+          "type": "string",
+          "description": "Nama siswa untuk tampilan ringkas."
+        },
+        "subject": {
+          "type": "string",
+          "description": "Mata pelajaran."
+        },
+        "assessmentTitle": {
+          "type": "string",
+          "description": "Judul penilaian (mis. UH 1, UTS)."
+        },
+        "score": {
+          "type": "integer",
+          "description": "Nilai yang diperoleh (0-100)."
+        },
+        "maxScore": {
+          "type": "integer",
+          "description": "Nilai maksimal penilaian (1-100)."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Catatan umpan balik guru untuk orang tua."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pembuatan nilai."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pembaruan nilai."
+        }
+      },
+      "required": ["userId", "studentId", "studentName", "subject", "assessmentTitle", "score", "maxScore", "createdAt", "updatedAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Catatan kehadiran harian siswa.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID guru pencatat absensi."
+        },
+        "studentId": {
+          "type": "string",
+          "description": "ID dokumen siswa."
+        },
+        "studentName": {
+          "type": "string",
+          "description": "Nama siswa."
+        },
+        "dateKey": {
+          "type": "string",
+          "description": "Tanggal format YYYY-MM-DD."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["HADIR", "IZIN", "SAKIT", "ALPHA"],
+          "description": "Status kehadiran siswa."
+        },
+        "note": {
+          "type": "string",
+          "description": "Keterangan tambahan kehadiran."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pembuatan absensi."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pembaruan absensi."
+        }
+      },
+      "required": ["userId", "studentId", "studentName", "dateKey", "status", "createdAt", "updatedAt"]
+    },
+    "SavingsTransaction": {
+      "title": "SavingsTransaction",
+      "description": "Mutasi setoran atau penarikan tabungan siswa.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID guru pencatat transaksi."
+        },
+        "studentId": {
+          "type": "string",
+          "description": "ID dokumen siswa."
+        },
+        "studentName": {
+          "type": "string",
+          "description": "Nama siswa."
+        },
+        "txType": {
+          "type": "string",
+          "enum": ["DEPOSIT", "WITHDRAWAL"],
+          "description": "Jenis transaksi tabungan."
+        },
+        "amount": {
+          "type": "integer",
+          "description": "Nominal transaksi dalam Rupiah."
+        },
+        "note": {
+          "type": "string",
+          "description": "Catatan transaksi tabungan."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp transaksi."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pembaruan."
+        }
+      },
+      "required": ["userId", "studentId", "studentName", "txType", "amount", "createdAt", "updatedAt"]
+    },
+    "LiaisonNote": {
+      "title": "LiaisonNote",
+      "description": "Catatan buku penghubung digital antara guru dan orang tua murid.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID guru penulis catatan."
+        },
+        "studentId": {
+          "type": "string",
+          "description": "ID siswa atau all_class untuk seluruh kelas."
+        },
+        "studentName": {
+          "type": "string",
+          "description": "Nama siswa atau Semua Siswa."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["UMUM", "TUGAS", "PRESTASI", "PERHATIAN"],
+          "description": "Kategori catatan penghubung."
+        },
+        "title": {
+          "type": "string",
+          "description": "Judul catatan buku penghubung."
+        },
+        "content": {
+          "type": "string",
+          "description": "Isi catatan untuk orang tua."
+        },
+        "parentAck": {
+          "type": "boolean",
+          "description": "Status apakah sudah dibaca/dikonfirmasi orang tua."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pembuatan catatan."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pembaruan catatan."
+        }
+      },
+      "required": ["userId", "studentId", "studentName", "category", "title", "content", "parentAck", "createdAt", "updatedAt"]
+    },
+    "ChatThread": {
+      "title": "ChatThread",
+      "description": "Utas komunikasi chat kegiatan akademik antara guru dan wali murid.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID guru pemilik ruang chat."
+        },
+        "studentId": {
+          "type": "string",
+          "description": "ID siswa atau class_general untuk grup kelas."
+        },
+        "studentName": {
+          "type": "string",
+          "description": "Nama siswa atau judul grup kelas."
+        },
+        "parentName": {
+          "type": "string",
+          "description": "Nama orang tua atau wali murid."
+        },
+        "lastMessage": {
+          "type": "string",
+          "description": "Cuplikan pesan terakhir."
+        },
+        "unreadCount": {
+          "type": "integer",
+          "description": "Jumlah pesan belum dibaca."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp utas dibuat."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pesan terakhir."
+        }
+      },
+      "required": ["userId", "studentId", "studentName", "parentName", "lastMessage", "unreadCount", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Pesan dalam utas chat komunikasi akademik real-time.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID guru pemilik ruang chat."
+        },
+        "threadId": {
+          "type": "string",
+          "description": "ID utas chat induk."
+        },
+        "senderRole": {
+          "type": "string",
+          "enum": ["TEACHER", "PARENT"],
+          "description": "Peran pengirim pesan."
+        },
+        "senderName": {
+          "type": "string",
+          "description": "Nama tampilan pengirim."
+        },
+        "text": {
+          "type": "string",
+          "description": "Isi pesan teks."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pesan dikirim."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pesan diperbarui."
+        }
+      },
+      "required": ["userId", "threadId", "senderRole", "senderName", "text", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/TeacherProfile" },
+      "description": "Dokumen profil guru dan identitas kelas."
+    },
+    "/users/{userId}/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Subkoleksi daftar siswa di kelas guru."
+    },
+    "/users/{userId}/grades/{gradeId}": {
+      "schema": { "$ref": "#/entities/GradeRecord" },
+      "description": "Subkoleksi nilai akademik siswa."
+    },
+    "/users/{userId}/attendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Subkoleksi catatan kehadiran harian siswa."
+    },
+    "/users/{userId}/savings/{transactionId}": {
+      "schema": { "$ref": "#/entities/SavingsTransaction" },
+      "description": "Subkoleksi mutasi tabungan siswa."
+    },
+    "/users/{userId}/liaisonNotes/{noteId}": {
+      "schema": { "$ref": "#/entities/LiaisonNote" },
+      "description": "Subkoleksi catatan buku penghubung guru-orang tua."
+    },
+    "/users/{userId}/chatThreads/{threadId}": {
+      "schema": { "$ref": "#/entities/ChatThread" },
+      "description": "Subkoleksi utas chat kegiatan akademik."
+    },
+    "/users/{userId}/chatThreads/{threadId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Subkoleksi pesan chat akademik real-time."
+    }
+  }
+}

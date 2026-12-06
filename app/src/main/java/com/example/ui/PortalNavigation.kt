@@ -1,0 +1,635 @@
+package com.example.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.FactCheck
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.automirrored.outlined.FactCheck
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.example.auth.onGoogleSignInClicked
+import com.example.auth.signOutUser
+import com.example.data.model.Student
+import com.example.data.model.UiState
+import com.example.ui.components.PortalModalBottomSheet
+import com.example.ui.screens.AcademicsScreen
+import com.example.ui.screens.AcademicsTab
+import com.example.ui.screens.ChatRoomScreen
+import com.example.ui.screens.ChatThreadsScreen
+import com.example.ui.screens.DashboardScreen
+import com.example.ui.screens.LiaisonScreen
+import com.example.ui.screens.SavingsScreen
+import com.example.ui.screens.StudentDetailSheet
+import com.example.ui.theme.StatusAlpha
+import com.example.ui.viewmodel.TeacherPortalViewModel
+import kotlinx.coroutines.launch
+
+const val ROUTE_DASHBOARD = "dashboard"
+const val ROUTE_ACADEMICS = "academics"
+const val ROUTE_SAVINGS = "savings"
+const val ROUTE_LIAISON = "liaison"
+const val ROUTE_CHAT = "chat"
+const val ROUTE_CHAT_ROOM = "chat_room/{threadId}"
+
+private data class NavTab(
+    val route: String,
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    val testTag: String
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TeacherPortalApp(
+    viewModel: TeacherPortalViewModel,
+    isAuthenticated: Boolean,
+    onSignedOut: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val navController = rememberNavController()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val profileState by viewModel.teacherProfile.collectAsStateWithLifecycle()
+    val studentsState by viewModel.students.collectAsStateWithLifecycle()
+    val gradesState by viewModel.grades.collectAsStateWithLifecycle()
+    val savingsState by viewModel.savingsTransactions.collectAsStateWithLifecycle()
+    val liaisonState by viewModel.liaisonNotes.collectAsStateWithLifecycle()
+    val threadsState by viewModel.chatThreads.collectAsStateWithLifecycle()
+    val messagesState by viewModel.activeMessages.collectAsStateWithLifecycle()
+    val summary by viewModel.dashboardSummary.collectAsStateWithLifecycle()
+    val infoBanners by viewModel.infoBanners.collectAsStateWithLifecycle()
+    val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
+
+    var academicsTab by remember { mutableStateOf(AcademicsTab.ATTENDANCE) }
+    var selectedStudentForDetail by remember { mutableStateOf<Student?>(null) }
+    var showSignOutDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(viewModel) {
+        viewModel.feedbackMessage.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry?.destination?.route ?: ROUTE_DASHBOARD
+    val isInChatRoom = currentRoute.startsWith("chat_room/")
+    val isDashboard = currentRoute == ROUTE_DASHBOARD
+
+    val navTabs = remember {
+        listOf(
+            NavTab(ROUTE_DASHBOARD, "Beranda", Icons.Filled.Home, Icons.Outlined.Home, "nav_dashboard"),
+            NavTab(ROUTE_ACADEMICS, "Akademik", Icons.AutoMirrored.Filled.FactCheck, Icons.AutoMirrored.Outlined.FactCheck, "nav_academics"),
+            NavTab(ROUTE_SAVINGS, "Tabungan", Icons.Filled.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet, "nav_savings"),
+            NavTab(ROUTE_CHAT, "Chat", Icons.AutoMirrored.Filled.Chat, Icons.AutoMirrored.Outlined.Chat, "nav_chat"),
+            NavTab(ROUTE_LIAISON, "Penghubung", Icons.AutoMirrored.Filled.MenuBook, Icons.AutoMirrored.Outlined.MenuBook, "nav_liaison")
+        )
+    }
+
+    fun navigateToTab(route: String) {
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    fun openStudentChat(student: Student) {
+        viewModel.openChatForStudent(student) { threadId ->
+            viewModel.setActiveThread(threadId)
+            navController.navigate("chat_room/$threadId") {
+                launchSingleTop = true
+            }
+        }
+    }
+
+    fun handleCloudAction() {
+        if (isAuthenticated) {
+            showSignOutDialog = true
+        } else {
+            onGoogleSignInClicked(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = {},
+                onAuthError = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+                scope = scope
+            )
+        }
+    }
+
+    val profile = (profileState as? UiState.Success)?.data
+    val students = (studentsState as? UiState.Success)?.data.orEmpty()
+    val grades = (gradesState as? UiState.Success)?.data.orEmpty()
+    val liaisonNotes = (liaisonState as? UiState.Success)?.data.orEmpty()
+    val threads = (threadsState as? UiState.Success)?.data.orEmpty()
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isWideScreen = maxWidth >= 700.dp
+
+        Row(modifier = Modifier.fillMaxSize()) {
+            if (isWideScreen && !isInChatRoom) {
+                NavigationRail(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.fillMaxHeight()
+                ) {
+                    Spacer(modifier = Modifier.padding(top = 12.dp))
+                    navTabs.forEach { tab ->
+                        val selected = currentRoute == tab.route
+                        val badgeCount = when (tab.route) {
+                            ROUTE_CHAT -> summary.unreadChatCount
+                            ROUTE_LIAISON -> summary.pendingLiaisonCount
+                            else -> 0
+                        }
+                        NavigationRailItem(
+                            selected = selected,
+                            onClick = { navigateToTab(tab.route) },
+                            icon = {
+                                BadgedBox(
+                                    badge = {
+                                        if (badgeCount > 0) {
+                                            Badge(containerColor = StatusAlpha, contentColor = Color.White) {
+                                                Text("$badgeCount")
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = tab.label
+                                    )
+                                }
+                            },
+                            label = { Text(tab.label, maxLines = 1) },
+                            modifier = Modifier.testTag(tab.testTag)
+                        )
+                    }
+                }
+            }
+
+            Scaffold(
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                topBar = {
+                    if (!isDashboard && !isInChatRoom) {
+                        TopAppBar(
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                titleContentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            title = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Filled.School,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column {
+                                        Text(
+                                            text = "Portal Sekolah",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "Dasbor Guru • ${profile?.className ?: "Kelas 5A"}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            },
+                            actions = {
+                                IconButton(
+                                    onClick = { handleCloudAction() },
+                                    modifier = Modifier.testTag(if (isAuthenticated) "sign_out_button" else "cloud_sync_button")
+                                ) {
+                                    Icon(
+                                        imageVector = if (isAuthenticated) Icons.AutoMirrored.Filled.Logout else Icons.Filled.CloudUpload,
+                                        contentDescription = if (isAuthenticated) "Keluar akun cloud" else "Sinkronisasi ke Google Cloud",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        )
+                    }
+                },
+                bottomBar = {
+                    if (!isWideScreen && !isInChatRoom) {
+                        GojekStyleBottomBar(
+                            tabs = navTabs,
+                            currentRoute = currentRoute,
+                            unreadChatCount = summary.unreadChatCount,
+                            pendingLiaisonCount = summary.pendingLiaisonCount,
+                            onSelectTab = { navigateToTab(it) }
+                        )
+                    }
+                }
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .widthIn(max = 1000.dp)
+                            .fillMaxSize()
+                    ) {
+                        NavHost(
+                            navController = navController,
+                            startDestination = ROUTE_DASHBOARD
+                        ) {
+                            composable(ROUTE_DASHBOARD) {
+                                DashboardScreen(
+                                    isWideScreen = isWideScreen,
+                                    isAuthenticated = isAuthenticated,
+                                    todayLabel = viewModel.todayDisplayLabel,
+                                    profileState = profileState,
+                                    studentsState = studentsState,
+                                    gradesState = gradesState,
+                                    liaisonState = liaisonState,
+                                    summary = summary,
+                                    infoBanners = infoBanners,
+                                    isBusy = isBusy,
+                                    onNavigateAttendance = {
+                                        academicsTab = AcademicsTab.ATTENDANCE
+                                        navigateToTab(ROUTE_ACADEMICS)
+                                    },
+                                    onNavigateGrades = {
+                                        academicsTab = AcademicsTab.GRADES
+                                        navigateToTab(ROUTE_ACADEMICS)
+                                    },
+                                    onNavigateSavings = { navigateToTab(ROUTE_SAVINGS) },
+                                    onNavigateLiaison = { navigateToTab(ROUTE_LIAISON) },
+                                    onNavigateChat = { navigateToTab(ROUTE_CHAT) },
+                                    onOpenStudentDetail = { selectedStudentForDetail = it },
+                                    onOpenStudentChat = { openStudentChat(it) },
+                                    onPopulateStarterClass = { viewModel.populateStarterClass() },
+                                    onAddStudent = { name, nis, parent, savings ->
+                                        viewModel.addStudent(name, nis, parent, savings)
+                                    },
+                                    onUpdateClassInfo = { name, school, cls ->
+                                        viewModel.updateClassInfo(name, school, cls)
+                                    },
+                                    onMarkAllPresent = { viewModel.markAllPresent() },
+                                    onAddQuickLiaisonNote = { stId, stName, cat, title, content ->
+                                        viewModel.addLiaisonNote(stId, stName, cat, title, content)
+                                    },
+                                    onCloudActionClick = { handleCloudAction() }
+                                )
+                            }
+
+                            composable(ROUTE_ACADEMICS) {
+                                AcademicsScreen(
+                                    selectedTab = academicsTab,
+                                    onSelectTab = { academicsTab = it },
+                                    todayLabel = viewModel.todayDisplayLabel,
+                                    studentsState = studentsState,
+                                    gradesState = gradesState,
+                                    isBusy = isBusy,
+                                    onMarkAttendance = { student, status ->
+                                        viewModel.markAttendance(student, status)
+                                    },
+                                    onMarkAllPresent = { viewModel.markAllPresent() },
+                                    onAddGrade = { student, subject, title, score, notes ->
+                                        viewModel.addGrade(student, subject, title, score, notes)
+                                    },
+                                    onDeleteGrade = { viewModel.deleteGrade(it) }
+                                )
+                            }
+
+                            composable(ROUTE_SAVINGS) {
+                                SavingsScreen(
+                                    studentsState = studentsState,
+                                    transactionsState = savingsState,
+                                    totalClassSavings = summary.totalSavings,
+                                    onRecordSavings = { student, txType, amount, note ->
+                                        viewModel.recordSavings(student, txType, amount, note)
+                                    }
+                                )
+                            }
+
+                            composable(ROUTE_LIAISON) {
+                                LiaisonScreen(
+                                    studentsState = studentsState,
+                                    notesState = liaisonState,
+                                    onAddNote = { stId, stName, cat, title, content ->
+                                        viewModel.addLiaisonNote(stId, stName, cat, title, content)
+                                    },
+                                    onToggleAck = { viewModel.toggleLiaisonAck(it) },
+                                    onDeleteNote = { viewModel.deleteLiaisonNote(it) }
+                                )
+                            }
+
+                            composable(ROUTE_CHAT) {
+                                ChatThreadsScreen(
+                                    threadsState = threadsState,
+                                    onOpenThread = { thread ->
+                                        viewModel.setActiveThread(thread.id)
+                                        navController.navigate("chat_room/${thread.id}") {
+                                            launchSingleTop = true
+                                        }
+                                    }
+                                )
+                            }
+
+                            composable(
+                                route = ROUTE_CHAT_ROOM,
+                                arguments = listOf(navArgument("threadId") { type = NavType.StringType })
+                            ) { entry ->
+                                val threadId = entry.arguments?.getString("threadId") ?: ""
+                                val thread = threads.firstOrNull { it.id == threadId }
+                                LaunchedEffect(threadId) {
+                                    viewModel.setActiveThread(threadId)
+                                }
+                                if (thread != null) {
+                                    ChatRoomScreen(
+                                        thread = thread,
+                                        messagesState = messagesState,
+                                        onSendMessage = { role, text ->
+                                            viewModel.sendChatMessage(thread.id, role, text)
+                                        },
+                                        onBack = {
+                                            viewModel.setActiveThread(null)
+                                            navController.popBackStack()
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    selectedStudentForDetail?.let { student ->
+        val freshStudent = students.firstOrNull { it.id == student.id } ?: student
+        StudentDetailSheet(
+            student = freshStudent,
+            studentGrades = grades.filter { it.studentId == freshStudent.id },
+            studentNotes = liaisonNotes.filter { it.studentId == freshStudent.id || it.studentId == "all_class" },
+            onDismiss = { selectedStudentForDetail = null },
+            onOpenChat = { openStudentChat(it) }
+        )
+    }
+
+    if (showSignOutDialog) {
+        PortalModalBottomSheet(
+            onDismiss = { showSignOutDialog = false },
+            title = "Keluar dari Sinkronisasi Cloud?",
+            subtitle = "Anda dapat menghubungkan akun Google kembali kapan saja."
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                OutlinedButton(
+                    onClick = { showSignOutDialog = false },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                ) {
+                    Text("Batal")
+                }
+                Button(
+                    onClick = {
+                        showSignOutDialog = false
+                        signOutUser(credentialManager, scope, onSignedOut)
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                ) {
+                    Text("Keluar")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GojekStyleBottomBar(
+    tabs: List<NavTab>,
+    currentRoute: String,
+    unreadChatCount: Int,
+    pendingLiaisonCount: Int,
+    onSelectTab: (String) -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 8.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.navigationBarsPadding()) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                horizontalArrangement = Arrangement.SpaceAround,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .padding(horizontal = 6.dp)
+            ) {
+                tabs.forEach { tab ->
+                    val selected = currentRoute == tab.route
+                    val isCenter = tab.route == ROUTE_SAVINGS
+                    val badgeCount = when (tab.route) {
+                        ROUTE_CHAT -> unreadChatCount
+                        ROUTE_LIAISON -> pendingLiaisonCount
+                        else -> 0
+                    }
+
+                    if (isCenter) {
+                        // GoPay / Bayar-style elevated sky-blue center button
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .offset(y = (-6).dp)
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { onSelectTab(tab.route) }
+                                .testTag(tab.testTag)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                shadowElevation = 4.dp,
+                                border = BorderStroke(
+                                    2.dp,
+                                    if (selected) MaterialTheme.colorScheme.primary else Color.White
+                                ),
+                                modifier = Modifier.size(44.dp)
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                colors = listOf(
+                                                    Color(0xFF38BDF8),
+                                                    MaterialTheme.colorScheme.tertiary
+                                                )
+                                            )
+                                        )
+                                ) {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = tab.label,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onSelectTab(tab.route) }
+                                .padding(vertical = 4.dp)
+                                .testTag(tab.testTag)
+                        ) {
+                            // Top green active indicator bar like Gojek's Home tab
+                            Box(
+                                modifier = Modifier
+                                    .width(24.dp)
+                                    .height(3.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(
+                                        if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
+                                    )
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            BadgedBox(
+                                badge = {
+                                    if (badgeCount > 0) {
+                                        Badge(containerColor = StatusAlpha, contentColor = Color.White) {
+                                            Text("$badgeCount")
+                                        }
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                    contentDescription = tab.label,
+                                    tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

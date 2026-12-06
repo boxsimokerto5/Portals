@@ -1,0 +1,6 @@
+{
+  "name": "Portal Sekolah",
+  "description": "Dasbor terpadu guru dan penghubung orang tua murid untuk memantau nilai, kehadiran, tabungan, buku penghubung, serta komunikasi chat akademik secara real-time.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

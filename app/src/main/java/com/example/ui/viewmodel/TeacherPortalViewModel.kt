@@ -1,0 +1,792 @@
+package com.example.ui.viewmodel
+
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.model.AttendanceRecord
+import com.example.data.model.AttendanceStatus
+import com.example.data.model.BannerThemeStyle
+import com.example.data.model.ChatMessage
+import com.example.data.model.ChatSenderRole
+import com.example.data.model.ChatThread
+import com.example.data.model.GradeRecord
+import com.example.data.model.LiaisonCategory
+import com.example.data.model.LiaisonNote
+import com.example.data.model.SavingsTransaction
+import com.example.data.model.SavingsTxType
+import com.example.data.model.SchoolInfoBanner
+import com.example.data.model.Student
+import com.example.data.model.TeacherProfile
+import com.example.data.model.UiState
+import com.example.data.repository.PortalRepository
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+
+data class DashboardSummary(
+    val totalStudents: Int = 0,
+    val presentCount: Int = 0,
+    val excusedCount: Int = 0,
+    val sickCount: Int = 0,
+    val alphaCount: Int = 0,
+    val attendancePercent: Int = 0,
+    val averageScore: Double = 0.0,
+    val totalGrades: Int = 0,
+    val totalSavings: Long = 0L,
+    val pendingLiaisonCount: Int = 0,
+    val unreadChatCount: Int = 0
+)
+
+class TeacherPortalViewModel(
+    private val repository: PortalRepository?,
+    private val currentUserId: String?,
+    private val initialDisplayName: String,
+    private val initialEmail: String?
+) : ViewModel() {
+
+    private val isCloudMode: Boolean = repository != null && !currentUserId.isNullOrBlank()
+
+    val todayDateKey: String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+    val todayDisplayLabel: String = SimpleDateFormat("EEEE, d MMM yyyy", Locale.forLanguageTag("id-ID")).format(Date())
+
+    private val _feedbackMessage = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val feedbackMessage: SharedFlow<String> = _feedbackMessage.asSharedFlow()
+
+    private val _isBusy = MutableStateFlow(false)
+    val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
+
+    private val _activeThreadId = MutableStateFlow<String?>(null)
+
+    // --- Local Interactive State (used when not signed in to cloud) ---
+    private val localProfile = MutableStateFlow(createInitialLocalProfile())
+    private val localStudents = MutableStateFlow(createInitialLocalStudents())
+    private val localGrades = MutableStateFlow(createInitialLocalGrades())
+    private val localAttendance = MutableStateFlow(createInitialLocalAttendance())
+    private val localSavings = MutableStateFlow(createInitialLocalSavings())
+    private val localLiaisonNotes = MutableStateFlow(createInitialLocalLiaisonNotes())
+    private val localChatThreads = MutableStateFlow(createInitialLocalChatThreads())
+    private val localMessagesByThread = MutableStateFlow(createInitialLocalMessages())
+    private val _infoBanners = MutableStateFlow(createDefaultSchoolBanners())
+    val infoBanners: StateFlow<List<SchoolInfoBanner>> = _infoBanners.asStateFlow()
+
+    init {
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                repository.ensureTeacherProfile(
+                    displayName = initialDisplayName,
+                    email = initialEmail
+                )
+            }
+        }
+    }
+
+    private fun <T> Flow<T>.toUiState(errorLabel: String): StateFlow<UiState<T>> =
+        this.map<T, UiState<T>> { UiState.Success(it) }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                val rootError = firestoreError ?: error
+                Log.w(TAG, errorLabel, rootError)
+                emit(UiState.Error(rootError.localizedMessage ?: errorLabel))
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = UiState.Loading
+            )
+
+    val teacherProfile: StateFlow<UiState<TeacherProfile?>> =
+        if (isCloudMode && repository != null && currentUserId != null) {
+            repository.observeTeacherProfile(currentUserId).toUiState("Gagal memuat profil guru")
+        } else {
+            localProfile.map<TeacherProfile, UiState<TeacherProfile?>> { UiState.Success(it) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(localProfile.value))
+        }
+
+    val students: StateFlow<UiState<List<Student>>> =
+        if (isCloudMode && repository != null && currentUserId != null) {
+            repository.observeStudents(currentUserId).toUiState("Gagal memuat daftar siswa")
+        } else {
+            localStudents.map { UiState.Success(it.sortedBy { s -> s.name }) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(localStudents.value))
+        }
+
+    val grades: StateFlow<UiState<List<GradeRecord>>> =
+        if (isCloudMode && repository != null && currentUserId != null) {
+            repository.observeGrades(currentUserId).toUiState("Gagal memuat data nilai")
+        } else {
+            localGrades.map { UiState.Success(it) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(localGrades.value))
+        }
+
+    val attendanceToday: StateFlow<UiState<List<AttendanceRecord>>> =
+        if (isCloudMode && repository != null && currentUserId != null) {
+            repository.observeAttendance(currentUserId, todayDateKey).toUiState("Gagal memuat absensi hari ini")
+        } else {
+            localAttendance.map { UiState.Success(it) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(localAttendance.value))
+        }
+
+    val savingsTransactions: StateFlow<UiState<List<SavingsTransaction>>> =
+        if (isCloudMode && repository != null && currentUserId != null) {
+            repository.observeSavingsTransactions(currentUserId).toUiState("Gagal memuat mutasi tabungan")
+        } else {
+            localSavings.map { UiState.Success(it) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(localSavings.value))
+        }
+
+    val liaisonNotes: StateFlow<UiState<List<LiaisonNote>>> =
+        if (isCloudMode && repository != null && currentUserId != null) {
+            repository.observeLiaisonNotes(currentUserId).toUiState("Gagal memuat buku penghubung")
+        } else {
+            localLiaisonNotes.map { UiState.Success(it) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(localLiaisonNotes.value))
+        }
+
+    val chatThreads: StateFlow<UiState<List<ChatThread>>> =
+        if (isCloudMode && repository != null && currentUserId != null) {
+            repository.observeChatThreads(currentUserId).toUiState("Gagal memuat percakapan akademik")
+        } else {
+            localChatThreads.map { UiState.Success(it) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(localChatThreads.value))
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val activeMessages: StateFlow<UiState<List<ChatMessage>>> =
+        if (isCloudMode && repository != null && currentUserId != null) {
+            _activeThreadId.flatMapLatest { threadId ->
+                if (threadId.isNullOrBlank()) {
+                    flowOf(UiState.Success(emptyList()))
+                } else {
+                    repository.observeChatMessages(currentUserId, threadId)
+                        .map<List<ChatMessage>, UiState<List<ChatMessage>>> { UiState.Success(it) }
+                        .catch { error ->
+                            val firestoreError = generateSequence(error) { it.cause }
+                                .filterIsInstance<FirebaseFirestoreException>()
+                                .firstOrNull()
+                            if (firestoreError == null && error is CancellationException) throw error
+                            val rootError = firestoreError ?: error
+                            Log.w(TAG, "Gagal memuat pesan chat", rootError)
+                            emit(UiState.Error(rootError.localizedMessage ?: "Gagal memuat pesan"))
+                        }
+                }
+            }.stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = UiState.Loading
+            )
+        } else {
+            combine(_activeThreadId, localMessagesByThread) { threadId, map ->
+                val list = if (threadId.isNullOrBlank()) emptyList() else map[threadId].orEmpty()
+                UiState.Success(list)
+            }.stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = UiState.Success(emptyList())
+            )
+        }
+
+    val dashboardSummary: StateFlow<DashboardSummary> = combine(
+        students,
+        grades,
+        liaisonNotes,
+        chatThreads
+    ) { stState, grState, lnState, chState ->
+        val studentList = (stState as? UiState.Success)?.data.orEmpty()
+        val gradeList = (grState as? UiState.Success)?.data.orEmpty()
+        val noteList = (lnState as? UiState.Success)?.data.orEmpty()
+        val threadList = (chState as? UiState.Success)?.data.orEmpty()
+
+        val totalStudents = studentList.size
+        val present = studentList.count { it.attendanceToday == AttendanceStatus.HADIR.name }
+        val excused = studentList.count { it.attendanceToday == AttendanceStatus.IZIN.name }
+        val sick = studentList.count { it.attendanceToday == AttendanceStatus.SAKIT.name }
+        val alpha = studentList.count { it.attendanceToday == AttendanceStatus.ALPHA.name }
+        val pct = if (totalStudents > 0) ((present * 100f) / totalStudents).toInt() else 0
+        val avgScore = if (gradeList.isNotEmpty()) gradeList.map { it.score.toDouble() }.average() else 0.0
+        val totalSavings = studentList.sumOf { it.savingsBalance }
+        val pendingLiaison = noteList.count { !it.parentAck }
+        val unreadChats = threadList.sumOf { it.unreadCount.toInt() }
+
+        DashboardSummary(
+            totalStudents = totalStudents,
+            presentCount = present,
+            excusedCount = excused,
+            sickCount = sick,
+            alphaCount = alpha,
+            attendancePercent = pct,
+            averageScore = avgScore,
+            totalGrades = gradeList.size,
+            totalSavings = totalSavings,
+            pendingLiaisonCount = pendingLiaison,
+            unreadChatCount = unreadChats
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = DashboardSummary()
+    )
+
+    fun setActiveThread(threadId: String?) {
+        _activeThreadId.value = threadId
+        if (!threadId.isNullOrBlank()) {
+            if (isCloudMode && repository != null) {
+                viewModelScope.launch { repository.markThreadRead(threadId) }
+            } else {
+                localChatThreads.update { list ->
+                    list.map { if (it.id == threadId) it.copy(unreadCount = 0L) else it }
+                }
+            }
+        }
+    }
+
+    fun updateClassInfo(displayName: String, schoolName: String, className: String) {
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                _isBusy.value = true
+                repository.updateClassInfo(displayName, schoolName, className)
+                    .onSuccess { _feedbackMessage.tryEmit("Profil kelas berhasil diperbarui.") }
+                    .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal memperbarui profil kelas.") }
+                _isBusy.value = false
+            }
+        } else {
+            val cleanName = displayName.trim().ifBlank { return }
+            val cleanSchool = schoolName.trim().ifBlank { return }
+            val cleanClass = className.trim().ifBlank { return }
+            localProfile.update {
+                it.copy(displayName = cleanName, schoolName = cleanSchool, className = cleanClass, updatedAt = Timestamp.now())
+            }
+            _feedbackMessage.tryEmit("Profil kelas diperbarui.")
+        }
+    }
+
+    fun populateStarterClass() {
+        val profile = (teacherProfile.value as? UiState.Success)?.data
+        val teacherName = profile?.displayName ?: initialDisplayName
+        val className = profile?.className ?: "Kelas 5A"
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                _isBusy.value = true
+                repository.populateStarterClass(teacherName, className, todayDateKey)
+                    .onSuccess { _feedbackMessage.tryEmit("Data contoh kelas berhasil dimuat ke cloud.") }
+                    .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal memuat data awal.") }
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun addStudent(name: String, nis: String, parentName: String, initialSavings: Long) {
+        val className = (teacherProfile.value as? UiState.Success)?.data?.className ?: "Kelas 5A"
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                _isBusy.value = true
+                repository.addStudent(name, nis, className, parentName, initialSavings)
+                    .onSuccess { _feedbackMessage.tryEmit("Siswa $name berhasil ditambahkan.") }
+                    .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal menambahkan siswa.") }
+                _isBusy.value = false
+            }
+        } else {
+            val id = "st_${UUID.randomUUID().toString().take(8)}"
+            val now = Timestamp.now()
+            val newStudent = Student(
+                id = id,
+                userId = "local_teacher",
+                name = name.trim(),
+                nis = nis.trim(),
+                className = className,
+                parentName = parentName.trim(),
+                attendanceToday = AttendanceStatus.BELUM.name,
+                savingsBalance = initialSavings.coerceAtLeast(0L),
+                createdAt = now,
+                updatedAt = now
+            )
+            localStudents.update { it + newStudent }
+            val threadId = "thread_$id"
+            localChatThreads.update {
+                listOf(
+                    ChatThread(
+                        id = threadId,
+                        userId = "local_teacher",
+                        studentId = id,
+                        studentName = newStudent.name,
+                        parentName = newStudent.parentName,
+                        lastMessage = "Ruang komunikasi akademik dibuka.",
+                        unreadCount = 0L,
+                        createdAt = now,
+                        updatedAt = now
+                    )
+                ) + it
+            }
+            _feedbackMessage.tryEmit("Siswa ${newStudent.name} berhasil ditambahkan.")
+        }
+    }
+
+    fun markAttendance(student: Student, status: AttendanceStatus, note: String? = null) {
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                repository.markAttendance(student, todayDateKey, status, note)
+                    .onSuccess { _feedbackMessage.tryEmit("${student.name}: ${status.label}") }
+                    .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal menyimpan kehadiran.") }
+            }
+        } else {
+            val now = Timestamp.now()
+            localStudents.update { list ->
+                list.map { if (it.id == student.id) it.copy(attendanceToday = status.name, updatedAt = now) else it }
+            }
+            localAttendance.update { list ->
+                val attId = "${todayDateKey}_${student.id}"
+                val filtered = list.filterNot { it.id == attId }
+                filtered + AttendanceRecord(
+                    id = attId,
+                    userId = "local_teacher",
+                    studentId = student.id,
+                    studentName = student.name,
+                    dateKey = todayDateKey,
+                    status = status.name,
+                    note = note,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            }
+            _feedbackMessage.tryEmit("${student.name}: ${status.label}")
+        }
+    }
+
+    fun markAllPresent() {
+        val currentStudents = (students.value as? UiState.Success)?.data.orEmpty()
+        if (currentStudents.isEmpty()) return
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                _isBusy.value = true
+                repository.markAllStudentsPresent(currentStudents, todayDateKey)
+                    .onSuccess { _feedbackMessage.tryEmit("Seluruh siswa ditandai Hadir hari ini.") }
+                    .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal memperbarui absensi massal.") }
+                _isBusy.value = false
+            }
+        } else {
+            val now = Timestamp.now()
+            localStudents.update { list ->
+                list.map { it.copy(attendanceToday = AttendanceStatus.HADIR.name, updatedAt = now) }
+            }
+            _feedbackMessage.tryEmit("Seluruh siswa ditandai Hadir hari ini.")
+        }
+    }
+
+    fun addGrade(student: Student, subject: String, assessmentTitle: String, score: Long, notes: String?) {
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                _isBusy.value = true
+                repository.addGrade(student, subject, assessmentTitle, score, 100L, notes)
+                    .onSuccess { _feedbackMessage.tryEmit("Nilai $subject untuk ${student.name} tersimpan.") }
+                    .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal menyimpan nilai.") }
+                _isBusy.value = false
+            }
+        } else {
+            val now = Timestamp.now()
+            val newGrade = GradeRecord(
+                id = "gr_${UUID.randomUUID().toString().take(8)}",
+                userId = "local_teacher",
+                studentId = student.id,
+                studentName = student.name,
+                subject = subject.trim(),
+                assessmentTitle = assessmentTitle.trim(),
+                score = score.coerceIn(0L, 100L),
+                maxScore = 100L,
+                notes = notes,
+                createdAt = now,
+                updatedAt = now
+            )
+            localGrades.update { listOf(newGrade) + it }
+            _feedbackMessage.tryEmit("Nilai $subject untuk ${student.name} tersimpan.")
+        }
+    }
+
+    fun deleteGrade(gradeId: String) {
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                repository.deleteGrade(gradeId)
+                    .onSuccess { _feedbackMessage.tryEmit("Catatan nilai dihapus.") }
+                    .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal menghapus nilai.") }
+            }
+        } else {
+            localGrades.update { list -> list.filterNot { it.id == gradeId } }
+            _feedbackMessage.tryEmit("Catatan nilai dihapus.")
+        }
+    }
+
+    fun recordSavings(student: Student, txType: SavingsTxType, amount: Long, note: String?) {
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                _isBusy.value = true
+                repository.recordSavingsTransaction(student, txType, amount, note)
+                    .onSuccess { _feedbackMessage.tryEmit("${txType.label} untuk ${student.name} berhasil dicatat.") }
+                    .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal mencatat transaksi tabungan.") }
+                _isBusy.value = false
+            }
+        } else {
+            val delta = if (txType == SavingsTxType.DEPOSIT) amount else -amount
+            if (student.savingsBalance + delta < 0L) {
+                _feedbackMessage.tryEmit("Saldo tabungan tidak mencukupi.")
+                return
+            }
+            val now = Timestamp.now()
+            localStudents.update { list ->
+                list.map {
+                    if (it.id == student.id) it.copy(savingsBalance = it.savingsBalance + delta, updatedAt = now)
+                    else it
+                }
+            }
+            val newTx = SavingsTransaction(
+                id = "tx_${UUID.randomUUID().toString().take(8)}",
+                userId = "local_teacher",
+                studentId = student.id,
+                studentName = student.name,
+                txType = txType.name,
+                amount = amount,
+                note = note,
+                createdAt = now,
+                updatedAt = now
+            )
+            localSavings.update { listOf(newTx) + it }
+            _feedbackMessage.tryEmit("${txType.label} untuk ${student.name} berhasil dicatat.")
+        }
+    }
+
+    fun addLiaisonNote(
+        studentId: String,
+        studentName: String,
+        category: LiaisonCategory,
+        title: String,
+        content: String
+    ) {
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                _isBusy.value = true
+                repository.addLiaisonNote(studentId, studentName, category, title, content)
+                    .onSuccess { _feedbackMessage.tryEmit("Catatan buku penghubung dikirim.") }
+                    .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal mengirim catatan.") }
+                _isBusy.value = false
+            }
+        } else {
+            val now = Timestamp.now()
+            val note = LiaisonNote(
+                id = "ln_${UUID.randomUUID().toString().take(8)}",
+                userId = "local_teacher",
+                studentId = studentId,
+                studentName = studentName,
+                category = category.name,
+                title = title.trim(),
+                content = content.trim(),
+                parentAck = false,
+                createdAt = now,
+                updatedAt = now
+            )
+            localLiaisonNotes.update { listOf(note) + it }
+            _feedbackMessage.tryEmit("Catatan buku penghubung dikirim.")
+        }
+    }
+
+    fun toggleLiaisonAck(note: LiaisonNote) {
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                repository.toggleLiaisonAck(note.id, note.parentAck)
+                    .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal mengubah status konfirmasi.") }
+            }
+        } else {
+            localLiaisonNotes.update { list ->
+                list.map { if (it.id == note.id) it.copy(parentAck = !it.parentAck, updatedAt = Timestamp.now()) else it }
+            }
+        }
+    }
+
+    fun deleteLiaisonNote(noteId: String) {
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                repository.deleteLiaisonNote(noteId)
+                    .onSuccess { _feedbackMessage.tryEmit("Catatan penghubung dihapus.") }
+                    .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal menghapus catatan.") }
+            }
+        } else {
+            localLiaisonNotes.update { list -> list.filterNot { it.id == noteId } }
+            _feedbackMessage.tryEmit("Catatan penghubung dihapus.")
+        }
+    }
+
+    fun openChatForStudent(student: Student, onThreadReady: (String) -> Unit) {
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                repository.ensureChatThreadForStudent(student)
+                    .onSuccess { threadId -> onThreadReady(threadId) }
+                    .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal membuka ruang chat.") }
+            }
+        } else {
+            val threadId = "thread_${student.id}"
+            val exists = localChatThreads.value.any { it.id == threadId }
+            if (!exists) {
+                val now = Timestamp.now()
+                localChatThreads.update {
+                    listOf(
+                        ChatThread(
+                            id = threadId,
+                            userId = "local_teacher",
+                            studentId = student.id,
+                            studentName = student.name,
+                            parentName = student.parentName,
+                            lastMessage = "Mulai percakapan akademik.",
+                            unreadCount = 0L,
+                            createdAt = now,
+                            updatedAt = now
+                        )
+                    ) + it
+                }
+            }
+            onThreadReady(threadId)
+        }
+    }
+
+    fun sendChatMessage(threadId: String, senderRole: ChatSenderRole, text: String) {
+        val profile = (teacherProfile.value as? UiState.Success)?.data
+        val thread = (chatThreads.value as? UiState.Success)?.data?.firstOrNull { it.id == threadId }
+        val senderName = if (senderRole == ChatSenderRole.TEACHER) {
+            profile?.displayName ?: initialDisplayName
+        } else {
+            thread?.parentName ?: "Wali Murid"
+        }
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                repository.sendChatMessage(threadId, senderRole, senderName, text)
+                    .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal mengirim pesan.") }
+            }
+        } else {
+            val trimmed = text.trim()
+            if (trimmed.isEmpty()) return
+            val now = Timestamp.now()
+            val newMsg = ChatMessage(
+                id = "msg_${UUID.randomUUID().toString().take(8)}",
+                userId = "local_teacher",
+                threadId = threadId,
+                senderRole = senderRole.name,
+                senderName = senderName,
+                text = trimmed,
+                createdAt = now,
+                updatedAt = now
+            )
+            localMessagesByThread.update { map ->
+                val current = map[threadId].orEmpty()
+                map + (threadId to (current + newMsg))
+            }
+            localChatThreads.update { list ->
+                val updated = list.map {
+                    if (it.id == threadId) {
+                        it.copy(
+                            lastMessage = trimmed,
+                            unreadCount = if (senderRole == ChatSenderRole.PARENT) it.unreadCount + 1L else 0L,
+                            updatedAt = now
+                        )
+                    } else it
+                }
+                updated.sortedByDescending { it.updatedAt ?: Timestamp(0, 0) }
+            }
+        }
+    }
+
+    private fun createInitialLocalProfile(): TeacherProfile {
+        val now = Timestamp.now()
+        return TeacherProfile(
+            id = "local_teacher",
+            userId = "local_teacher",
+            displayName = "Ibu Ratna Wijaya, S.Pd.",
+            schoolName = "SDN Nusantara 01",
+            className = "Kelas 5A",
+            createdAt = now,
+            updatedAt = now
+        )
+    }
+
+    private fun createInitialLocalStudents(): List<Student> {
+        val now = Timestamp.now()
+        return listOf(
+            Student("st_alya", "local_teacher", "Alya Putri Rahmawati", "2026001", "Kelas 5A", "Ibu Dewi Rahma", AttendanceStatus.HADIR.name, 325000L, now, now),
+            Student("st_budi", "local_teacher", "Budi Santoso", "2026002", "Kelas 5A", "Ibu Sari Wulandari", AttendanceStatus.HADIR.name, 185000L, now, now),
+            Student("st_citra", "local_teacher", "Citra Lestari", "2026003", "Kelas 5A", "Bapak Hendra Wijaya", AttendanceStatus.IZIN.name, 410000L, now, now),
+            Student("st_dimas", "local_teacher", "Dimas Pratama", "2026004", "Kelas 5A", "Ibu Rina Kusuma", AttendanceStatus.HADIR.name, 140000L, now, now),
+            Student("st_farah", "local_teacher", "Farah Nabila Azzahra", "2026005", "Kelas 5A", "Bapak Agus Salim", AttendanceStatus.SAKIT.name, 275000L, now, now)
+        )
+    }
+
+    private fun createInitialLocalGrades(): List<GradeRecord> {
+        val now = Timestamp.now()
+        return listOf(
+            GradeRecord("gr_1", "local_teacher", "st_alya", "Alya Putri Rahmawati", "Matematika", "UH 1 Pecahan", 92L, 100L, "Sangat teliti mengerjakan soal cerita.", now, now),
+            GradeRecord("gr_2", "local_teacher", "st_budi", "Budi Santoso", "IPA", "Praktikum Fotosintesis", 88L, 100L, "Aktif berdiskusi dalam kelompok.", now, now),
+            GradeRecord("gr_3", "local_teacher", "st_citra", "Citra Lestari", "B. Indonesia", "Menulis Cerita Pendek", 95L, 100L, "Tata bahasa dan imajinasi sangat baik.", now, now),
+            GradeRecord("gr_4", "local_teacher", "st_dimas", "Dimas Pratama", "Matematika", "UH 1 Pecahan", 72L, 100L, "Perlu latihan tambahan penyederhanaan pecahan.", now, now),
+            GradeRecord("gr_5", "local_teacher", "st_farah", "Farah Nabila Azzahra", "Pancasila", "Proyek Gotong Royong", 90L, 100L, null, now, now)
+        )
+    }
+
+    private fun createInitialLocalAttendance(): List<AttendanceRecord> {
+        val now = Timestamp.now()
+        return listOf(
+            AttendanceRecord("${todayDateKey}_st_alya", "local_teacher", "st_alya", "Alya Putri Rahmawati", todayDateKey, AttendanceStatus.HADIR.name, null, now, now),
+            AttendanceRecord("${todayDateKey}_st_budi", "local_teacher", "st_budi", "Budi Santoso", todayDateKey, AttendanceStatus.HADIR.name, null, now, now),
+            AttendanceRecord("${todayDateKey}_st_citra", "local_teacher", "st_citra", "Citra Lestari", todayDateKey, AttendanceStatus.IZIN.name, "Acara keluarga", now, now),
+            AttendanceRecord("${todayDateKey}_st_dimas", "local_teacher", "st_dimas", "Dimas Pratama", todayDateKey, AttendanceStatus.HADIR.name, null, now, now),
+            AttendanceRecord("${todayDateKey}_st_farah", "local_teacher", "st_farah", "Farah Nabila Azzahra", todayDateKey, AttendanceStatus.SAKIT.name, "Demam ringan", now, now)
+        )
+    }
+
+    private fun createInitialLocalSavings(): List<SavingsTransaction> {
+        val now = Timestamp.now()
+        return listOf(
+            SavingsTransaction("tx_1", "local_teacher", "st_alya", "Alya Putri Rahmawati", SavingsTxType.DEPOSIT.name, 50000L, "Tabungan mingguan", now, now),
+            SavingsTransaction("tx_2", "local_teacher", "st_citra", "Citra Lestari", SavingsTxType.DEPOSIT.name, 25000L, "Setoran rutin Jumat", now, now),
+            SavingsTransaction("tx_3", "local_teacher", "st_dimas", "Dimas Pratama", SavingsTxType.WITHDRAWAL.name, 15000L, "Keperluan alat tulis", now, now),
+            SavingsTransaction("tx_4", "local_teacher", "st_budi", "Budi Santoso", SavingsTxType.DEPOSIT.name, 20000L, "Setoran harian", now, now)
+        )
+    }
+
+    private fun createInitialLocalLiaisonNotes(): List<LiaisonNote> {
+        val now = Timestamp.now()
+        return listOf(
+            LiaisonNote(
+                "ln_1",
+                "local_teacher",
+                "all_class",
+                "Semua Siswa (Kelas 5A)",
+                LiaisonCategory.TUGAS.name,
+                "PR Matematika Halaman 42",
+                "Mohon pendampingan orang tua untuk latihan soal pecahan nomor 1-5, dikumpulkan besok pagi.",
+                true,
+                now,
+                now
+            ),
+            LiaisonNote(
+                "ln_2",
+                "local_teacher",
+                "st_dimas",
+                "Dimas Pratama",
+                LiaisonCategory.PERHATIAN.name,
+                "Pendampingan Materi Pecahan",
+                "Dimas sangat aktif bertanya di kelas, namun perlu latihan tambahan di rumah pada penyederhanaan pecahan.",
+                false,
+                now,
+                now
+            ),
+            LiaisonNote(
+                "ln_3",
+                "local_teacher",
+                "st_alya",
+                "Alya Putri Rahmawati",
+                LiaisonCategory.PRESTASI.name,
+                "Juara 1 Lomba Membaca Puisi",
+                "Selamat! Alya mewakili kelas 5A dan meraih nilai tertinggi pada lomba literasi sekolah.",
+                true,
+                now,
+                now
+            )
+        )
+    }
+
+    private fun createInitialLocalChatThreads(): List<ChatThread> {
+        val now = Timestamp.now()
+        return listOf(
+            ChatThread("thread_st_dimas", "local_teacher", "st_dimas", "Dimas Pratama", "Ibu Rina Kusuma", "Apakah Dimas perlu latihan tambahan pecahan Bu?", 1L, now, now),
+            ChatThread("thread_st_citra", "local_teacher", "st_citra", "Citra Lestari", "Bapak Hendra Wijaya", "Mohon izin Citra ada agenda keluarga hari ini.", 1L, now, now),
+            ChatThread("thread_st_alya", "local_teacher", "st_alya", "Alya Putri Rahmawati", "Ibu Dewi Rahma", "Terima kasih banyak atas bimbingannya Bu Ratna.", 0L, now, now),
+            ChatThread("thread_st_budi", "local_teacher", "st_budi", "Budi Santoso", "Ibu Sari Wulandari", "Baik Bu, nanti sore saya dampingi PR Budi.", 0L, now, now)
+        )
+    }
+
+    private fun createInitialLocalMessages(): Map<String, List<ChatMessage>> {
+        val now = Timestamp.now()
+        return mapOf(
+            "thread_st_dimas" to listOf(
+                ChatMessage("m1", "local_teacher", "thread_st_dimas", ChatSenderRole.TEACHER.name, "Ibu Ratna Wijaya, S.Pd.", "Selamat pagi Ibu Rina, berikut hasil UH 1 Matematika Dimas (nilai 72). Dimas semangat sekali belajarnya.", now, now),
+                ChatMessage("m2", "local_teacher", "thread_st_dimas", ChatSenderRole.PARENT.name, "Ibu Rina Kusuma", "Apakah Dimas perlu latihan tambahan pecahan Bu?", now, now)
+            ),
+            "thread_st_citra" to listOf(
+                ChatMessage("m3", "local_teacher", "thread_st_citra", ChatSenderRole.PARENT.name, "Bapak Hendra Wijaya", "Mohon izin Citra ada agenda keluarga hari ini.", now, now)
+            ),
+            "thread_st_alya" to listOf(
+                ChatMessage("m4", "local_teacher", "thread_st_alya", ChatSenderRole.TEACHER.name, "Ibu Ratna Wijaya, S.Pd.", "Selamat Ibu Dewi, Alya hari ini tampil sangat percaya diri di lomba puisi.", now, now),
+                ChatMessage("m5", "local_teacher", "thread_st_alya", ChatSenderRole.PARENT.name, "Ibu Dewi Rahma", "Terima kasih banyak atas bimbingannya Bu Ratna.", now, now)
+            ),
+            "thread_st_budi" to listOf(
+                ChatMessage("m6", "local_teacher", "thread_st_budi", ChatSenderRole.TEACHER.name, "Ibu Ratna Wijaya, S.Pd.", "Selamat siang Ibu Sari, mohon cek tugas Matematika di Buku Penghubung ya Bu.", now, now),
+                ChatMessage("m7", "local_teacher", "thread_st_budi", ChatSenderRole.PARENT.name, "Ibu Sari Wulandari", "Baik Bu, nanti sore saya dampingi PR Budi.", now, now)
+            )
+        )
+    }
+
+    private fun createDefaultSchoolBanners(): List<SchoolInfoBanner> = listOf(
+        SchoolInfoBanner(
+            id = "banner_1",
+            badge = "PENGUMUMAN SEKOLAH",
+            title = "Penilaian Akhir Semester Ganjil",
+            subtitle = "Batas pengisian nilai rapor & catatan perkembangan siswa hingga 18 Desember 2026.",
+            dateLabel = "Info Akademik",
+            themeStyle = BannerThemeStyle.EMERALD.name,
+            isActive = true,
+            sortOrder = 1
+        ),
+        SchoolInfoBanner(
+            id = "banner_2",
+            badge = "AGENDA KELAS",
+            title = "Pertemuan Wali Murid Kelas 5A",
+            subtitle = "Koordinasi evaluasi belajar & buku penghubung bersama orang tua hari Sabtu pukul 09.00.",
+            dateLabel = "Sabtu Ini • 09.00",
+            themeStyle = BannerThemeStyle.SKY.name,
+            isActive = true,
+            sortOrder = 2
+        ),
+        SchoolInfoBanner(
+            id = "banner_3",
+            badge = "PROGRAM SEKOLAH",
+            title = "Gerakan Menabung Pelajar Ceria",
+            subtitle = "Catat setoran dan mutasi tabungan siswa setiap hari secara transparan untuk wali murid.",
+            dateLabel = "Tabungan Siswa",
+            themeStyle = BannerThemeStyle.AMBER.name,
+            isActive = true,
+            sortOrder = 3
+        ),
+        SchoolInfoBanner(
+            id = "banner_4",
+            badge = "INFO SUPERADMIN",
+            title = "Portal Guru & Wali Terintegrasi",
+            subtitle = "Informasi banner dan pengumuman resmi sekolah nantinya dapat diperbarui langsung oleh Superadmin.",
+            dateLabel = "Pembaruan Sistem",
+            themeStyle = BannerThemeStyle.TEAL.name,
+            isActive = true,
+            sortOrder = 4
+        )
+    )
+
+    private companion object {
+        const val TAG = "TeacherPortalVM"
+        const val STOP_TIMEOUT_MILLIS = 5000L
+    }
+}
