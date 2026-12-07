@@ -524,6 +524,44 @@ class PortalRepository(
         }
     }
 
+    suspend fun deleteSavingsTransaction(
+        tx: SavingsTransaction,
+        currentStudentBalance: Long
+    ): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/savings/${tx.id}"
+        return try {
+            val uid = requireUserId()
+            val txRef = userDoc(uid).collection("savings").document(tx.id)
+            val studentRef = userDoc(uid).collection("students").document(tx.studentId)
+            docPath = txRef.path
+
+            val revertDelta = if (tx.txType == SavingsTxType.DEPOSIT.name) -tx.amount else tx.amount
+            val studentSnap = studentRef.get().await()
+            val batch = db.batch()
+            batch.delete(txRef)
+            if (studentSnap.exists()) {
+                val actualBalance = (studentSnap.getLong("savingsBalance") ?: currentStudentBalance)
+                require(actualBalance + revertDelta >= 0L) {
+                    "Saldo tabungan tidak mencukupi untuk membatalkan transaksi ini."
+                }
+                batch.update(
+                    studentRef,
+                    mapOf(
+                        "savingsBalance" to FieldValue.increment(revertDelta),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
     // --- Liaison Book (Buku Penghubung) ---
 
     suspend fun addLiaisonNote(

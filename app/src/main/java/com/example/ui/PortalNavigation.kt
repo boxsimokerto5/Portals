@@ -152,7 +152,7 @@ fun TeacherPortalApp(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route ?: ROUTE_DASHBOARD
     val isInChatRoom = currentRoute.startsWith("chat_room/")
-    val isDashboard = currentRoute == ROUTE_DASHBOARD
+    val usesCustomHeader = currentRoute == ROUTE_DASHBOARD || currentRoute == ROUTE_SAVINGS
 
     val navTabs = remember {
         listOf(
@@ -250,7 +250,7 @@ fun TeacherPortalApp(
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 topBar = {
-                    if (!isDashboard && !isInChatRoom) {
+                    if (!usesCustomHeader && !isInChatRoom) {
                         TopAppBar(
                             colors = TopAppBarDefaults.topAppBarColors(
                                 containerColor = MaterialTheme.colorScheme.surface,
@@ -385,11 +385,18 @@ fun TeacherPortalApp(
 
                             composable(ROUTE_SAVINGS) {
                                 SavingsScreen(
+                                    schoolName = profile?.schoolName ?: "SDN Nusantara 01",
+                                    className = profile?.className ?: "Kelas 5A",
+                                    todayLabel = viewModel.todayDisplayLabel,
                                     studentsState = studentsState,
                                     transactionsState = savingsState,
                                     totalClassSavings = summary.totalSavings,
+                                    onBack = { navigateToTab(ROUTE_DASHBOARD) },
                                     onRecordSavings = { student, txType, amount, note ->
                                         viewModel.recordSavings(student, txType, amount, note)
+                                    },
+                                    onDeleteSavings = { tx ->
+                                        viewModel.deleteSavingsTransaction(tx)
                                     }
                                 )
                             }

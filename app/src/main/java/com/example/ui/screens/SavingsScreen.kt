@@ -1,7 +1,10 @@
 package com.example.ui.screens
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,30 +14,26 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.Savings
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,36 +44,48 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.model.SavingsTransaction
 import com.example.data.model.SavingsTxType
 import com.example.data.model.Student
 import com.example.data.model.UiState
-import com.example.ui.components.EmptyStatePanel
-import com.example.ui.components.PortalModalBottomSheet
-import com.example.ui.components.StudentAvatar
 import com.example.ui.components.formatRupiah
-import com.example.ui.components.formatTimestampShort
+import com.example.ui.theme.EmeraldBright
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.StatusAlpha
 import com.example.ui.theme.StatusAlphaBg
 import com.example.ui.theme.StatusHadir
 import com.example.ui.theme.StatusHadirBg
 
+private sealed interface SavingsActiveSheet {
+    data class Transaction(val txType: SavingsTxType, val initialStudent: Student? = null) : SavingsActiveSheet
+    data object StudentBalances : SavingsActiveSheet
+    data object HistoryLog : SavingsActiveSheet
+}
+
 @Composable
 fun SavingsScreen(
+    schoolName: String,
+    className: String,
+    todayLabel: String,
     studentsState: UiState<List<Student>>,
     transactionsState: UiState<List<SavingsTransaction>>,
     totalClassSavings: Long,
-    onRecordSavings: (Student, SavingsTxType, Long, String?) -> Unit
+    onBack: () -> Unit,
+    onRecordSavings: (Student, SavingsTxType, Long, String?) -> Unit,
+    onDeleteSavings: (SavingsTransaction) -> Unit
 ) {
     val students = (studentsState as? UiState.Success)?.data.orEmpty()
     val transactions = (transactionsState as? UiState.Success)?.data.orEmpty()
 
-    var dialogTarget by remember { mutableStateOf<Pair<Student, SavingsTxType>?>(null) }
+    var activeSheet by remember { mutableStateOf<SavingsActiveSheet?>(null) }
 
     val totalDeposits = remember(transactions) {
         transactions.filter { it.txType == SavingsTxType.DEPOSIT.name }.sumOf { it.amount }
@@ -84,316 +95,550 @@ fun SavingsScreen(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+        contentPadding = PaddingValues(bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Total Class Savings Banner
+        // 1. Gojek-inspired Green Header + Overlapping Info Banner
         item {
-            Card(
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .height(225.dp)
                         .background(
-                            Brush.linearGradient(
+                            Brush.verticalGradient(
                                 colors = listOf(
-                                    MaterialTheme.colorScheme.primaryContainer,
-                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
+                                    Color(0xFF006D2C),
+                                    MaterialTheme.colorScheme.primary,
+                                    EmeraldBright.copy(alpha = 0.85f),
+                                    MaterialTheme.colorScheme.background
                                 )
                             )
                         )
-                        .padding(18.dp)
-                ) {
-                    Column {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "Total Tabungan Kelas",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Icon(
-                                imageVector = Icons.Filled.Savings,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = formatRupiah(totalClassSavings),
-                            style = MaterialTheme.typography.displaySmall.copy(fontFamily = JetBrainsMonoFamily),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Text(
-                                text = "Masuk: ${formatRupiah(totalDeposits)}",
-                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFamily),
-                                color = StatusHadir
-                            )
-                            Text(
-                                text = "Keluar: ${formatRupiah(totalWithdrawals)}",
-                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFamily),
-                                color = MaterialTheme.colorScheme.secondary
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2. Per-student savings cards
-        item {
-            Text(
-                text = "Saldo Tabungan per Siswa",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-        }
-
-        if (students.isEmpty()) {
-            item {
-                EmptyStatePanel(
-                    icon = Icons.Filled.AccountBalanceWallet,
-                    title = "Belum Ada Buku Tabungan",
-                    message = "Tambahkan siswa di Beranda untuk mulai mencatat setoran dan penarikan tabungan."
                 )
-            }
-        } else {
-            items(students, key = { "sav_${it.id}" }) { student ->
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp)
+                    // Top action bar: Close (X), School Badge Pill, Quick Add (+)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            StudentAvatar(name = student.name)
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.White,
+                            shadowElevation = 3.dp,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .minimumInteractiveComponentSize()
+                                .clip(CircleShape)
+                                .clickable(onClick = onBack)
+                                .testTag("savings_back_button")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = "Kembali ke Beranda",
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color.Black.copy(alpha = 0.28f),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.School,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = student.name,
-                                    style = MaterialTheme.typography.titleSmall,
+                                    text = "${schoolName.uppercase()} • ${className.uppercase()}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Text(
-                                    text = "Wali: ${student.parentName}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                             }
-                            Text(
-                                text = formatRupiah(student.savingsBalance),
-                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMonoFamily),
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
                         }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
+
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.White,
+                            shadowElevation = 3.dp,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .minimumInteractiveComponentSize()
+                                .clip(CircleShape)
+                                .clickable {
+                                    activeSheet = SavingsActiveSheet.Transaction(SavingsTxType.DEPOSIT)
+                                }
+                                .testTag("savings_quick_add_button")
                         ) {
-                            FilledTonalButton(
-                                onClick = { dialogTarget = student to SavingsTxType.DEPOSIT },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("deposit_btn_${student.id}")
-                            ) {
-                                Icon(Icons.Filled.ArrowDownward, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Setor")
-                            }
-                            OutlinedButton(
-                                onClick = { dialogTarget = student to SavingsTxType.WITHDRAWAL },
-                                enabled = student.savingsBalance >= 100L,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("withdraw_btn_${student.id}")
-                            ) {
-                                Icon(Icons.Filled.Remove, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Tarik")
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Filled.Add,
+                                    contentDescription = "Catat Setoran Cepat",
+                                    tint = Color(0xFFB45309),
+                                    modifier = Modifier.size(22.dp)
+                                )
                             }
                         }
                     }
-                }
-            }
-        }
 
-        // 3. Recent Transactions Ledger
-        item {
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Riwayat Mutasi Terbaru",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-        }
+                    Spacer(modifier = Modifier.height(14.dp))
 
-        if (transactions.isEmpty()) {
-            item {
-                Text(
-                    text = "Belum ada transaksi tabungan tercatat.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        } else {
-            items(transactions.take(15), key = { it.id }) { tx ->
-                val isDeposit = tx.txType == SavingsTxType.DEPOSIT.name
-                val fg = if (isDeposit) StatusHadir else StatusAlpha
-                val bg = if (isDeposit) StatusHadirBg else StatusAlphaBg
-
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
+                    // Hero Title Row with Cartoon Icon
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(bg),
-                            contentAlignment = Alignment.Center
+                        Surface(
+                            shape = CircleShape,
+                            color = Color(0xFFDCFCE7),
+                            border = BorderStroke(2.dp, Color.White.copy(alpha = 0.85f)),
+                            shadowElevation = 4.dp,
+                            modifier = Modifier.size(56.dp)
                         ) {
-                            Icon(
-                                imageVector = if (isDeposit) Icons.Filled.ArrowDownward else Icons.Filled.ArrowUpward,
-                                contentDescription = null,
-                                tint = fg,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.img_savings_deposit),
+                                    contentDescription = "Tabungan Siswa",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.size(46.dp)
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = tx.studentName,
-                                style = MaterialTheme.typography.titleSmall
+                                text = "Tabungan Siswa",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = (tx.note ?: if (isDeposit) "Setoran tabungan" else "Penarikan tabungan") +
-                                        " • ${formatTimestampShort(tx.createdAt)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = "Saldo: ${formatRupiah(totalClassSavings)} • ${students.size} Siswa ($className)",
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFamily),
+                                color = Color.White.copy(alpha = 0.94f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Text(
-                            text = (if (isDeposit) "+ " else "- ") + formatRupiah(tx.amount),
-                            style = MaterialTheme.typography.labelLarge.copy(fontFamily = JetBrainsMonoFamily),
-                            color = fg,
-                            fontWeight = FontWeight.Bold
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Info / Access Notice Card
+                    Card(
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFBEB)),
+                        border = BorderStroke(1.dp, Color(0xFFFDE68A)),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            modifier = Modifier.padding(14.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color(0xFFFEF3C7),
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Lock,
+                                        contentDescription = null,
+                                        tint = Color(0xFFB45309),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = Color(0xFFD97706)
+                                    ) {
+                                        Text(
+                                            text = "TERCATAT RAPI",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.primary
+                                    ) {
+                                        Text(
+                                            text = "AKSES WALI KELAS",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "Catatan tabungan kelas dikelola langsung oleh Wali Kelas dan terhubung ke masing-masing buku tabungan siswa secara transparan.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF78350F)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Total Saldo Summary Card with 3 Metric Boxes
+        item {
+            Card(
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Total Saldo Tabungan Kelas",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = formatRupiah(totalClassSavings),
+                                style = MaterialTheme.typography.headlineMedium.copy(fontFamily = JetBrainsMonoFamily),
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFF9A3412),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0xFFFEF3C7)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.AccountBalanceWallet,
+                                    contentDescription = null,
+                                    tint = Color(0xFFB45309),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "${students.size} Siswa",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF78350F)
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        SavingsMetricBox(
+                            value = formatRupiah(totalDeposits),
+                            label = "Pemasukan (+)",
+                            valueColor = StatusHadir,
+                            containerColor = StatusHadirBg,
+                            modifier = Modifier.weight(1f)
+                        )
+                        SavingsMetricBox(
+                            value = formatRupiah(totalWithdrawals),
+                            label = "Pengeluaran (-)",
+                            valueColor = StatusAlpha,
+                            containerColor = StatusAlphaBg,
+                            modifier = Modifier.weight(1f)
+                        )
+                        SavingsMetricBox(
+                            value = "${transactions.size}",
+                            label = "Transaksi",
+                            valueColor = Color(0xFFB45309),
+                            containerColor = Color(0xFFFEF9C3),
+                            modifier = Modifier.weight(0.78f)
                         )
                     }
                 }
             }
         }
+
+        // 3. 2x2 Interactive Sub-Menu Grid Cards
+        item {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    SavingsSubMenuCard(
+                        title = "Titip Masuk (+)",
+                        subtitle = "Catat Uang Tabungan",
+                        badgeText = "Pemasukan",
+                        imageRes = R.drawable.img_savings_deposit,
+                        cardBg = Color(0xFFF0FDF4),
+                        cardBorder = Color(0xFFBBF7D0),
+                        badgeBg = Color(0xFFDCFCE7),
+                        badgeColor = StatusHadir,
+                        onClick = { activeSheet = SavingsActiveSheet.Transaction(SavingsTxType.DEPOSIT) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("savings_menu_deposit")
+                    )
+                    SavingsSubMenuCard(
+                        title = "Pengeluaran (-)",
+                        subtitle = "Ambil & Keperluan",
+                        badgeText = "Ambil Uang",
+                        imageRes = R.drawable.img_savings_withdraw,
+                        cardBg = Color(0xFFFFF1F2),
+                        cardBorder = Color(0xFFFECDD3),
+                        badgeBg = Color(0xFFFFE4E6),
+                        badgeColor = StatusAlpha,
+                        onClick = { activeSheet = SavingsActiveSheet.Transaction(SavingsTxType.WITHDRAWAL) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("savings_menu_withdraw")
+                    )
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    SavingsSubMenuCard(
+                        title = "Saldo Per Siswa",
+                        subtitle = "Daftar Tabungan Kelas",
+                        badgeText = "${students.size} Siswa",
+                        imageRes = R.drawable.img_savings_students,
+                        cardBg = Color(0xFFFFFBEB),
+                        cardBorder = Color(0xFFFDE68A),
+                        badgeBg = Color(0xFFFEF3C7),
+                        badgeColor = Color(0xFFB45309),
+                        onClick = { activeSheet = SavingsActiveSheet.StudentBalances },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("savings_menu_students")
+                    )
+                    SavingsSubMenuCard(
+                        title = "Riwayat & Log",
+                        subtitle = "Mutasi, Batal & Hapus",
+                        badgeText = "${transactions.size} Log",
+                        imageRes = R.drawable.img_savings_history,
+                        cardBg = Color(0xFFF5F3FF),
+                        cardBorder = Color(0xFFDDD6FE),
+                        badgeBg = Color(0xFFEDE9FE),
+                        badgeColor = Color(0xFF4338CA),
+                        onClick = { activeSheet = SavingsActiveSheet.HistoryLog },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("savings_menu_history")
+                    )
+                }
+            }
+        }
     }
 
-    dialogTarget?.let { (student, txType) ->
-        SavingsTransactionDialog(
-            student = student,
-            txType = txType,
-            onDismiss = { dialogTarget = null },
-            onConfirm = { amount, note ->
-                onRecordSavings(student, txType, amount, note)
-                dialogTarget = null
-            }
-        )
+    when (val sheet = activeSheet) {
+        is SavingsActiveSheet.Transaction -> {
+            SavingsTransactionBottomSheet(
+                students = students,
+                initialTxType = sheet.txType,
+                initialStudent = sheet.initialStudent,
+                todayLabel = todayLabel,
+                onDismiss = { activeSheet = null },
+                onConfirm = { student, txType, amount, note ->
+                    onRecordSavings(student, txType, amount, note)
+                    activeSheet = null
+                }
+            )
+        }
+
+        SavingsActiveSheet.StudentBalances -> {
+            StudentBalancesBottomSheet(
+                students = students,
+                onDismiss = { activeSheet = null },
+                onQuickAction = { student, txType ->
+                    activeSheet = SavingsActiveSheet.Transaction(txType, student)
+                }
+            )
+        }
+
+        SavingsActiveSheet.HistoryLog -> {
+            SavingsHistoryBottomSheet(
+                transactions = transactions,
+                onDismiss = { activeSheet = null },
+                onDeleteTransaction = onDeleteSavings
+            )
+        }
+
+        null -> Unit
     }
 }
 
 @Composable
-private fun SavingsTransactionDialog(
-    student: Student,
-    txType: SavingsTxType,
-    onDismiss: () -> Unit,
-    onConfirm: (Long, String?) -> Unit
+private fun SavingsMetricBox(
+    value: String,
+    label: String,
+    valueColor: Color,
+    containerColor: Color,
+    modifier: Modifier = Modifier
 ) {
-    var amountText by remember { mutableStateOf("10000") }
-    var note by remember { mutableStateOf("") }
-    val amount = amountText.toLongOrNull() ?: 0L
-    val isValid = amount >= 100L && (txType == SavingsTxType.DEPOSIT || amount <= student.savingsBalance)
-
-    PortalModalBottomSheet(
-        onDismiss = onDismiss,
-        title = "${txType.label} Tabungan",
-        subtitle = "${student.name} • Saldo saat ini: ${formatRupiah(student.savingsBalance)}"
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = containerColor,
+        modifier = modifier
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(5000L, 10000L, 25000L, 50000L).forEach { preset ->
-                FilledTonalButton(
-                    onClick = { amountText = preset.toString() },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("${preset / 1000}rb", style = MaterialTheme.typography.labelSmall)
-                }
-            }
-        }
-        OutlinedTextField(
-            value = amountText,
-            onValueChange = { amountText = it.filter { ch -> ch.isDigit() }.take(9) },
-            label = { Text("Nominal (Rp)") },
-            singleLine = true,
-            isError = !isValid,
-            supportingText = {
-                if (txType == SavingsTxType.WITHDRAWAL && amount > student.savingsBalance) {
-                    Text("Melebihi saldo tersedia")
-                } else if (amount < 100L) {
-                    Text("Minimal Rp 100")
-                }
-            },
-            modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
-            value = note,
-            onValueChange = { note = it },
-            label = { Text("Keterangan (opsional)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxWidth()
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 10.dp)
         ) {
-            OutlinedButton(
-                onClick = onDismiss,
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall.copy(fontFamily = JetBrainsMonoFamily),
+                fontWeight = FontWeight.ExtraBold,
+                color = valueColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = valueColor.copy(alpha = 0.9f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun SavingsSubMenuCard(
+    title: String,
+    subtitle: String,
+    badgeText: String,
+    @DrawableRes imageRes: Int,
+    cardBg: Color,
+    cardBorder: Color,
+    badgeBg: Color,
+    badgeColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = cardBg),
+        border = BorderStroke(1.2.dp, cardBorder),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 14.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = Color.White,
+                shadowElevation = 2.dp,
+                modifier = Modifier.size(64.dp)
             ) {
-                Text("Batal")
+                Box(contentAlignment = Alignment.Center) {
+                    Image(
+                        painter = painterResource(id = imageRes),
+                        contentDescription = title,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(52.dp)
+                    )
+                }
             }
-            Button(
-                onClick = { onConfirm(amount, note.ifBlank { null }) },
-                enabled = isValid,
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = badgeBg
             ) {
-                Text("Catat ${txType.label}")
+                Text(
+                    text = badgeText,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = badgeColor,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
             }
         }
     }

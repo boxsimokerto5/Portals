@@ -475,6 +475,39 @@ class TeacherPortalViewModel(
         }
     }
 
+    fun deleteSavingsTransaction(tx: SavingsTransaction) {
+        val currentStudents = (students.value as? UiState.Success)?.data.orEmpty()
+        val student = currentStudents.firstOrNull { it.id == tx.studentId }
+        val revertDelta = if (tx.txType == SavingsTxType.DEPOSIT.name) -tx.amount else tx.amount
+
+        if (student != null && student.savingsBalance + revertDelta < 0L) {
+            _feedbackMessage.tryEmit("Saldo ${student.name} tidak mencukupi untuk membatalkan setoran ini.")
+            return
+        }
+
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                _isBusy.value = true
+                repository.deleteSavingsTransaction(tx, student?.savingsBalance ?: 0L)
+                    .onSuccess { _feedbackMessage.tryEmit("Mutasi tabungan ${tx.studentName} dibatalkan.") }
+                    .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal membatalkan mutasi tabungan.") }
+                _isBusy.value = false
+            }
+        } else {
+            val now = Timestamp.now()
+            if (student != null) {
+                localStudents.update { list ->
+                    list.map {
+                        if (it.id == student.id) it.copy(savingsBalance = it.savingsBalance + revertDelta, updatedAt = now)
+                        else it
+                    }
+                }
+            }
+            localSavings.update { list -> list.filterNot { it.id == tx.id } }
+            _feedbackMessage.tryEmit("Mutasi tabungan ${tx.studentName} dibatalkan.")
+        }
+    }
+
     fun addLiaisonNote(
         studentId: String,
         studentName: String,
