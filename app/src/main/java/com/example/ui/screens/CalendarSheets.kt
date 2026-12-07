@@ -48,6 +48,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.calendar.IndonesiaHoliday
+import com.example.data.calendar.JavaneseDateInfo
 import com.example.data.model.CalendarNote
 import com.example.data.model.CalendarNoteCategory
 import com.example.ui.components.PortalModalBottomSheet
@@ -100,6 +102,8 @@ fun calendarCategoryPalette(category: CalendarNoteCategory): CalendarCategoryPal
 fun CalendarDateNoteSheet(
     dateKey: String,
     formattedDate: String,
+    javaneseInfo: JavaneseDateInfo?,
+    holidays: List<IndonesiaHoliday>,
     existingNotes: List<CalendarNote>,
     isBusy: Boolean,
     onDismiss: () -> Unit,
@@ -111,11 +115,74 @@ fun CalendarDateNoteSheet(
     var title by remember(dateKey) { mutableStateOf("") }
     var description by remember(dateKey) { mutableStateOf("") }
 
+    val sheetSubtitle = remember(javaneseInfo) {
+        if (javaneseInfo != null) {
+            "${javaneseInfo.day} ${javaneseInfo.monthName} ${javaneseInfo.year} Jawa • Pasaran ${javaneseInfo.pasaran}"
+        } else {
+            "Tambah agenda kelas, jadwal ulangan, pengingat, atau hari libur"
+        }
+    }
+
     PortalModalBottomSheet(
         onDismiss = onDismiss,
         title = "Catatan • $formattedDate",
-        subtitle = "Tambah agenda kelas, jadwal ulangan, pengingat, atau hari libur"
+        subtitle = sheetSubtitle
     ) {
+        if (holidays.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Info Hari Nasional",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                holidays.forEach { holiday ->
+                    val isHolidayOrCuti = holiday.isNationalHoliday || holiday.isCutiBersama
+                    val cardBg = if (isHolidayOrCuti) Color(0xFFFFF1F2) else Color(0xFFFDF4FF)
+                    val cardBorder = if (isHolidayOrCuti) Color(0xFFFECDD3) else Color(0xFFF5D0FE)
+                    val badgeBg = if (isHolidayOrCuti) Color(0xFFFFE4E6) else Color(0xFFFAE8FF)
+                    val accent = if (isHolidayOrCuti) Color(0xFFDC2626) else Color(0xFFC026D3)
+                    val badgeLabel = when {
+                        holiday.isCutiBersama -> "Cuti Bersama"
+                        holiday.isNationalHoliday -> "Libur Nasional"
+                        else -> "Hari Peringatan"
+                    }
+
+                    Card(
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = cardBg),
+                        border = BorderStroke(1.dp, cardBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(12.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = badgeBg
+                            ) {
+                                Text(
+                                    text = badgeLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accent,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                            Text(
+                                text = holiday.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF0F172A)
+                            )
+                        }
+                    }
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        }
+
         if (existingNotes.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -396,69 +463,87 @@ fun CalendarAgendaOverviewSheet(
     }
 }
 
-data class ImportantSchoolDate(
-    val dateKey: String,
-    val displayDate: String,
-    val title: String,
-    val category: CalendarNoteCategory
-)
-
 @Composable
 fun CalendarImportantDatesSheet(
+    year: Int,
+    holidaysByDate: Map<String, List<IndonesiaHoliday>>,
+    sourceLabel: String,
+    formatDateShort: (String) -> String,
     onDismiss: () -> Unit,
-    onQuickAddDate: (ImportantSchoolDate) -> Unit
+    onSelectDateKey: (String) -> Unit
 ) {
-    val highlights = remember {
-        listOf(
-            ImportantSchoolDate("2026-12-07", "Senin, 7 Des 2026", "Pekan Evaluasi & Latihan Kelas", CalendarNoteCategory.AGENDA),
-            ImportantSchoolDate("2026-12-12", "Sabtu, 12 Des 2026", "Pertemuan Wali Murid Semester Ganjil", CalendarNoteCategory.AGENDA),
-            ImportantSchoolDate("2026-12-18", "Jumat, 18 Des 2026", "Batas Input Nilai Rapor Ganjil", CalendarNoteCategory.UJIAN),
-            ImportantSchoolDate("2026-12-19", "Sabtu, 19 Des 2026", "Pembagian Rapor Semester Ganjil", CalendarNoteCategory.AGENDA),
-            ImportantSchoolDate("2026-12-25", "Jumat, 25 Des 2026", "Libur Nasional Hari Raya Natal", CalendarNoteCategory.LIBUR),
-            ImportantSchoolDate("2027-01-01", "Jumat, 1 Jan 2027", "Libur Tahun Baru Masehi", CalendarNoteCategory.LIBUR)
-        )
+    val allHolidays = remember(holidaysByDate) {
+        holidaysByDate.values.flatten().sortedBy { it.dateKey }
     }
 
     PortalModalBottomSheet(
         onDismiss = onDismiss,
-        title = "Hari Penting & Libur Sekolah",
-        subtitle = "Ketuk Tambah untuk langsung memasukkan agenda ke kalender Anda"
+        title = "Hari Penting & Libur $year",
+        subtitle = "Sumber: $sourceLabel • Ketuk Buka untuk menambah catatan pada tanggal tersebut"
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            highlights.forEach { item ->
-                val palette = calendarCategoryPalette(item.category)
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = palette.cardBg),
-                    border = BorderStroke(1.dp, palette.cardBorder),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp)
+        if (allHolidays.isEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xFFF8FAFC),
+                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Data hari libur nasional tahun $year belum tersedia.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF475569),
+                    modifier = Modifier.padding(14.dp)
+                )
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                allHolidays.forEach { holiday ->
+                    val isHolidayOrCuti = holiday.isNationalHoliday || holiday.isCutiBersama
+                    val cardBg = if (isHolidayOrCuti) Color(0xFFFFF1F2) else Color(0xFFFDF4FF)
+                    val cardBorder = if (isHolidayOrCuti) Color(0xFFFECDD3) else Color(0xFFF5D0FE)
+                    val accent = if (isHolidayOrCuti) Color(0xFFDC2626) else Color(0xFFC026D3)
+                    val badgeLabel = when {
+                        holiday.isCutiBersama -> "Cuti Bersama"
+                        holiday.isNationalHoliday -> "Libur Nasional"
+                        else -> "Hari Peringatan"
+                    }
+
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = cardBg),
+                        border = BorderStroke(1.dp, cardBorder),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = item.displayDate,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.accent
-                            )
-                            Text(
-                                text = item.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF0F172A)
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = { onQuickAddDate(item) },
-                            modifier = Modifier.heightIn(min = 40.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp)
                         ) {
-                            Text("Buka")
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = "${formatDateShort(holiday.dateKey)} • $badgeLabel",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accent
+                                )
+                                Text(
+                                    text = holiday.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF0F172A)
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { onSelectDateKey(holiday.dateKey) },
+                                modifier = Modifier.heightIn(min = 40.dp)
+                            ) {
+                                Text("Buka")
+                            }
                         }
                     }
                 }
