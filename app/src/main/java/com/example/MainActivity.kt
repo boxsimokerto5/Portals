@@ -7,6 +7,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -18,6 +19,7 @@ import com.example.ui.TeacherPortalApp
 import com.example.ui.theme.PortalSekolahTheme
 import com.example.ui.viewmodel.TeacherPortalViewModel
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 
@@ -35,8 +37,15 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun AppContent() {
-    val auth = Firebase.auth
-    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    val context = LocalContext.current
+    val isFirebaseReady = FirebaseApp.getApps(context).isNotEmpty()
+    val auth = if (isFirebaseReady) Firebase.auth else null
+    val currentUser = if (auth != null) {
+        val state by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+        state
+    } else {
+        null
+    }
     val user = currentUser
     val sessionKey = user?.uid ?: "local_preview"
 
@@ -48,7 +57,7 @@ fun AppContent() {
                     val app = checkNotNull(this[APPLICATION_KEY]) {
                         "APPLICATION_KEY missing from CreationExtras"
                     }
-                    if (user != null) {
+                    if (user != null && auth != null) {
                         val databaseId = app.getString(R.string.firestore_database_id)
                         val db = FirebaseFirestore.getInstance(databaseId)
                         TeacherPortalViewModel(

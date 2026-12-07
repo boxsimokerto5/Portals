@@ -179,6 +179,38 @@ jobs:
           path: .signing-cache
           key: portal-sekolah-signing-key-v1-${{ github.run_id }}
 
+      - name: Prepare Firebase Config
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+        run: |
+          set -euo pipefail
+          GS_PATH="${{ github.workspace }}/app/google-services.json"
+
+          if [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then
+            echo "Menulis app/google-services.json dari secret GOOGLE_SERVICES_JSON_B64."
+            printf '%s' "$GOOGLE_SERVICES_JSON_B64" | base64 -d > "$GS_PATH"
+          elif [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            echo "Menulis app/google-services.json dari secret GOOGLE_SERVICES_JSON."
+            printf '%s' "$GOOGLE_SERVICES_JSON" > "$GS_PATH"
+          fi
+
+          if [ ! -f "$GS_PATH" ]; then
+            echo "Peringatan: app/google-services.json tidak ditemukan di repo. Menyiapkan fallback CI agar APK & AAB tetap ter-build (mode lokal)."
+            mkdir -p "${{ github.workspace }}/app/src/release/res/values"
+            cat > "${{ github.workspace }}/app/src/release/res/values/ci_google_services_fallback.xml" <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="default_web_client_id" translatable="false"></string>
+          </resources>
+          XML
+            {
+              echo "### Info Konfigurasi Firebase"
+              echo ""
+              echo "File \`app/google-services.json\` tidak ditemukan di repositori GitHub, sehingga APK/AAB dibangun dalam **mode lokal penuh**. Jika ingin mengaktifkan Google Sign-In / Cloud Sync pada build GitHub Actions, tambahkan isi \`app/google-services.json\` ke GitHub Secret \`GOOGLE_SERVICES_JSON\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Grant Execute Permission for Gradlew
         run: chmod +x gradlew
 
