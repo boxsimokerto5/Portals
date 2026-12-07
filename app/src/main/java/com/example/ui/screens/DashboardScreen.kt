@@ -66,8 +66,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -170,19 +172,17 @@ fun DashboardScreen(
         // 1. Gojek-Inspired Fresh Green Top Header + Search Pill + 3 Overlapping Hero Service Cards
         item {
             Box(modifier = Modifier.fillMaxWidth()) {
-                // Green-to-background gradient backdrop
+                // Deep-to-bright green gradient backdrop keeping header text crisp & high-contrast
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(290.dp)
+                        .height(315.dp)
                         .background(
                             Brush.verticalGradient(
-                                colors = listOf(
-                                    MaterialTheme.colorScheme.primary,
-                                    EmeraldBright,
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                                    MaterialTheme.colorScheme.background
-                                )
+                                0.0f to Color(0xFF006629),
+                                0.45f to MaterialTheme.colorScheme.primary,
+                                0.76f to EmeraldBright.copy(alpha = 0.55f),
+                                1.0f to MaterialTheme.colorScheme.background
                             )
                         )
                 )
@@ -313,7 +313,7 @@ fun DashboardScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // Branding & Teacher Greeting Row (Gojek 2026 style)
+                    // Branding & Teacher Greeting Row (high contrast over deep Gojek green)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -323,52 +323,75 @@ fun DashboardScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     text = "Portal Sekolah",
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.headlineMedium.copy(
+                                        shadow = Shadow(
+                                            color = Color(0xFF003D18).copy(alpha = 0.5f),
+                                            offset = Offset(0f, 2f),
+                                            blurRadius = 6f
+                                        )
+                                    ),
+                                    fontWeight = FontWeight.ExtraBold,
                                     color = Color.White
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = Color(0xFFEC4899)
+                                    color = Color(0xFFEC4899),
+                                    shadowElevation = 2.dp
                                 ) {
                                     Text(
                                         text = "GURU",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                     )
                                 }
                             }
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "${profile?.displayName ?: "Ibu Ratna Wijaya"} • ${profile?.schoolName ?: "SDN Nusantara 01"}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.94f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = todayLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.84f)
-                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0xFF00451C).copy(alpha = 0.42f),
+                                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.2f))
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = "${profile?.displayName ?: "Ibu Ratna Wijaya"} • ${profile?.schoolName ?: "SDN Nusantara 01"}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = todayLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color(0xFFD1FAE5)
+                                    )
+                                }
+                            }
                         }
                         Spacer(modifier = Modifier.width(10.dp))
-                        Image(
-                            painter = painterResource(id = R.drawable.img_portal_hero_1796551896350),
-                            contentDescription = "Ilustrasi Portal Sekolah",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(62.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.7f)),
+                            shadowElevation = 3.dp
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_portal_hero_1796551896350),
+                                contentDescription = "Ilustrasi Portal Sekolah",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(62.dp)
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // 3 Overlapping White Hero Feature Cards (GoRide / GoCar / GoFood style)
+                    // 3 Overlapping Soft-Pastel Hero Feature Cards
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -377,9 +400,11 @@ fun DashboardScreen(
                             title = "Kehadiran",
                             badgeText = "${summary.attendancePercent}% Hadir",
                             imageRes = R.drawable.img_menu_absensi,
-                            iconBg = StatusHadirBg,
+                            iconBg = Color(0xFFBBF7D0),
                             badgeColor = StatusHadir,
-                            badgeBg = StatusHadirBg,
+                            badgeBg = Color(0xFFDCFCE7),
+                            cardContainerColor = Color(0xFFF0FDF4),
+                            cardBorderColor = Color(0xFFBBF7D0),
                             onClick = onNavigateAttendance,
                             modifier = Modifier
                                 .weight(1f)
@@ -389,9 +414,11 @@ fun DashboardScreen(
                             title = "Nilai Kelas",
                             badgeText = if (summary.totalGrades > 0) "Rata ${String.format("%.1f", summary.averageScore)}" else "Kosong",
                             imageRes = R.drawable.img_menu_nilai,
-                            iconBg = StatusSakitBg,
-                            badgeColor = StatusIzin,
-                            badgeBg = StatusIzinBg,
+                            iconBg = Color(0xFFBFDBFE),
+                            badgeColor = Color(0xFF1D4ED8),
+                            badgeBg = Color(0xFFDBEAFE),
+                            cardContainerColor = Color(0xFFEFF6FF),
+                            cardBorderColor = Color(0xFFBFDBFE),
                             onClick = onNavigateGrades,
                             modifier = Modifier
                                 .weight(1f)
@@ -401,9 +428,11 @@ fun DashboardScreen(
                             title = "Penghubung",
                             badgeText = "${summary.pendingLiaisonCount} Baru",
                             imageRes = R.drawable.img_menu_penghubung,
-                            iconBg = StatusIzinBg,
-                            badgeColor = StatusSakit,
-                            badgeBg = StatusSakitBg,
+                            iconBg = Color(0xFFFDE68A),
+                            badgeColor = Color(0xFFB45309),
+                            badgeBg = Color(0xFFFEF3C7),
+                            cardContainerColor = Color(0xFFFFFBEB),
+                            cardBorderColor = Color(0xFFFDE68A),
                             onClick = onNavigateLiaison,
                             modifier = Modifier
                                 .weight(1f)

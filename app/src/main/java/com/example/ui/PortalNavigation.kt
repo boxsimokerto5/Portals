@@ -34,9 +34,11 @@ import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -94,10 +96,14 @@ import com.example.ui.screens.ChatRoomScreen
 import com.example.ui.screens.ChatThreadsScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.LiaisonScreen
+import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.SavingsScreen
 import com.example.ui.screens.StudentDetailSheet
 import com.example.ui.theme.StatusAlpha
 import com.example.ui.viewmodel.TeacherPortalViewModel
+import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.auth
 import kotlinx.coroutines.launch
 
 const val ROUTE_DASHBOARD = "dashboard"
@@ -105,6 +111,7 @@ const val ROUTE_ACADEMICS = "academics"
 const val ROUTE_SAVINGS = "savings"
 const val ROUTE_LIAISON = "liaison"
 const val ROUTE_CHAT = "chat"
+const val ROUTE_PROFILE = "profile"
 const val ROUTE_CHAT_ROOM = "chat_room/{threadId}"
 
 private data class NavTab(
@@ -152,15 +159,15 @@ fun TeacherPortalApp(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route ?: ROUTE_DASHBOARD
     val isInChatRoom = currentRoute.startsWith("chat_room/")
-    val usesCustomHeader = currentRoute == ROUTE_DASHBOARD || currentRoute == ROUTE_SAVINGS
+    val usesCustomHeader = currentRoute == ROUTE_DASHBOARD || currentRoute == ROUTE_SAVINGS || currentRoute == ROUTE_PROFILE
 
     val navTabs = remember {
         listOf(
             NavTab(ROUTE_DASHBOARD, "Beranda", Icons.Filled.Home, Icons.Outlined.Home, "nav_dashboard"),
-            NavTab(ROUTE_ACADEMICS, "Akademik", Icons.AutoMirrored.Filled.FactCheck, Icons.AutoMirrored.Outlined.FactCheck, "nav_academics"),
+            NavTab(ROUTE_LIAISON, "Penghubung", Icons.AutoMirrored.Filled.MenuBook, Icons.AutoMirrored.Outlined.MenuBook, "nav_liaison"),
             NavTab(ROUTE_SAVINGS, "Tabungan", Icons.Filled.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet, "nav_savings"),
             NavTab(ROUTE_CHAT, "Chat", Icons.AutoMirrored.Filled.Chat, Icons.AutoMirrored.Outlined.Chat, "nav_chat"),
-            NavTab(ROUTE_LIAISON, "Penghubung", Icons.AutoMirrored.Filled.MenuBook, Icons.AutoMirrored.Outlined.MenuBook, "nav_liaison")
+            NavTab(ROUTE_PROFILE, "Profil", Icons.Filled.Person, Icons.Outlined.Person, "nav_profile")
         )
     }
 
@@ -421,6 +428,54 @@ fun TeacherPortalApp(
                                         navController.navigate("chat_room/${thread.id}") {
                                             launchSingleTop = true
                                         }
+                                    }
+                                )
+                            }
+
+                            composable(ROUTE_PROFILE) {
+                                val currentAuthEmail = remember(context, isAuthenticated) {
+                                    if (isAuthenticated && FirebaseApp.getApps(context).isNotEmpty()) {
+                                        runCatching { Firebase.auth.currentUser?.email }.getOrNull()
+                                    } else {
+                                        null
+                                    }
+                                }
+                                ProfileScreen(
+                                    isAuthenticated = isAuthenticated,
+                                    userEmail = currentAuthEmail,
+                                    todayLabel = viewModel.todayDisplayLabel,
+                                    profileState = profileState,
+                                    studentsState = studentsState,
+                                    gradesState = gradesState,
+                                    savingsState = savingsState,
+                                    liaisonState = liaisonState,
+                                    summary = summary,
+                                    activeBannersCount = infoBanners.count { it.isActive },
+                                    isBusy = isBusy,
+                                    onNavigateAttendance = {
+                                        academicsTab = AcademicsTab.ATTENDANCE
+                                        navigateToTab(ROUTE_ACADEMICS)
+                                    },
+                                    onNavigateGrades = {
+                                        academicsTab = AcademicsTab.GRADES
+                                        navigateToTab(ROUTE_ACADEMICS)
+                                    },
+                                    onNavigateSavings = { navigateToTab(ROUTE_SAVINGS) },
+                                    onNavigateLiaison = { navigateToTab(ROUTE_LIAISON) },
+                                    onNavigateChat = { navigateToTab(ROUTE_CHAT) },
+                                    onOpenStudentDetail = { selectedStudentForDetail = it },
+                                    onOpenStudentChat = { openStudentChat(it) },
+                                    onUpdateClassInfo = { name, school, cls ->
+                                        viewModel.updateClassInfo(name, school, cls)
+                                    },
+                                    onAddStudent = { name, nis, parent, savings ->
+                                        viewModel.addStudent(name, nis, parent, savings)
+                                    },
+                                    onPopulateStarterClass = { viewModel.populateStarterClass() },
+                                    onMarkAllPresent = { viewModel.markAllPresent() },
+                                    onCloudActionClick = { handleCloudAction() },
+                                    onShowFeedback = { msg ->
+                                        scope.launch { snackbarHostState.showSnackbar(msg) }
                                     }
                                 )
                             }

@@ -133,12 +133,14 @@ fun HeroServiceCard(
     badgeColor: Color,
     badgeBg: Color,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    cardContainerColor: Color = MaterialTheme.colorScheme.surface,
+    cardBorderColor: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
 ) {
     Card(
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
+        colors = CardDefaults.cardColors(containerColor = cardContainerColor),
+        border = BorderStroke(1.2.dp, cardBorderColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
         modifier = modifier
             .clip(RoundedCornerShape(18.dp))
@@ -154,7 +156,8 @@ fun HeroServiceCard(
                 modifier = Modifier
                     .size(56.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(iconBg.copy(alpha = 0.45f)),
+                    .background(Color.White.copy(alpha = 0.88f))
+                    .background(iconBg.copy(alpha = 0.35f)),
                 contentAlignment = Alignment.Center
             ) {
                 Image(
