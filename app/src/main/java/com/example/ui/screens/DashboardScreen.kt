@@ -119,10 +119,12 @@ fun DashboardScreen(
     gradesState: UiState<List<GradeRecord>>,
     liaisonState: UiState<List<LiaisonNote>>,
     summary: DashboardSummary,
+    calendarNotesCount: Int,
     infoBanners: List<SchoolInfoBanner>,
     isBusy: Boolean,
     onNavigateAttendance: () -> Unit,
     onNavigateGrades: () -> Unit,
+    onNavigateCalendar: () -> Unit,
     onNavigateSavings: () -> Unit,
     onNavigateLiaison: () -> Unit,
     onNavigateChat: () -> Unit,
@@ -425,18 +427,18 @@ fun DashboardScreen(
                                 .testTag("hero_card_grades")
                         )
                         HeroServiceCard(
-                            title = "Penghubung",
-                            badgeText = "${summary.pendingLiaisonCount} Baru",
-                            imageRes = R.drawable.img_menu_penghubung,
+                            title = "Kalender",
+                            badgeText = if (calendarNotesCount > 0) "$calendarNotesCount Agenda" else "Hari Ini",
+                            imageRes = R.drawable.img_menu_kalender,
                             iconBg = Color(0xFFFDE68A),
                             badgeColor = Color(0xFFB45309),
                             badgeBg = Color(0xFFFEF3C7),
                             cardContainerColor = Color(0xFFFFFBEB),
                             cardBorderColor = Color(0xFFFDE68A),
-                            onClick = onNavigateLiaison,
+                            onClick = onNavigateCalendar,
                             modifier = Modifier
                                 .weight(1f)
-                                .testTag("hero_card_liaison")
+                                .testTag("hero_card_calendar")
                         )
                     }
                 }

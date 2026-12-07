@@ -345,4 +345,39 @@ test("Owner can manage students, grades, attendance, savings, liaisonNotes, and 
       updatedAt: new Date(Date.now() + 60000),
     })
   );
+
+  // 7. Calendar Notes create, toggle done, and cross-user isolation
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("calendarNotes").doc("cal_1").set({
+      userId: ALICE_UID,
+      dateKey: "2026-12-07",
+      category: "AGENDA",
+      title: "Rapat Persiapan Rapor",
+      description: "Koordinasi guru kelas 5 di ruang guru pukul 13.00.",
+      done: false,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("calendarNotes").doc("cal_1").update({
+      done: true,
+      updatedAt: pastTime(1000),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("calendarNotes").doc("cal_bad").set({
+      userId: ALICE_UID,
+      dateKey: "07-12-2026",
+      category: "AGENDA",
+      title: "Tanggal salah",
+      done: false,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("calendarNotes").get()
+  );
 });

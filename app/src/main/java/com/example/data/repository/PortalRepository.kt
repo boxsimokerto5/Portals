@@ -6,6 +6,8 @@ import com.example.data.firebase.OperationType
 import com.example.data.firebase.handleFirestoreError
 import com.example.data.model.AttendanceRecord
 import com.example.data.model.AttendanceStatus
+import com.example.data.model.CalendarNote
+import com.example.data.model.CalendarNoteCategory
 import com.example.data.model.ChatMessage
 import com.example.data.model.ChatSenderRole
 import com.example.data.model.ChatThread
@@ -129,6 +131,17 @@ class PortalRepository(
                 .orderBy("createdAt", Query.Direction.DESCENDING)
                 .snapshots()
                 .map { it.toObjects(LiaisonNote::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .logSnapshotErrors(OperationType.LIST, path, uid)
+        )
+    }
+
+    fun observeCalendarNotes(uid: String): Flow<List<CalendarNote>> = flow {
+        val path = "users/$uid/calendarNotes"
+        emitAll(
+            userDoc(uid).collection("calendarNotes")
+                .orderBy("dateKey", Query.Direction.ASCENDING)
+                .snapshots()
+                .map { it.toObjects(CalendarNote::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
                 .logSnapshotErrors(OperationType.LIST, path, uid)
         )
     }
@@ -629,6 +642,84 @@ class PortalRepository(
         return try {
             val uid = requireUserId()
             val ref = userDoc(uid).collection("liaisonNotes").document(noteId)
+            docPath = ref.path
+            ref.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // --- School Calendar Notes ---
+
+    suspend fun addCalendarNote(
+        dateKey: String,
+        category: CalendarNoteCategory,
+        title: String,
+        description: String?
+    ): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/calendarNotes"
+        return try {
+            val uid = requireUserId()
+            require(Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$").matches(dateKey)) {
+                "Format tanggal tidak valid."
+            }
+            val cleanTitle = title.trim().take(100)
+            require(cleanTitle.isNotEmpty()) {
+                "Judul catatan kalender wajib diisi."
+            }
+            val cleanDesc = description?.trim()?.take(400)?.takeIf { it.isNotEmpty() }
+            val ref = userDoc(uid).collection("calendarNotes").document()
+            docPath = ref.path
+            val payload = mutableMapOf<String, Any>(
+                "userId" to uid,
+                "dateKey" to dateKey,
+                "category" to category.name,
+                "title" to cleanTitle,
+                "done" to false,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (cleanDesc != null) payload["description"] = cleanDesc
+            ref.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleCalendarNoteDone(noteId: String, currentDone: Boolean): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/calendarNotes/$noteId"
+        return try {
+            val uid = requireUserId()
+            val ref = userDoc(uid).collection("calendarNotes").document(noteId)
+            docPath = ref.path
+            ref.update(
+                mapOf(
+                    "done" to !currentDone,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCalendarNote(noteId: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/calendarNotes/$noteId"
+        return try {
+            val uid = requireUserId()
+            val ref = userDoc(uid).collection("calendarNotes").document(noteId)
             docPath = ref.path
             ref.delete().await()
             Result.success(Unit)

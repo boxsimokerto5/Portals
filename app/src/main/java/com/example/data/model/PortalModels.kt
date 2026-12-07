@@ -57,6 +57,18 @@ enum class ChatSenderRole(val label: String) {
     }
 }
 
+enum class CalendarNoteCategory(val label: String) {
+    AGENDA("Agenda Kelas"),
+    UJIAN("Ulangan / Ujian"),
+    PENGINGAT("Pengingat"),
+    LIBUR("Hari Libur");
+
+    companion object {
+        fun fromRaw(raw: String): CalendarNoteCategory =
+            entries.firstOrNull { it.name == raw } ?: AGENDA
+    }
+}
+
 @Keep
 @IgnoreExtraProperties
 data class TeacherProfile(
@@ -167,6 +179,20 @@ data class ChatMessage(
     val senderRole: String = ChatSenderRole.TEACHER.name,
     val senderName: String = "",
     val text: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CalendarNote(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val dateKey: String = "",
+    val category: String = CalendarNoteCategory.AGENDA.name,
+    val title: String = "",
+    val description: String? = null,
+    val done: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

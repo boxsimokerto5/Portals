@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.model.AttendanceRecord
 import com.example.data.model.AttendanceStatus
 import com.example.data.model.BannerThemeStyle
+import com.example.data.model.CalendarNote
+import com.example.data.model.CalendarNoteCategory
 import com.example.data.model.ChatMessage
 import com.example.data.model.ChatSenderRole
 import com.example.data.model.ChatThread
@@ -85,6 +87,7 @@ class TeacherPortalViewModel(
     private val localAttendance = MutableStateFlow(createInitialLocalAttendance())
     private val localSavings = MutableStateFlow(createInitialLocalSavings())
     private val localLiaisonNotes = MutableStateFlow(createInitialLocalLiaisonNotes())
+    private val localCalendarNotes = MutableStateFlow(createInitialLocalCalendarNotes())
     private val localChatThreads = MutableStateFlow(createInitialLocalChatThreads())
     private val localMessagesByThread = MutableStateFlow(createInitialLocalMessages())
     private val _infoBanners = MutableStateFlow(createDefaultSchoolBanners())
@@ -164,6 +167,14 @@ class TeacherPortalViewModel(
         } else {
             localLiaisonNotes.map { UiState.Success(it) }
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(localLiaisonNotes.value))
+        }
+
+    val calendarNotes: StateFlow<UiState<List<CalendarNote>>> =
+        if (isCloudMode && repository != null && currentUserId != null) {
+            repository.observeCalendarNotes(currentUserId).toUiState("Gagal memuat catatan kalender")
+        } else {
+            localCalendarNotes.map { UiState.Success(it) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(localCalendarNotes.value))
         }
 
     val chatThreads: StateFlow<UiState<List<ChatThread>>> =
@@ -568,6 +579,65 @@ class TeacherPortalViewModel(
         }
     }
 
+    fun addCalendarNote(
+        dateKey: String,
+        category: CalendarNoteCategory,
+        title: String,
+        description: String?
+    ) {
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                _isBusy.value = true
+                repository.addCalendarNote(dateKey, category, title, description)
+                    .onSuccess { _feedbackMessage.tryEmit("Catatan kalender disimpan.") }
+                    .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal menyimpan catatan kalender.") }
+                _isBusy.value = false
+            }
+        } else {
+            val now = Timestamp.now()
+            val cleanDesc = description?.trim()?.take(400)?.takeIf { it.isNotEmpty() }
+            val note = CalendarNote(
+                id = "cal_${UUID.randomUUID().toString().take(8)}",
+                userId = "local_teacher",
+                dateKey = dateKey,
+                category = category.name,
+                title = title.trim().take(100),
+                description = cleanDesc,
+                done = false,
+                createdAt = now,
+                updatedAt = now
+            )
+            localCalendarNotes.update { list -> (list + note).sortedBy { it.dateKey } }
+            _feedbackMessage.tryEmit("Catatan kalender disimpan.")
+        }
+    }
+
+    fun toggleCalendarNoteDone(note: CalendarNote) {
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                repository.toggleCalendarNoteDone(note.id, note.done)
+                    .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal memperbarui status catatan.") }
+            }
+        } else {
+            localCalendarNotes.update { list ->
+                list.map { if (it.id == note.id) it.copy(done = !it.done, updatedAt = Timestamp.now()) else it }
+            }
+        }
+    }
+
+    fun deleteCalendarNote(noteId: String) {
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                repository.deleteCalendarNote(noteId)
+                    .onSuccess { _feedbackMessage.tryEmit("Catatan kalender dihapus.") }
+                    .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal menghapus catatan kalender.") }
+            }
+        } else {
+            localCalendarNotes.update { list -> list.filterNot { it.id == noteId } }
+            _feedbackMessage.tryEmit("Catatan kalender dihapus.")
+        }
+    }
+
     fun openChatForStudent(student: Student, onThreadReady: (String) -> Unit) {
         if (isCloudMode && repository != null) {
             viewModelScope.launch {
@@ -740,6 +810,56 @@ class TeacherPortalViewModel(
                 true,
                 now,
                 now
+            )
+        )
+    }
+
+    private fun createInitialLocalCalendarNotes(): List<CalendarNote> {
+        val now = Timestamp.now()
+        return listOf(
+            CalendarNote(
+                id = "cal_today",
+                userId = "local_teacher",
+                dateKey = todayDateKey,
+                category = CalendarNoteCategory.AGENDA.name,
+                title = "Evaluasi Belajar Mingguan Kelas 5A",
+                description = "Cek buku penghubung dan progres latihan pecahan sebelum pulang.",
+                done = false,
+                createdAt = now,
+                updatedAt = now
+            ),
+            CalendarNote(
+                id = "cal_pas",
+                userId = "local_teacher",
+                dateKey = "2026-12-12",
+                category = CalendarNoteCategory.AGENDA.name,
+                title = "Pertemuan Wali Murid Kelas 5A",
+                description = "Koordinasi hasil belajar semester ganjil pukul 09.00 di ruang kelas.",
+                done = false,
+                createdAt = now,
+                updatedAt = now
+            ),
+            CalendarNote(
+                id = "cal_rapor",
+                userId = "local_teacher",
+                dateKey = "2026-12-18",
+                category = CalendarNoteCategory.UJIAN.name,
+                title = "Batas Pengisian Nilai Rapor Ganjil",
+                description = "Pastikan seluruh nilai ulangan dan catatan sikap siswa sudah masuk.",
+                done = false,
+                createdAt = now,
+                updatedAt = now
+            ),
+            CalendarNote(
+                id = "cal_natal",
+                userId = "local_teacher",
+                dateKey = "2026-12-25",
+                category = CalendarNoteCategory.LIBUR.name,
+                title = "Hari Raya Natal",
+                description = "Hari libur nasional sekolah.",
+                done = false,
+                createdAt = now,
+                updatedAt = now
             )
         )
     }

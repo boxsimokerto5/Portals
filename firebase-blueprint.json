@@ -348,6 +348,49 @@
         }
       },
       "required": ["userId", "threadId", "senderRole", "senderName", "text", "createdAt", "updatedAt"]
+    },
+    "CalendarNote": {
+      "title": "CalendarNote",
+      "description": "Catatan agenda harian atau pengingat pada kalender sekolah guru.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID guru pemilik catatan kalender."
+        },
+        "dateKey": {
+          "type": "string",
+          "description": "Tanggal catatan format YYYY-MM-DD."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["AGENDA", "UJIAN", "PENGINGAT", "LIBUR"],
+          "description": "Kategori agenda kalender."
+        },
+        "title": {
+          "type": "string",
+          "description": "Judul catatan kalender."
+        },
+        "description": {
+          "type": "string",
+          "description": "Keterangan opsional catatan kalender."
+        },
+        "done": {
+          "type": "boolean",
+          "description": "Status selesai agenda kalender."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pembuatan catatan."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pembaruan catatan."
+        }
+      },
+      "required": ["userId", "dateKey", "category", "title", "done", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -374,6 +417,10 @@
     "/users/{userId}/liaisonNotes/{noteId}": {
       "schema": { "$ref": "#/entities/LiaisonNote" },
       "description": "Subkoleksi catatan buku penghubung guru-orang tua."
+    },
+    "/users/{userId}/calendarNotes/{noteId}": {
+      "schema": { "$ref": "#/entities/CalendarNote" },
+      "description": "Subkoleksi catatan agenda kalender sekolah per tanggal."
     },
     "/users/{userId}/chatThreads/{threadId}": {
       "schema": { "$ref": "#/entities/ChatThread" },

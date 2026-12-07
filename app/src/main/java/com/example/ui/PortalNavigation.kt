@@ -92,6 +92,7 @@ import com.example.data.model.UiState
 import com.example.ui.components.PortalModalBottomSheet
 import com.example.ui.screens.AcademicsScreen
 import com.example.ui.screens.AcademicsTab
+import com.example.ui.screens.CalendarScreen
 import com.example.ui.screens.ChatRoomScreen
 import com.example.ui.screens.ChatThreadsScreen
 import com.example.ui.screens.DashboardScreen
@@ -108,6 +109,7 @@ import kotlinx.coroutines.launch
 
 const val ROUTE_DASHBOARD = "dashboard"
 const val ROUTE_ACADEMICS = "academics"
+const val ROUTE_CALENDAR = "calendar"
 const val ROUTE_SAVINGS = "savings"
 const val ROUTE_LIAISON = "liaison"
 const val ROUTE_CHAT = "chat"
@@ -140,6 +142,7 @@ fun TeacherPortalApp(
     val gradesState by viewModel.grades.collectAsStateWithLifecycle()
     val savingsState by viewModel.savingsTransactions.collectAsStateWithLifecycle()
     val liaisonState by viewModel.liaisonNotes.collectAsStateWithLifecycle()
+    val calendarState by viewModel.calendarNotes.collectAsStateWithLifecycle()
     val threadsState by viewModel.chatThreads.collectAsStateWithLifecycle()
     val messagesState by viewModel.activeMessages.collectAsStateWithLifecycle()
     val summary by viewModel.dashboardSummary.collectAsStateWithLifecycle()
@@ -159,7 +162,11 @@ fun TeacherPortalApp(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route ?: ROUTE_DASHBOARD
     val isInChatRoom = currentRoute.startsWith("chat_room/")
-    val usesCustomHeader = currentRoute == ROUTE_DASHBOARD || currentRoute == ROUTE_SAVINGS || currentRoute == ROUTE_PROFILE
+    val usesCustomHeader = currentRoute == ROUTE_DASHBOARD ||
+        currentRoute == ROUTE_SAVINGS ||
+        currentRoute == ROUTE_PROFILE ||
+        currentRoute == ROUTE_LIAISON ||
+        currentRoute == ROUTE_CALENDAR
 
     val navTabs = remember {
         listOf(
@@ -332,6 +339,7 @@ fun TeacherPortalApp(
                             startDestination = ROUTE_DASHBOARD
                         ) {
                             composable(ROUTE_DASHBOARD) {
+                                val calNotes = (calendarState as? UiState.Success)?.data.orEmpty()
                                 DashboardScreen(
                                     isWideScreen = isWideScreen,
                                     isAuthenticated = isAuthenticated,
@@ -341,6 +349,7 @@ fun TeacherPortalApp(
                                     gradesState = gradesState,
                                     liaisonState = liaisonState,
                                     summary = summary,
+                                    calendarNotesCount = calNotes.size,
                                     infoBanners = infoBanners,
                                     isBusy = isBusy,
                                     onNavigateAttendance = {
@@ -351,6 +360,7 @@ fun TeacherPortalApp(
                                         academicsTab = AcademicsTab.GRADES
                                         navigateToTab(ROUTE_ACADEMICS)
                                     },
+                                    onNavigateCalendar = { navigateToTab(ROUTE_CALENDAR) },
                                     onNavigateSavings = { navigateToTab(ROUTE_SAVINGS) },
                                     onNavigateLiaison = { navigateToTab(ROUTE_LIAISON) },
                                     onNavigateChat = { navigateToTab(ROUTE_CHAT) },
@@ -368,6 +378,26 @@ fun TeacherPortalApp(
                                         viewModel.addLiaisonNote(stId, stName, cat, title, content)
                                     },
                                     onCloudActionClick = { handleCloudAction() }
+                                )
+                            }
+
+                            composable(ROUTE_CALENDAR) {
+                                CalendarScreen(
+                                    schoolName = profile?.schoolName ?: "SDN Nusantara 01",
+                                    className = profile?.className ?: "Kelas 5A",
+                                    todayDateKey = viewModel.todayDateKey,
+                                    calendarNotesState = calendarState,
+                                    isBusy = isBusy,
+                                    onBack = { navigateToTab(ROUTE_DASHBOARD) },
+                                    onAddCalendarNote = { dateKey, cat, title, desc ->
+                                        viewModel.addCalendarNote(dateKey, cat, title, desc)
+                                    },
+                                    onToggleCalendarNoteDone = { note ->
+                                        viewModel.toggleCalendarNoteDone(note)
+                                    },
+                                    onDeleteCalendarNote = { noteId ->
+                                        viewModel.deleteCalendarNote(noteId)
+                                    }
                                 )
                             }
 
@@ -410,13 +440,17 @@ fun TeacherPortalApp(
 
                             composable(ROUTE_LIAISON) {
                                 LiaisonScreen(
+                                    schoolName = profile?.schoolName ?: "SDN Nusantara 01",
+                                    className = profile?.className ?: "Kelas 5A",
+                                    isAuthenticated = isAuthenticated,
                                     studentsState = studentsState,
                                     notesState = liaisonState,
                                     onAddNote = { stId, stName, cat, title, content ->
                                         viewModel.addLiaisonNote(stId, stName, cat, title, content)
                                     },
                                     onToggleAck = { viewModel.toggleLiaisonAck(it) },
-                                    onDeleteNote = { viewModel.deleteLiaisonNote(it) }
+                                    onDeleteNote = { viewModel.deleteLiaisonNote(it) },
+                                    onCloudActionClick = { handleCloudAction() }
                                 )
                             }
 
