@@ -9,7 +9,7 @@ on:
       - 'v*'
   workflow_dispatch:
   schedule:
-    # Menjaga cache signature key pada repositori privat tetap aktif setiap 5 hari
+    # Menjaga cache signature key tetap aktif setiap 5 hari
     - cron: '0 3 */5 * *'
 
 permissions:
@@ -19,10 +19,21 @@ jobs:
   keep-signing-cache:
     name: Keep Signing Cache Alive
     runs-on: ubuntu-latest
-    if: github.event_name == 'schedule' && github.event.repository.private == true
+    if: github.event_name == 'schedule'
     steps:
+      - name: Check Signing Secrets
+        id: check-signing
+        env:
+          SECRET_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$SECRET_KEYSTORE_B64" ]; then
+            echo "has_secrets=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_secrets=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Restore Signing Keystore Cache
-        if: secrets.SIGNING_KEYSTORE_BASE64 == ''
+        if: steps.check-signing.outputs.has_secrets != 'true'
         uses: actions/cache/restore@v4
         with:
           path: .signing-cache
@@ -47,10 +58,19 @@ jobs:
       - name: Set Up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Restore Signing Keystore Cache (Private Repo)
-        if: >-
-          github.event.repository.private == true &&
-          secrets.SIGNING_KEYSTORE_BASE64 == ''
+      - name: Check Signing Secrets
+        id: check-signing
+        env:
+          SECRET_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$SECRET_KEYSTORE_B64" ]; then
+            echo "has_secrets=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_secrets=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Restore Signing Keystore Cache
+        if: steps.check-signing.outputs.has_secrets != 'true'
         uses: actions/cache/restore@v4
         with:
           path: .signing-cache
@@ -65,7 +85,6 @@ jobs:
           SECRET_STORE_PASS: ${{ secrets.STORE_PASSWORD }}
           SECRET_KEY_PASS: ${{ secrets.KEY_PASSWORD }}
           GH_SECRETS_PAT: ${{ secrets.GH_SECRETS_PAT }}
-          IS_PRIVATE_REPO: ${{ github.event.repository.private }}
         run: |
           set -euo pipefail
           KEYSTORE_FILE="${{ github.workspace }}/my-upload-key.jks"
@@ -78,14 +97,14 @@ jobs:
             KEY_PASS="$SECRET_KEY_PASS"
             STATUS_MSG="Signature key permanen aktif dari GitHub Secrets (tetap untuk semua build)."
 
-          elif [ "$IS_PRIVATE_REPO" = "true" ] && [ -f "$CACHE_DIR/my-upload-key.jks" ] && [ -f "$CACHE_DIR/signing.env" ]; then
-            echo "Memulihkan signature key tetap dari cache repositori privat."
+          elif [ -f "$CACHE_DIR/my-upload-key.jks" ] && [ -f "$CACHE_DIR/signing.env" ]; then
+            echo "Memulihkan signature key tetap dari GitHub Actions Cache."
             cp "$CACHE_DIR/my-upload-key.jks" "$KEYSTORE_FILE"
             # shellcheck disable=SC1091
             source "$CACHE_DIR/signing.env"
             echo "::add-mask::$STORE_PASS"
             echo "::add-mask::$KEY_PASS"
-            STATUS_MSG="Signature key tetap dipulihkan dari cache privat."
+            STATUS_MSG="Signature key tetap dipulihkan otomatis dari cache (sama dengan build sebelumnya)."
 
             if [ -n "$GH_SECRETS_PAT" ]; then
               echo "Menyinkronkan signature key ke GitHub Secrets agar permanen selamanya..."
@@ -126,15 +145,13 @@ jobs:
               printf '%s' "$STORE_PASS" | gh secret set STORE_PASSWORD
               printf '%s' "$KEY_PASS" | gh secret set KEY_PASSWORD
               STATUS_MSG="Signature key dibuat otomatis dan langsung disimpan permanen ke GitHub Secrets."
-            elif [ "$IS_PRIVATE_REPO" = "true" ]; then
+            else
               mkdir -p "$CACHE_DIR"
               cp "$KEYSTORE_FILE" "$CACHE_DIR/my-upload-key.jks"
               printf "STORE_PASS='%s'\nKEY_PASS='%s'\n" "$STORE_PASS" "$KEY_PASS" > "$CACHE_DIR/signing.env"
               chmod 600 "$CACHE_DIR/signing.env" "$CACHE_DIR/my-upload-key.jks"
               echo "save_cache=true" >> "$GITHUB_OUTPUT"
-              STATUS_MSG="Signature key dibuat otomatis dan disimpan di cache repositori privat. Tambahkan secret GH_SECRETS_PAT sekali saja agar otomatis tersimpan ke GitHub Secrets secara permanen."
-            else
-              STATUS_MSG="Peringatan: Repositori publik belum memiliki GH_SECRETS_PAT atau SIGNING_KEYSTORE_BASE64. Key dibuat untuk build ini saja; tambahkan GH_SECRETS_PAT (izin Secrets: Read & write) atau ubah repo ke Private agar key tersimpan tetap untuk build berikutnya."
+              STATUS_MSG="Signature key dibuat otomatis dan disimpan ke GitHub Actions Cache agar tetap sama di build berikutnya."
             fi
           fi
 
@@ -155,7 +172,7 @@ jobs:
             echo "\`\`\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Save Signing Keystore Cache (Private Repo)
+      - name: Save Signing Keystore Cache
         if: steps.signing.outputs.save_cache == 'true'
         uses: actions/cache/save@v4
         with:
