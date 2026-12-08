@@ -13,8 +13,19 @@ enum class PortalRole(val raw: String, val label: String) {
     PARENT("parent", "Orang Tua / Wali Murid");
 
     companion object {
-        fun fromRaw(raw: String?): PortalRole =
-            entries.firstOrNull { it.raw.equals(raw?.trim(), ignoreCase = true) } ?: TEACHER
+        fun fromRawOrNull(raw: String?): PortalRole? {
+            val normalized = raw?.trim()?.lowercase()?.replace('-', '_')?.replace(' ', '_')
+                ?.takeIf { it.isNotEmpty() } ?: return null
+            return when (normalized) {
+                "superadmin", "super_admin", "superadmin_nasional" -> SUPERADMIN
+                "school_admin", "schooladmin", "admin_sekolah", "kepala_sekolah" -> SCHOOL_ADMIN
+                "parent", "orang_tua", "wali", "wali_murid" -> PARENT
+                "teacher", "guru", "wali_kelas" -> TEACHER
+                else -> entries.firstOrNull { it.raw.equals(normalized, ignoreCase = true) }
+            }
+        }
+
+        fun fromRaw(raw: String?): PortalRole = fromRawOrNull(raw) ?: TEACHER
     }
 }
 

@@ -53,6 +53,42 @@ class PortalRepository(
         _profile.value?.schoolCode?.takeIf { it.isNotBlank() }
             ?: pb.session.value?.schoolCode.orEmpty()
 
+    private suspend fun requireSchoolId(): String {
+        val existing = currentSchoolId()
+        if (existing.isNotBlank()) return existing
+
+        val uid = requireUserId()
+        runCatching { refreshProfile(uid) }
+        val afterRefresh = currentSchoolId()
+        if (afterRefresh.isNotBlank()) return afterRefresh
+
+        val session = pb.session.value
+        val schoolName = _profile.value?.schoolName?.ifBlank { null }
+            ?: session?.schoolName?.ifBlank { null }
+            ?: "SDN Nusantara 01"
+        val schoolCode = currentSchoolCode().ifBlank {
+            PocketBaseClient.normalizeSchoolCode(schoolName)
+        }
+        val ensuredId = pb.ensureSchoolRecord(uid, schoolCode, schoolName)
+        if (ensuredId.isNotBlank()) {
+            _profile.value?.takeIf { it.id.isNotBlank() }?.let { prof ->
+                runCatching {
+                    val updated = pb.updateRecord(
+                        "teacher_profiles",
+                        prof.id,
+                        JSONObject()
+                            .put("schoolId", ensuredId)
+                            .put("schoolCode", schoolCode)
+                    ).toTeacherProfile()
+                    _profile.value = updated
+                }
+            }
+            pb.updateSessionSchool(ensuredId, schoolCode)
+            return ensuredId
+        }
+        throw IllegalStateException("ID Sekolah (schoolId) belum tersedia. Silakan muat ulang profil atau sinkronkan database.")
+    }
+
     // --- Real-time Observation Flows ---
 
     fun observeTeacherProfile(@Suppress("UNUSED_PARAMETER") uid: String): Flow<TeacherProfile?> = _profile
@@ -137,40 +173,37 @@ class PortalRepository(
 
     suspend fun refreshInfoBanners() {
         runCatching {
-            val res = pb.listRecords(
+            val activeCode = currentSchoolCode().trim()
+            val hasAuth = !pb.currentToken.isNullOrBlank()
+            val filter = if (hasAuth && activeCode.isNotBlank()) {
+                "isActive=true && (schoolCode='${escapeFilter(activeCode)}' || schoolCode='')"
+            } else {
+                "isActive=true && schoolCode=''"
+            }
+            val items = pb.listAllRecords(
                 collection = "info_banners",
-                filter = "isActive=true",
+                filter = filter,
                 sort = "sortOrder",
-                perPage = 50,
-                includeAuth = false
+                includeAuth = hasAuth
             )
-            val activeCode = currentSchoolCode()
-            val items = res.optJSONArray("items") ?: JSONArray()
-            val list = buildList {
-                for (i in 0 until items.length()) {
-                    val obj = items.optJSONObject(i) ?: continue
-                    val targetCode = obj.optString("schoolCode", "").trim()
-                    if (targetCode.isNotEmpty() && activeCode.isNotEmpty() && !targetCode.equals(activeCode, ignoreCase = true)) {
-                        continue
-                    }
-                    add(
-                        SchoolInfoBanner(
-                            id = obj.optString("id"),
-                            schoolCode = targetCode,
-                            badge = obj.optString("badge", "INFO SEKOLAH"),
-                            title = obj.optString("title", ""),
-                            subtitle = obj.optString("subtitle", ""),
-                            dateLabel = obj.optString("dateLabel", ""),
-                            themeStyle = obj.optString("themeStyle", "EMERALD"),
-                            isActive = obj.optBoolean("isActive", true),
-                            sortOrder = obj.optInt("sortOrder", i)
-                        )
-                    )
+            val list = items.mapIndexedNotNull { i, obj ->
+                val targetCode = obj.optString("schoolCode", "").trim()
+                if (targetCode.isNotEmpty() && activeCode.isNotEmpty() && !targetCode.equals(activeCode, ignoreCase = true)) {
+                    return@mapIndexedNotNull null
                 }
+                SchoolInfoBanner(
+                    id = obj.optString("id"),
+                    schoolCode = targetCode,
+                    badge = obj.optString("badge", "INFO SEKOLAH"),
+                    title = obj.optString("title", ""),
+                    subtitle = obj.optString("subtitle", ""),
+                    dateLabel = obj.optString("dateLabel", ""),
+                    themeStyle = obj.optString("themeStyle", "EMERALD"),
+                    isActive = obj.optBoolean("isActive", true),
+                    sortOrder = obj.optInt("sortOrder", i)
+                )
             }
-            if (list.isNotEmpty()) {
-                _infoBanners.value = list
-            }
+            _infoBanners.value = list
         }
     }
 
@@ -190,84 +223,93 @@ class PortalRepository(
         }
     }
 
+    private fun withSchoolScope(baseFilter: String): String {
+        val sid = currentSchoolId()
+        return if (sid.isNotBlank()) {
+            "($baseFilter) && (schoolId='${escapeFilter(sid)}' || schoolId='')"
+        } else {
+            baseFilter
+        }
+    }
+
     private suspend fun refreshStudents(uid: String) {
         val safeUid = escapeFilter(uid)
-        val res = pb.listRecords(
+        val items = pb.listAllRecords(
             collection = "students",
-            filter = "userId='$safeUid' || parentUserId='$safeUid'",
+            filter = withSchoolScope("userId='$safeUid' || parentUserId='$safeUid'"),
             sort = "name"
         )
-        _students.value = res.optItems { it.toStudent() }
+        _students.value = items.map { it.toStudent() }
     }
 
     private suspend fun refreshGrades(uid: String) {
         val safeUid = escapeFilter(uid)
-        val res = pb.listRecords(
+        val items = pb.listAllRecords(
             collection = "grades",
-            filter = "userId='$safeUid'",
+            filter = withSchoolScope("userId='$safeUid'"),
             sort = "-created"
         )
-        _grades.value = res.optItems { it.toGradeRecord() }
+        _grades.value = items.map { it.toGradeRecord() }
     }
 
     private suspend fun refreshAttendance(uid: String, dateKey: String) {
         val safeUid = escapeFilter(uid)
         val safeDate = escapeFilter(dateKey)
-        val res = pb.listRecords(
+        val items = pb.listAllRecords(
             collection = "attendance",
-            filter = "userId='$safeUid' && dateKey='$safeDate'"
+            filter = withSchoolScope("userId='$safeUid' && dateKey='$safeDate'")
         )
-        _attendance.value = res.optItems { it.toAttendanceRecord() }
+        _attendance.value = items.map { it.toAttendanceRecord() }
     }
 
     private suspend fun refreshSavings(uid: String) {
         val safeUid = escapeFilter(uid)
-        val res = pb.listRecords(
+        val items = pb.listAllRecords(
             collection = "savings",
-            filter = "userId='$safeUid'",
+            filter = withSchoolScope("userId='$safeUid'"),
             sort = "-created"
         )
-        _savings.value = res.optItems { it.toSavingsTransaction() }
+        _savings.value = items.map { it.toSavingsTransaction() }
     }
 
     private suspend fun refreshLiaisonNotes(uid: String) {
         val safeUid = escapeFilter(uid)
-        val res = pb.listRecords(
+        val items = pb.listAllRecords(
             collection = "liaison_notes",
-            filter = "userId='$safeUid'",
+            filter = withSchoolScope("userId='$safeUid'"),
             sort = "-created"
         )
-        _liaisonNotes.value = res.optItems { it.toLiaisonNote() }
+        _liaisonNotes.value = items.map { it.toLiaisonNote() }
     }
 
     private suspend fun refreshCalendarNotes(uid: String) {
         val safeUid = escapeFilter(uid)
-        val res = pb.listRecords(
+        val items = pb.listAllRecords(
             collection = "calendar_notes",
-            filter = "userId='$safeUid'",
+            filter = withSchoolScope("userId='$safeUid'"),
             sort = "dateKey"
         )
-        _calendarNotes.value = res.optItems { it.toCalendarNote() }
+        _calendarNotes.value = items.map { it.toCalendarNote() }
     }
 
     private suspend fun refreshChatThreads(uid: String) {
         val safeUid = escapeFilter(uid)
-        val res = pb.listRecords(
+        val items = pb.listAllRecords(
             collection = "chat_threads",
-            filter = "userId='$safeUid'",
+            filter = withSchoolScope("userId='$safeUid'"),
             sort = "-updated"
         )
-        _chatThreads.value = res.optItems { it.toChatThread() }
+        _chatThreads.value = items.map { it.toChatThread() }
     }
 
     suspend fun refreshChatMessages(threadId: String) {
         val safeThread = escapeFilter(threadId)
-        val res = pb.listRecords(
+        val items = pb.listAllRecords(
             collection = "chat_messages",
             filter = "threadId='$safeThread'",
             sort = "created"
         )
-        val messages = res.optItems { it.toChatMessage() }
+        val messages = items.map { it.toChatMessage() }
         _messagesByThread.value = _messagesByThread.value + (threadId to messages)
     }
 
@@ -359,10 +401,11 @@ class PortalRepository(
             "Saldo awal tidak valid."
         }
 
-        val schoolId = currentSchoolId()
+        val schoolId = requireSchoolId()
         val schoolCode = currentSchoolCode()
         val studentPayload = JSONObject()
             .put("userId", uid)
+            .put("schoolId", schoolId)
             .put("schoolCode", schoolCode)
             .put("name", cleanName)
             .put("nis", cleanNis)
@@ -370,18 +413,17 @@ class PortalRepository(
             .put("parentName", cleanParent)
             .put("attendanceToday", AttendanceStatus.BELUM.name)
             .put("savingsBalance", initialSavings)
-        if (schoolId.isNotBlank()) studentPayload.put("schoolId", schoolId)
 
         val createdStudent = pb.createRecord("students", studentPayload).toStudent()
 
         val threadPayload = JSONObject()
             .put("userId", uid)
+            .put("schoolId", schoolId)
             .put("studentId", createdStudent.id)
             .put("studentName", cleanName)
             .put("parentName", cleanParent)
             .put("lastMessage", "Ruang komunikasi akademik dibuka.")
             .put("unreadCount", 0)
-        if (schoolId.isNotBlank()) threadPayload.put("schoolId", schoolId)
         runCatching { pb.createRecord("chat_threads", threadPayload) }
 
         refreshStudents(uid)
@@ -412,13 +454,14 @@ class PortalRepository(
             if (cleanNote != null) updateBody.put("note", cleanNote)
             pb.updateRecord("attendance", existingObj.getString("id"), updateBody)
         } else {
+            val schoolId = requireSchoolId()
             val createBody = JSONObject()
                 .put("userId", uid)
+                .put("schoolId", schoolId)
                 .put("studentId", student.id)
                 .put("studentName", student.name.take(100))
                 .put("dateKey", dateKey)
                 .put("status", status.name)
-            currentSchoolId().takeIf { it.isNotBlank() }?.let { createBody.put("schoolId", it) }
             if (cleanNote != null) createBody.put("note", cleanNote)
             pb.createRecord("attendance", createBody)
         }
@@ -431,18 +474,15 @@ class PortalRepository(
     suspend fun markAllStudentsPresent(students: List<Student>, dateKey: String): Result<Unit> = runCatching {
         val uid = requireUserId()
         if (students.isEmpty()) return@runCatching
-        val existingRes = pb.listRecords(
+        val schoolId = requireSchoolId()
+        val existingItems = pb.listAllRecords(
             collection = "attendance",
-            filter = "userId='${escapeFilter(uid)}' && dateKey='${escapeFilter(dateKey)}'",
-            perPage = 200
+            filter = "userId='${escapeFilter(uid)}' && dateKey='${escapeFilter(dateKey)}'"
         )
         val existingByStudent = mutableMapOf<String, String>()
-        val items = existingRes.optJSONArray("items") ?: JSONArray()
-        for (i in 0 until items.length()) {
-            val obj = items.optJSONObject(i) ?: continue
+        for (obj in existingItems) {
             existingByStudent[obj.optString("studentId")] = obj.optString("id")
         }
-        val schoolId = currentSchoolId()
         for (student in students) {
             val attId = existingByStudent[student.id]
             if (!attId.isNullOrBlank()) {
@@ -450,11 +490,11 @@ class PortalRepository(
             } else {
                 val createBody = JSONObject()
                     .put("userId", uid)
+                    .put("schoolId", schoolId)
                     .put("studentId", student.id)
                     .put("studentName", student.name.take(100))
                     .put("dateKey", dateKey)
                     .put("status", AttendanceStatus.HADIR.name)
-                if (schoolId.isNotBlank()) createBody.put("schoolId", schoolId)
                 pb.createRecord("attendance", createBody)
             }
             pb.updateRecord("students", student.id, JSONObject().put("attendanceToday", AttendanceStatus.HADIR.name))
@@ -482,16 +522,17 @@ class PortalRepository(
         require(score in 0L..100L && maxScore in 1L..100L) {
             "Nilai harus berada pada rentang 0 sampai 100."
         }
+        val schoolId = requireSchoolId()
         val cleanNotes = notes?.trim()?.take(400)?.takeIf { it.isNotEmpty() }
         val payload = JSONObject()
             .put("userId", uid)
+            .put("schoolId", schoolId)
             .put("studentId", student.id)
             .put("studentName", student.name.take(100))
             .put("subject", cleanSubject)
             .put("assessmentTitle", cleanTitle)
             .put("score", score)
             .put("maxScore", maxScore)
-        currentSchoolId().takeIf { it.isNotBlank() }?.let { payload.put("schoolId", it) }
         if (cleanNotes != null) payload.put("notes", cleanNotes)
 
         pb.createRecord("grades", payload)
@@ -518,14 +559,15 @@ class PortalRepository(
         val projected = student.savingsBalance + delta
         require(projected >= 0L) { "Saldo tabungan tidak mencukupi untuk penarikan ini." }
 
+        val schoolId = requireSchoolId()
         val cleanNote = note?.trim()?.take(300)?.takeIf { it.isNotEmpty() }
         val payload = JSONObject()
             .put("userId", uid)
+            .put("schoolId", schoolId)
             .put("studentId", student.id)
             .put("studentName", student.name.take(100))
             .put("txType", txType.name)
             .put("amount", amount)
-        currentSchoolId().takeIf { it.isNotBlank() }?.let { payload.put("schoolId", it) }
         if (cleanNote != null) payload.put("note", cleanNote)
 
         val createdTx = pb.createRecord("savings", payload)
@@ -575,15 +617,16 @@ class PortalRepository(
         require(cleanTitle.isNotEmpty() && cleanContent.isNotEmpty()) {
             "Judul dan isi buku penghubung wajib diisi."
         }
+        val schoolId = requireSchoolId()
         val payload = JSONObject()
             .put("userId", uid)
+            .put("schoolId", schoolId)
             .put("studentId", studentId)
             .put("studentName", studentName.take(100))
             .put("category", category.name)
             .put("title", cleanTitle)
             .put("content", cleanContent)
             .put("parentAck", false)
-        currentSchoolId().takeIf { it.isNotBlank() }?.let { payload.put("schoolId", it) }
 
         pb.createRecord("liaison_notes", payload)
         refreshLiaisonNotes(uid)
@@ -617,13 +660,14 @@ class PortalRepository(
         require(cleanTitle.isNotEmpty()) { "Judul catatan kalender wajib diisi." }
         val cleanDesc = description?.trim()?.take(500)?.takeIf { it.isNotEmpty() }
 
+        val schoolId = requireSchoolId()
         val payload = JSONObject()
             .put("userId", uid)
+            .put("schoolId", schoolId)
             .put("dateKey", dateKey)
             .put("category", category.name)
             .put("title", cleanTitle)
             .put("done", false)
-        currentSchoolId().takeIf { it.isNotBlank() }?.let { payload.put("schoolId", it) }
         if (cleanDesc != null) payload.put("description", cleanDesc)
 
         pb.createRecord("calendar_notes", payload)
@@ -655,14 +699,15 @@ class PortalRepository(
         val threadId = if (existingObj != null) {
             existingObj.getString("id")
         } else {
+            val schoolId = requireSchoolId()
             val payload = JSONObject()
                 .put("userId", uid)
+                .put("schoolId", schoolId)
                 .put("studentId", student.id)
                 .put("studentName", student.name.take(100))
                 .put("parentName", student.parentName.take(100))
                 .put("lastMessage", "Mulai percakapan akademik.")
                 .put("unreadCount", 0)
-            currentSchoolId().takeIf { it.isNotBlank() }?.let { payload.put("schoolId", it) }
             pb.createRecord("chat_threads", payload).getString("id")
         }
         refreshChatThreads(uid)
@@ -686,14 +731,15 @@ class PortalRepository(
         val uid = requireUserId()
         val cleanText = text.trim().take(1200)
         require(cleanText.isNotEmpty()) { "Pesan tidak boleh kosong." }
+        val schoolId = requireSchoolId()
 
         val payload = JSONObject()
             .put("userId", uid)
+            .put("schoolId", schoolId)
             .put("threadId", threadId)
             .put("senderRole", senderRole.name)
             .put("senderName", senderName.trim().ifBlank { "Guru" }.take(100))
             .put("text", cleanText)
-        currentSchoolId().takeIf { it.isNotBlank() }?.let { payload.put("schoolId", it) }
 
         pb.createRecord("chat_messages", payload)
 
@@ -743,13 +789,14 @@ class PortalRepository(
 
         val safeTeacher = teacherName.trim().ifBlank { "Guru Pengajar" }.take(100)
         val safeClass = className.trim().ifBlank { "Kelas 5A" }.take(50)
-        val schoolId = currentSchoolId()
+        val schoolId = requireSchoolId()
         val schoolCode = currentSchoolCode()
         var dimasStudentId = ""
 
         for (s in starters) {
             val stPayload = JSONObject()
                 .put("userId", uid)
+                .put("schoolId", schoolId)
                 .put("schoolCode", schoolCode)
                 .put("name", s.name)
                 .put("nis", s.nis)
@@ -757,110 +804,99 @@ class PortalRepository(
                 .put("parentName", s.parent)
                 .put("attendanceToday", s.status.name)
                 .put("savingsBalance", s.savings)
-            if (schoolId.isNotBlank()) stPayload.put("schoolId", schoolId)
             val createdSt = pb.createRecord("students", stPayload)
             val stId = createdSt.getString("id")
             if (s.nis == "2026004") dimasStudentId = stId
 
             val attPayload = JSONObject()
                 .put("userId", uid)
+                .put("schoolId", schoolId)
                 .put("studentId", stId)
                 .put("studentName", s.name)
                 .put("dateKey", todayDateKey)
                 .put("status", s.status.name)
-            if (schoolId.isNotBlank()) attPayload.put("schoolId", schoolId)
             pb.createRecord("attendance", attPayload)
 
             val gradePayload = JSONObject()
                 .put("userId", uid)
+                .put("schoolId", schoolId)
                 .put("studentId", stId)
                 .put("studentName", s.name)
                 .put("subject", s.subject)
                 .put("assessmentTitle", s.assessment)
                 .put("score", s.score)
                 .put("maxScore", 100L)
-            if (schoolId.isNotBlank()) gradePayload.put("schoolId", schoolId)
             pb.createRecord("grades", gradePayload)
 
             val savPayload = JSONObject()
                 .put("userId", uid)
+                .put("schoolId", schoolId)
                 .put("studentId", stId)
                 .put("studentName", s.name)
                 .put("txType", SavingsTxType.DEPOSIT.name)
                 .put("amount", 25000L)
                 .put("note", "Setoran tabungan mingguan")
-            if (schoolId.isNotBlank()) savPayload.put("schoolId", schoolId)
             pb.createRecord("savings", savPayload)
 
             val thrPayload = JSONObject()
                 .put("userId", uid)
+                .put("schoolId", schoolId)
                 .put("studentId", stId)
                 .put("studentName", s.name)
                 .put("parentName", s.parent)
                 .put("lastMessage", s.lastChat)
                 .put("unreadCount", if (s.nis == "2026004" || s.nis == "2026003") 1L else 0L)
-            if (schoolId.isNotBlank()) thrPayload.put("schoolId", schoolId)
             val createdThr = pb.createRecord("chat_threads", thrPayload)
             val threadId = createdThr.getString("id")
 
             val msgPayload = JSONObject()
                 .put("userId", uid)
+                .put("schoolId", schoolId)
                 .put("threadId", threadId)
                 .put("senderRole", ChatSenderRole.TEACHER.name)
                 .put("senderName", safeTeacher)
                 .put("text", "Selamat pagi ${s.parent}, berikut pembaruan aktivitas belajar ${s.name} hari ini.")
-            if (schoolId.isNotBlank()) msgPayload.put("schoolId", schoolId)
             pb.createRecord("chat_messages", msgPayload)
         }
 
         val note1 = JSONObject()
             .put("userId", uid)
+            .put("schoolId", schoolId)
             .put("studentId", "all_class")
             .put("studentName", "Semua Siswa ($safeClass)")
             .put("category", LiaisonCategory.TUGAS.name)
             .put("title", "PR Matematika Halaman 42")
             .put("content", "Mohon pendampingan orang tua untuk latihan soal pecahan nomor 1-5, dikumpulkan besok pagi.")
             .put("parentAck", true)
-        if (schoolId.isNotBlank()) note1.put("schoolId", schoolId)
         pb.createRecord("liaison_notes", note1)
 
         if (dimasStudentId.isNotBlank()) {
             val note2 = JSONObject()
                 .put("userId", uid)
+                .put("schoolId", schoolId)
                 .put("studentId", dimasStudentId)
                 .put("studentName", "Dimas Pratama")
                 .put("category", LiaisonCategory.PERHATIAN.name)
                 .put("title", "Pendampingan Materi Pecahan")
                 .put("content", "Dimas sangat aktif bertanya di kelas, namun perlu latihan tambahan pada penyederhanaan pecahan.")
                 .put("parentAck", false)
-            if (schoolId.isNotBlank()) note2.put("schoolId", schoolId)
             pb.createRecord("liaison_notes", note2)
         }
 
         val calNote = JSONObject()
             .put("userId", uid)
+            .put("schoolId", schoolId)
             .put("dateKey", todayDateKey)
             .put("category", CalendarNoteCategory.AGENDA.name)
             .put("title", "Evaluasi Belajar Mingguan $safeClass")
             .put("description", "Cek buku penghubung dan progres latihan siswa sebelum pulang.")
             .put("done", false)
-        if (schoolId.isNotBlank()) calNote.put("schoolId", schoolId)
         pb.createRecord("calendar_notes", calNote)
 
         syncAll(uid, todayDateKey)
     }
 
     // --- JSON Mapping Helpers ---
-
-    private inline fun <T> JSONObject.optItems(mapper: (JSONObject) -> T): List<T> {
-        val arr = optJSONArray("items") ?: return emptyList()
-        return buildList(arr.length()) {
-            for (i in 0 until arr.length()) {
-                val obj = arr.optJSONObject(i) ?: continue
-                add(mapper(obj))
-            }
-        }
-    }
 
     private fun JSONObject.toTeacherProfile(): TeacherProfile = TeacherProfile(
         id = optString("id"),

@@ -166,6 +166,14 @@ fun DatabaseSyncBottomSheet(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
+
+                        if (currentReport.repairedProfilesNote.isNotBlank()) {
+                            Text(
+                                text = currentReport.repairedProfilesNote,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
 

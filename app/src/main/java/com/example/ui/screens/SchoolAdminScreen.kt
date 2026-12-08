@@ -1084,7 +1084,15 @@ fun SchoolAdminScreen(
             onDismiss = { showCreateBannerSheet = false },
             onConfirm = { _, badge, title, subtitle, dateLabel, theme ->
                 scope.launch {
-                    repo.createInfoBanner(school.schoolCode, badge, title, subtitle, dateLabel, theme)
+                    repo.createInfoBanner(
+                        schoolCode = school.schoolCode,
+                        badge = badge,
+                        title = title,
+                        subtitle = subtitle,
+                        dateLabel = dateLabel,
+                        themeStyle = theme,
+                        schoolId = school.id
+                    )
                         .onSuccess {
                             showCreateBannerSheet = false
                             reloadSchoolData()

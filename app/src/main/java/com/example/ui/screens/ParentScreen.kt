@@ -170,8 +170,8 @@ fun ParentScreen(
         repo.fetchChildAttendance(child.id).onSuccess { attendanceList = it }
         repo.fetchChildGrades(child.id).onSuccess { gradesList = it }
         repo.fetchChildSavings(child.id).onSuccess { savingsList = it }
-        repo.fetchParentLiaisonNotes(child.id, child.schoolId).onSuccess { liaisonList = it }
-        repo.fetchParentCalendarNotes(child.schoolId).onSuccess { calendarNotes = it }
+        repo.fetchParentLiaisonNotes(child.id, child.schoolId, child.userId).onSuccess { liaisonList = it }
+        repo.fetchParentCalendarNotes(child.schoolId, child.userId).onSuccess { calendarNotes = it }
         repo.ensureParentChatThread(child).onSuccess { thr ->
             activeThread = thr
             repo.fetchThreadMessages(thr.id).onSuccess { messages = it }
@@ -202,7 +202,7 @@ fun ParentScreen(
     LaunchedEffect(session.userId, selectedChild?.id) {
         val child = selectedChild ?: return@LaunchedEffect
         pbClient.runRealtimeLoop(
-            listOf("students", "attendance", "grades", "savings", "liaison_notes", "chat_messages", "chat_threads", "info_banners")
+            listOf("students", "attendance", "grades", "savings", "liaison_notes", "calendar_notes", "chat_messages", "chat_threads", "info_banners")
         ) {
             loadChildDetails(child)
             repo.fetchParentChildren(session.userId).onSuccess { children = it }
@@ -373,7 +373,12 @@ fun ParentScreen(
                                         val textToSend = chatDraft
                                         chatDraft = ""
                                         scope.launch {
-                                            repo.sendParentChatMessage(thr, selectedChild.schoolId, session.displayName, textToSend)
+                                            repo.sendParentChatMessage(
+                                                thr,
+                                                selectedChild.schoolId.ifBlank { session.schoolId },
+                                                session.displayName,
+                                                textToSend
+                                            )
                                                 .onSuccess { loadChildDetails(selectedChild) }
                                                 .onFailure {
                                                     chatDraft = textToSend

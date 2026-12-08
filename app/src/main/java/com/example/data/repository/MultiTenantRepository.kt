@@ -46,13 +46,11 @@ class MultiTenantRepository(
     // =========================================================================
 
     suspend fun fetchAllSchools(): Result<List<SchoolTenant>> = runCatching {
-        val res = pb.listRecords("schools", sort = "-created", perPage = 200)
-        res.optItems { it.toSchoolTenant() }
+        pb.listAllRecords("schools", sort = "-created").map { it.toSchoolTenant() }
     }
 
     suspend fun fetchAllProfiles(): Result<List<TeacherProfile>> = runCatching {
-        val res = pb.listRecords("teacher_profiles", sort = "-created", perPage = 200)
-        res.optItems { it.toAccountProfile() }
+        pb.listAllRecords("teacher_profiles", sort = "-created").map { it.toAccountProfile() }
     }
 
     suspend fun fetchAllStudentsCount(): Int = runCatching {
@@ -68,13 +66,11 @@ class MultiTenantRepository(
         val filter = schoolCodeFilter?.takeIf { it.isNotBlank() }?.let {
             "schoolCode='${escapeFilter(it)}' || schoolCode=''"
         }
-        val res = pb.listRecords(
+        pb.listAllRecords(
             collection = "info_banners",
             filter = filter,
-            sort = "sortOrder",
-            perPage = 100
-        )
-        res.optItems { it.toBanner() }
+            sort = "sortOrder"
+        ).map { it.toBanner() }
     }
 
     suspend fun createInfoBanner(
@@ -84,14 +80,34 @@ class MultiTenantRepository(
         subtitle: String,
         dateLabel: String,
         themeStyle: String,
-        sortOrder: Int = 10
+        sortOrder: Int = 10,
+        schoolId: String = ""
     ): Result<Unit> = runCatching {
         val cleanTitle = title.trim().take(100)
         val cleanBadge = badge.trim().ifBlank { "PENGUMUMAN" }.take(40)
+        val cleanCode = schoolCode.trim()
         require(cleanTitle.isNotEmpty()) { "Judul pengumuman wajib diisi." }
 
+        val resolvedSchoolId = schoolId.trim().ifBlank {
+            if (cleanCode.isNotEmpty()) {
+                runCatching {
+                    val res = pb.listRecords(
+                        collection = "schools",
+                        filter = "schoolCode='${escapeFilter(cleanCode)}'",
+                        perPage = 1
+                    )
+                    res.optJSONArray("items")?.optJSONObject(0)?.optString("id", "").orEmpty()
+                }.getOrDefault("")
+            } else {
+                ""
+            }
+        }
+        if (cleanCode.isNotEmpty()) {
+            require(resolvedSchoolId.isNotBlank()) { "Sekolah dengan kode $cleanCode tidak ditemukan." }
+        }
+
         val body = JSONObject()
-            .put("schoolCode", schoolCode.trim())
+            .put("schoolCode", cleanCode)
             .put("badge", cleanBadge)
             .put("title", cleanTitle)
             .put("subtitle", subtitle.trim().take(300))
@@ -99,6 +115,9 @@ class MultiTenantRepository(
             .put("themeStyle", themeStyle.ifBlank { "EMERALD" })
             .put("isActive", true)
             .put("sortOrder", sortOrder.coerceIn(0, 999))
+        if (resolvedSchoolId.isNotBlank()) {
+            body.put("schoolId", resolvedSchoolId)
+        }
         pb.createRecord("info_banners", body)
     }
 
@@ -156,8 +175,7 @@ class MultiTenantRepository(
     }
 
     suspend fun fetchSchoolRegistrations(): Result<List<SchoolRegistration>> = runCatching {
-        val res = pb.listRecords("school_registrations", sort = "-created", perPage = 200)
-        res.optItems { it.toSchoolRegistration() }
+        pb.listAllRecords("school_registrations", sort = "-created").map { it.toSchoolRegistration() }
     }
 
     suspend fun approveSchoolRegistration(
@@ -306,33 +324,30 @@ class MultiTenantRepository(
     }
 
     suspend fun fetchSchoolProfiles(schoolId: String): Result<List<TeacherProfile>> = runCatching {
-        val res = pb.listRecords(
+        if (schoolId.isBlank()) return@runCatching emptyList()
+        pb.listAllRecords(
             collection = "teacher_profiles",
             filter = "schoolId='${escapeFilter(schoolId)}'",
-            sort = "-created",
-            perPage = 200
-        )
-        res.optItems { it.toAccountProfile() }
+            sort = "-created"
+        ).map { it.toAccountProfile() }
     }
 
     suspend fun fetchSchoolStudents(schoolId: String): Result<List<Student>> = runCatching {
-        val res = pb.listRecords(
+        if (schoolId.isBlank()) return@runCatching emptyList()
+        pb.listAllRecords(
             collection = "students",
             filter = "schoolId='${escapeFilter(schoolId)}'",
-            sort = "name",
-            perPage = 200
-        )
-        res.optItems { it.toStudent() }
+            sort = "name"
+        ).map { it.toStudent() }
     }
 
     suspend fun fetchSchoolClasses(schoolId: String): Result<List<SchoolClassRoom>> = runCatching {
-        val res = pb.listRecords(
+        if (schoolId.isBlank()) return@runCatching emptyList()
+        pb.listAllRecords(
             collection = "school_classes",
             filter = "schoolId='${escapeFilter(schoolId)}'",
-            sort = "className",
-            perPage = 200
-        )
-        res.optItems { it.toSchoolClassRoom() }
+            sort = "className"
+        ).map { it.toSchoolClassRoom() }
     }
 
     suspend fun upsertSchoolClass(
@@ -383,11 +398,10 @@ class MultiTenantRepository(
             }
             // Re-assign existing students of this class to the newly assigned homeroom teacher
             runCatching {
-                val classStudents = pb.listRecords(
+                val classStudents = pb.listAllRecords(
                     collection = "students",
-                    filter = "schoolId='${escapeFilter(school.id)}' && className='${escapeFilter(cleanClass)}'",
-                    perPage = 200
-                ).optItems { it.toStudent() }
+                    filter = "schoolId='${escapeFilter(school.id)}' && className='${escapeFilter(cleanClass)}'"
+                ).map { it.toStudent() }
                 classStudents.forEach { st ->
                     if (st.userId != teacher.userId) {
                         pb.updateRecord("students", st.id, JSONObject().put("userId", teacher.userId))
@@ -805,74 +819,87 @@ class MultiTenantRepository(
     // =========================================================================
 
     suspend fun fetchParentChildren(parentUid: String): Result<List<Student>> = runCatching {
-        val res = pb.listRecords(
+        if (parentUid.isBlank()) return@runCatching emptyList()
+        pb.listAllRecords(
             collection = "students",
             filter = "parentUserId='${escapeFilter(parentUid)}'",
-            sort = "name",
-            perPage = 50
-        )
-        res.optItems { it.toStudent() }
+            sort = "name"
+        ).map { it.toStudent() }
     }
 
     suspend fun fetchChildAttendance(studentId: String): Result<List<AttendanceRecord>> = runCatching {
-        val res = pb.listRecords(
+        if (studentId.isBlank()) return@runCatching emptyList()
+        pb.listAllRecords(
             collection = "attendance",
             filter = "studentId='${escapeFilter(studentId)}'",
-            sort = "-dateKey",
-            perPage = 60
-        )
-        res.optItems { it.toAttendanceRecord() }
+            sort = "-dateKey"
+        ).map { it.toAttendanceRecord() }
     }
 
     suspend fun fetchChildGrades(studentId: String): Result<List<GradeRecord>> = runCatching {
-        val res = pb.listRecords(
+        if (studentId.isBlank()) return@runCatching emptyList()
+        pb.listAllRecords(
             collection = "grades",
             filter = "studentId='${escapeFilter(studentId)}'",
-            sort = "-created",
-            perPage = 100
-        )
-        res.optItems { it.toGradeRecord() }
+            sort = "-created"
+        ).map { it.toGradeRecord() }
     }
 
     suspend fun fetchChildSavings(studentId: String): Result<List<SavingsTransaction>> = runCatching {
-        val res = pb.listRecords(
+        if (studentId.isBlank()) return@runCatching emptyList()
+        pb.listAllRecords(
             collection = "savings",
             filter = "studentId='${escapeFilter(studentId)}'",
-            sort = "-created",
-            perPage = 100
-        )
-        res.optItems { it.toSavingsTransaction() }
+            sort = "-created"
+        ).map { it.toSavingsTransaction() }
     }
 
-    suspend fun fetchParentLiaisonNotes(studentId: String, schoolId: String): Result<List<LiaisonNote>> = runCatching {
+    suspend fun fetchParentLiaisonNotes(
+        studentId: String,
+        schoolId: String,
+        teacherUserId: String = ""
+    ): Result<List<LiaisonNote>> = runCatching {
+        if (studentId.isBlank()) return@runCatching emptyList()
         val safeSid = escapeFilter(studentId)
-        val filter = if (schoolId.isNotBlank()) {
-            "schoolId='${escapeFilter(schoolId)}' && (studentId='$safeSid' || studentId='all_class')"
-        } else {
-            "studentId='$safeSid'"
+        val filter = when {
+            schoolId.isNotBlank() && teacherUserId.isNotBlank() ->
+                "schoolId='${escapeFilter(schoolId)}' && userId='${escapeFilter(teacherUserId)}' && (studentId='$safeSid' || studentId='all_class')"
+            teacherUserId.isNotBlank() ->
+                "userId='${escapeFilter(teacherUserId)}' && (studentId='$safeSid' || studentId='all_class')"
+            schoolId.isNotBlank() ->
+                "schoolId='${escapeFilter(schoolId)}' && studentId='$safeSid'"
+            else ->
+                "studentId='$safeSid'"
         }
-        val res = pb.listRecords(
+        pb.listAllRecords(
             collection = "liaison_notes",
             filter = filter,
-            sort = "-created",
-            perPage = 100
-        )
-        res.optItems { it.toLiaisonNote() }
+            sort = "-created"
+        ).map { it.toLiaisonNote() }
     }
 
     suspend fun acknowledgeLiaisonNote(noteId: String): Result<Unit> = runCatching {
         pb.updateRecord("liaison_notes", noteId, JSONObject().put("parentAck", true))
     }
 
-    suspend fun fetchParentCalendarNotes(schoolId: String): Result<List<CalendarNote>> = runCatching {
-        if (schoolId.isBlank()) return@runCatching emptyList()
-        val res = pb.listRecords(
+    suspend fun fetchParentCalendarNotes(
+        schoolId: String,
+        teacherUserId: String = ""
+    ): Result<List<CalendarNote>> = runCatching {
+        if (schoolId.isBlank() && teacherUserId.isBlank()) return@runCatching emptyList()
+        val filter = when {
+            schoolId.isNotBlank() && teacherUserId.isNotBlank() ->
+                "schoolId='${escapeFilter(schoolId)}' && userId='${escapeFilter(teacherUserId)}'"
+            teacherUserId.isNotBlank() ->
+                "userId='${escapeFilter(teacherUserId)}'"
+            else ->
+                "schoolId='${escapeFilter(schoolId)}'"
+        }
+        pb.listAllRecords(
             collection = "calendar_notes",
-            filter = "schoolId='${escapeFilter(schoolId)}'",
-            sort = "dateKey",
-            perPage = 200
-        )
-        res.optItems { it.toCalendarNote() }
+            filter = filter,
+            sort = "dateKey"
+        ).map { it.toCalendarNote() }
     }
 
     suspend fun ensureParentChatThread(student: Student): Result<ChatThread> = runCatching {
@@ -898,13 +925,12 @@ class MultiTenantRepository(
     }
 
     suspend fun fetchThreadMessages(threadId: String): Result<List<ChatMessage>> = runCatching {
-        val res = pb.listRecords(
+        if (threadId.isBlank()) return@runCatching emptyList()
+        pb.listAllRecords(
             collection = "chat_messages",
             filter = "threadId='${escapeFilter(threadId)}'",
-            sort = "created",
-            perPage = 200
-        )
-        res.optItems { it.toChatMessage() }
+            sort = "created"
+        ).map { it.toChatMessage() }
     }
 
     suspend fun sendParentChatMessage(
@@ -915,6 +941,7 @@ class MultiTenantRepository(
     ): Result<Unit> = runCatching {
         val cleanText = text.trim().take(1200)
         require(cleanText.isNotEmpty()) { "Pesan tidak boleh kosong." }
+        val effectiveSchoolId = schoolId.trim().ifBlank { pb.session.value?.schoolId.orEmpty() }
 
         val msgBody = JSONObject()
             .put("userId", thread.userId)
@@ -922,7 +949,7 @@ class MultiTenantRepository(
             .put("senderRole", ChatSenderRole.PARENT.name)
             .put("senderName", parentName.ifBlank { "Orang Tua" }.take(100))
             .put("text", cleanText)
-        if (schoolId.isNotBlank()) msgBody.put("schoolId", schoolId)
+        if (effectiveSchoolId.isNotBlank()) msgBody.put("schoolId", effectiveSchoolId)
 
         pb.createRecord("chat_messages", msgBody)
         pb.updateRecord(
@@ -937,16 +964,6 @@ class MultiTenantRepository(
     // =========================================================================
     // JSON MAPPERS
     // =========================================================================
-
-    private inline fun <T> JSONObject.optItems(mapper: (JSONObject) -> T): List<T> {
-        val arr = optJSONArray("items") ?: JSONArray()
-        return buildList(arr.length()) {
-            for (i in 0 until arr.length()) {
-                val obj = arr.optJSONObject(i) ?: continue
-                add(mapper(obj))
-            }
-        }
-    }
 
     private fun JSONObject.toSchoolTenant() = SchoolTenant(
         id = optString("id"),

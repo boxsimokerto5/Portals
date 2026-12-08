@@ -171,7 +171,7 @@ class PocketBaseClient(
             (res.optJSONArray("items")?.length() ?: 0) > 0
         }.getOrDefault(false)
 
-        if (superadminMatch || base.email.equals(SUPERADMIN_EMAIL_ALIAS, ignoreCase = true)) {
+        if (superadminMatch) {
             return base.copy(
                 role = PortalRole.SUPERADMIN.raw,
                 displayName = base.displayName.ifBlank { "Superadmin Nasional" },
@@ -197,34 +197,86 @@ class PocketBaseClient(
                 saveSession(null)
                 throw PocketBaseException(403, "Akun Anda dinonaktifkan oleh Admin Sekolah.")
             }
-            val role = profileObj.optString("role", PortalRole.TEACHER.raw)
-                .ifBlank { PortalRole.TEACHER.raw }
-            val schoolId = profileObj.optString("schoolId", "")
-            val schoolCode = profileObj.optString("schoolCode", "")
-            val schoolName = profileObj.optString("schoolName", "")
-            val className = profileObj.optString("className", "")
-            val displayName = profileObj.optString("displayName", base.displayName).ifBlank { base.displayName }
-            val linkedStudentId = profileObj.optString("linkedStudentId", "")
 
-            // Verify school active state if schoolId exists
-            if (schoolId.isNotBlank()) {
-                val schoolObj = runCatching {
+            val profileId = profileObj.optString("id", "")
+            val rawRole = profileObj.optString("role", "").trim()
+            val parsedRole = PortalRole.fromRawOrNull(rawRole)
+            val schoolId = profileObj.optString("schoolId", "").trim()
+            val schoolCode = profileObj.optString("schoolCode", "").trim()
+            val schoolName = profileObj.optString("schoolName", "").trim()
+            val className = profileObj.optString("className", "").trim()
+            val displayName = profileObj.optString("displayName", base.displayName).ifBlank { base.displayName }
+            val linkedStudentId = profileObj.optString("linkedStudentId", "").trim()
+
+            // Verify school active state & check if user is the registered school owner
+            val schoolObj = if (schoolId.isNotBlank()) {
+                runCatching {
                     val sRes = listRecords("schools", filter = "id='${escapeFilter(schoolId)}'", perPage = 1)
                     sRes.optJSONArray("items")?.optJSONObject(0)
                 }.getOrNull()
-                if (schoolObj != null && !schoolObj.optBoolean("active", true)) {
-                    saveSession(null)
-                    throw PocketBaseException(403, "Sekolah Anda sedang dinonaktifkan oleh Superadmin.")
+            } else null
+
+            val ownedSchool = if (schoolObj != null && schoolObj.optString("ownerId", "") == base.userId) {
+                schoolObj
+            } else {
+                runCatching {
+                    val oRes = listRecords("schools", filter = "ownerId='$safeUid'", perPage = 1)
+                    oRes.optJSONArray("items")?.optJSONObject(0)
+                }.getOrNull()
+            }
+
+            val effectiveSchoolObj = schoolObj ?: ownedSchool
+            if (effectiveSchoolObj != null && !effectiveSchoolObj.optBoolean("active", true)) {
+                saveSession(null)
+                throw PocketBaseException(403, "Sekolah Anda sedang dinonaktifkan oleh Superadmin.")
+            }
+
+            val resolvedRole = when {
+                parsedRole == PortalRole.SUPERADMIN -> PortalRole.SUPERADMIN
+                parsedRole == PortalRole.SCHOOL_ADMIN -> PortalRole.SCHOOL_ADMIN
+                ownedSchool != null -> PortalRole.SCHOOL_ADMIN
+                parsedRole == null && className.equals("Admin Sekolah", ignoreCase = true) -> PortalRole.SCHOOL_ADMIN
+                parsedRole == PortalRole.PARENT || (parsedRole == null && linkedStudentId.isNotBlank()) -> PortalRole.PARENT
+                else -> parsedRole ?: PortalRole.TEACHER
+            }
+
+            val effectiveSchoolId = schoolId.ifBlank { effectiveSchoolObj?.optString("id", "").orEmpty() }
+            val effectiveSchoolCode = schoolCode.ifBlank { effectiveSchoolObj?.optString("schoolCode", "").orEmpty() }
+            val effectiveSchoolName = schoolName.ifBlank { effectiveSchoolObj?.optString("name", "").orEmpty() }
+            val effectiveClassName = if (resolvedRole == PortalRole.SCHOOL_ADMIN && className.isBlank()) {
+                "Admin Sekolah"
+            } else {
+                className
+            }
+
+            // Best-effort self-heal so PocketBase profile stays consistent with resolved role/school
+            if (profileId.isNotBlank() && (
+                    rawRole != resolvedRole.raw ||
+                        (schoolId.isBlank() && effectiveSchoolId.isNotBlank())
+                    )
+            ) {
+                runCatching {
+                    val patchBody = JSONObject().put("role", resolvedRole.raw)
+                    if (schoolId.isBlank() && effectiveSchoolId.isNotBlank()) {
+                        patchBody.put("schoolId", effectiveSchoolId)
+                    }
+                    if (schoolCode.isBlank() && effectiveSchoolCode.isNotBlank()) {
+                        patchBody.put("schoolCode", effectiveSchoolCode)
+                    }
+                    if (schoolName.isBlank() && effectiveSchoolName.isNotBlank()) {
+                        patchBody.put("schoolName", effectiveSchoolName)
+                    }
+                    updateRecord("teacher_profiles", profileId, patchBody)
                 }
             }
 
             return base.copy(
-                role = role,
+                role = resolvedRole.raw,
                 displayName = displayName,
-                schoolId = schoolId,
-                schoolCode = schoolCode,
-                schoolName = schoolName,
-                className = className,
+                schoolId = effectiveSchoolId,
+                schoolCode = effectiveSchoolCode,
+                schoolName = effectiveSchoolName,
+                className = effectiveClassName,
                 linkedStudentId = linkedStudentId
             )
         }
@@ -235,6 +287,10 @@ class PocketBaseClient(
             res.optJSONArray("items")?.optJSONObject(0)
         }.getOrNull()
         if (ownedSchool != null) {
+            if (!ownedSchool.optBoolean("active", true)) {
+                saveSession(null)
+                throw PocketBaseException(403, "Sekolah Anda sedang dinonaktifkan oleh Superadmin.")
+            }
             return base.copy(
                 role = PortalRole.SCHOOL_ADMIN.raw,
                 schoolId = ownedSchool.optString("id", ""),
@@ -397,11 +453,11 @@ class PocketBaseClient(
         schoolName: String
     ): String = withContext(Dispatchers.IO) {
         val safeCode = normalizeSchoolCode(schoolCode.ifBlank { schoolName })
+        val safeOwner = escapeFilter(ownerId)
         val existing = runCatching {
-            val safeFilter = "schoolCode='${escapeFilter(safeCode)}'"
             listRecords(
                 collection = "schools",
-                filter = safeFilter,
+                filter = "ownerId='$safeOwner'",
                 perPage = 1
             )
         }.getOrNull()
@@ -411,16 +467,33 @@ class PocketBaseClient(
             return@withContext first.optString("id", "")
         }
 
-        val created = runCatching {
+        val cleanName = schoolName.trim().ifBlank { "SDN Nusantara 01" }.take(120)
+        val createdPrimary = runCatching {
             val body = JSONObject()
                 .put("ownerId", ownerId)
                 .put("schoolCode", safeCode)
-                .put("name", schoolName.trim().ifBlank { "SDN Nusantara 01" }.take(120))
+                .put("name", cleanName)
                 .put("active", true)
             createRecord("schools", body)
         }.getOrNull()
 
-        created?.optString("id", "") ?: ""
+        if (createdPrimary != null) {
+            return@withContext createdPrimary.optString("id", "")
+        }
+
+        // If base schoolCode is already claimed by another tenant, append user-unique suffix
+        val suffix = ownerId.takeLast(5).uppercase(Locale.US).ifBlank { "USR" }
+        val uniqueCode = "${safeCode.take(33)}-$suffix"
+        val createdFallback = runCatching {
+            val body = JSONObject()
+                .put("ownerId", ownerId)
+                .put("schoolCode", uniqueCode)
+                .put("name", cleanName)
+                .put("active", true)
+            createRecord("schools", body)
+        }.getOrNull()
+
+        createdFallback?.optString("id", "") ?: ""
     }
 
     suspend fun refreshSessionIfPresent() = withContext(Dispatchers.IO) {
@@ -463,11 +536,12 @@ class PocketBaseClient(
         filter: String? = null,
         sort: String? = null,
         perPage: Int = 200,
+        page: Int = 1,
         includeAuth: Boolean = true,
         rawQuery: String? = null
     ): JSONObject = withContext(Dispatchers.IO) {
         val query = rawQuery ?: buildString {
-            append("page=1&perPage=").append(perPage)
+            append("page=").append(page).append("&perPage=").append(perPage)
             if (!filter.isNullOrBlank()) {
                 append("&filter=").append(URLEncoder.encode(filter, "UTF-8"))
             }
@@ -481,6 +555,37 @@ class PocketBaseClient(
             body = null,
             includeAuth = includeAuth
         )
+    }
+
+    suspend fun listAllRecords(
+        collection: String,
+        filter: String? = null,
+        sort: String? = null,
+        perPage: Int = 200,
+        includeAuth: Boolean = true,
+        maxPages: Int = 25
+    ): List<JSONObject> = withContext(Dispatchers.IO) {
+        val result = mutableListOf<JSONObject>()
+        var page = 1
+        while (page <= maxPages) {
+            val res = listRecords(
+                collection = collection,
+                filter = filter,
+                sort = sort,
+                perPage = perPage,
+                page = page,
+                includeAuth = includeAuth
+            )
+            val items = res.optJSONArray("items") ?: break
+            for (i in 0 until items.length()) {
+                val obj = items.optJSONObject(i) ?: continue
+                result.add(obj)
+            }
+            val totalPages = res.optInt("totalPages", 1)
+            if (page >= totalPages || items.length() == 0) break
+            page++
+        }
+        result
     }
 
     suspend fun createRecord(
