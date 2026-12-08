@@ -191,14 +191,15 @@ fun PortalAuthScreen(
                             color = Color.White,
                             border = BorderStroke(3.dp, Color(0xFFBBF7D0)),
                             shadowElevation = 6.dp,
-                            modifier = Modifier.size(74.dp)
+                            modifier = Modifier.size(84.dp)
                         ) {
                             Image(
-                                painter = painterResource(id = R.drawable.app_icon_foreground_1796551895710),
+                                painter = painterResource(id = R.drawable.logo_portal_sekolah),
                                 contentDescription = "Logo Portal Sekolah",
-                                contentScale = ContentScale.Crop,
+                                contentScale = ContentScale.Fit,
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .padding(4.dp)
                                     .clip(CircleShape)
                             )
                         }
@@ -393,7 +394,7 @@ fun PortalAuthScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Daftarkan Sekolah Baru (Admin Sekolah)",
+                                    text = "Ajukan Pendaftaran Sekolah Baru",
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -422,13 +423,13 @@ fun PortalAuthScreen(
                             )
                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(
-                                    text = "Alur Akun Sekolah & Wali Murid",
+                                    text = "Alur Pengajuan Sekolah & Akun",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Admin Sekolah mendaftarkan sekolah lewat tombol di atas, lalu membuatkan akun Guru dan akun Orang Tua/Wali Murid langsung dari dasbor sekolah.",
+                                    text = "Sekolah mengajukan pendaftaran lewat tombol di atas, melakukan screenshot bukti & konfirmasi ke WA Superadmin (085755735676), lalu akun Admin Sekolah dibuat otomatis setelah disetujui.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -498,12 +499,11 @@ fun PortalAuthScreen(
     }
 
     if (showRegisterSchoolSheet) {
-        RegisterSchoolAdminSheet(
+        SubmitSchoolProposalSheet(
             pbClient = pbClient,
             onDismiss = { showRegisterSchoolSheet = false },
-            onRegistered = { session ->
-                showRegisterSchoolSheet = false
-                onLoginSuccess(session)
+            onSubmitted = { proposal ->
+                infoBannerMessage = "Pengajuan ${proposal.schoolName} (${proposal.regCode}) terkirim. Silakan konfirmasi via WA 085755735676 untuk menerima User & Password Admin."
             }
         )
     }

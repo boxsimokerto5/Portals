@@ -91,9 +91,11 @@ fun PocketBaseAuthSheet(
         else "SDN-NUSANTARA-01"
     }
 
+    var showProposalSheet by remember { mutableStateOf(false) }
+
     PortalModalBottomSheet(
         onDismiss = { if (!isLoading) onDismiss() },
-        title = if (mode == AuthSheetMode.LOGIN) "Masuk Akun PocketBase" else "Daftar Admin Sekolah",
+        title = if (mode == AuthSheetMode.LOGIN) "Masuk Akun PocketBase" else "Ajukan Pendaftaran Sekolah",
         subtitle = "Terhubung langsung ke server multi-tenant Portal Sekolah Indonesia"
     ) {
         Surface(
@@ -145,7 +147,7 @@ fun PocketBaseAuthSheet(
                         .testTag("pb_auth_tab_login")
                 )
                 AuthModeTab(
-                    label = "Daftar Sekolah",
+                    label = "Ajukan Sekolah",
                     selected = mode == AuthSheetMode.REGISTER_SCHOOL,
                     onClick = {
                         if (!isLoading) {
@@ -161,183 +163,162 @@ fun PocketBaseAuthSheet(
         }
 
         if (mode == AuthSheetMode.REGISTER_SCHOOL) {
-            OutlinedTextField(
-                value = adminName,
-                onValueChange = { adminName = it; errorMessage = null },
-                label = { Text("Nama Admin Sekolah / Kepsek") },
-                placeholder = { Text("Contoh: Drs. Ahmad Fauzi") },
-                leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("pb_register_name")
-            )
-
-            OutlinedTextField(
-                value = schoolName,
-                onValueChange = { schoolName = it; errorMessage = null },
-                label = { Text("Nama Sekolah") },
-                placeholder = { Text("Contoh: SDN Nusantara 01 Surabaya") },
-                leadingIcon = { Icon(Icons.Filled.School, contentDescription = null) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("pb_register_school")
-            )
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                OutlinedTextField(
-                    value = schoolCode,
-                    onValueChange = { schoolCode = it.uppercase(); errorMessage = null },
-                    label = { Text("Kode Sekolah") },
-                    placeholder = { Text(previewSchoolCode) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    modifier = Modifier
-                        .weight(1.1f)
-                        .testTag("pb_register_school_code")
-                )
-                OutlinedTextField(
-                    value = city,
-                    onValueChange = { city = it; errorMessage = null },
-                    label = { Text("Kota") },
-                    placeholder = { Text("Surabaya") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    modifier = Modifier
-                        .weight(0.9f)
-                        .testTag("pb_register_city")
-                )
-            }
-        }
-
-        OutlinedTextField(
-            value = emailOrUsername,
-            onValueChange = { emailOrUsername = it; errorMessage = null },
-            label = { Text(if (mode == AuthSheetMode.LOGIN) "Username atau Email" else "Email Admin Sekolah") },
-            placeholder = { Text(if (mode == AuthSheetMode.LOGIN) "superadmin / guru@sekolah.sch.id" else "admin@sekolah.sch.id") },
-            leadingIcon = { Icon(Icons.Filled.Email, contentDescription = null) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Email,
-                imeAction = ImeAction.Next
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("pb_auth_email")
-        )
-
-        OutlinedTextField(
-            value = password,
-            onValueChange = { password = it; errorMessage = null },
-            label = { Text(if (mode == AuthSheetMode.LOGIN) "Kata Sandi" else "Kata Sandi (min. 8 karakter)") },
-            leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
-            trailingIcon = {
-                IconButton(onClick = { showPassword = !showPassword }) {
-                    Icon(
-                        imageVector = if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                        contentDescription = if (showPassword) "Sembunyikan kata sandi" else "Tampilkan kata sandi"
-                    )
-                }
-            },
-            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Password,
-                imeAction = ImeAction.Done
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("pb_auth_password")
-        )
-
-        if (!errorMessage.isNullOrBlank()) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = StatusAlphaBg,
-                border = BorderStroke(1.dp, StatusAlpha.copy(alpha = 0.35f)),
+                shape = RoundedCornerShape(14.dp),
+                color = StatusHadirBg.copy(alpha = 0.6f),
+                border = BorderStroke(1.dp, StatusHadir.copy(alpha = 0.25f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = errorMessage.orEmpty(),
+                    text = "Pendaftaran sekolah baru memerlukan persetujuan Superadmin. Setelah mengisi form pengajuan, Anda akan diminta screenshot bukti dan mengirim konfirmasi ke WA 085755735676 untuk mendapatkan User & Password.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = StatusAlpha,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(12.dp)
                 )
             }
-        }
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            OutlinedButton(
-                onClick = onDismiss,
-                enabled = !isLoading,
-                modifier = Modifier
-                    .weight(0.9f)
-                    .heightIn(min = 48.dp)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Batal")
+                OutlinedButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(0.85f).heightIn(min = 48.dp)
+                ) {
+                    Text("Batal")
+                }
+                Button(
+                    onClick = { showProposalSheet = true },
+                    modifier = Modifier.weight(1.45f).heightIn(min = 48.dp).testTag("pb_open_proposal_button")
+                ) {
+                    Icon(Icons.Filled.School, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Isi Form Pengajuan")
+                }
             }
+        } else {
+            OutlinedTextField(
+                value = emailOrUsername,
+                onValueChange = { emailOrUsername = it; errorMessage = null },
+                label = { Text("Username atau Email") },
+                placeholder = { Text("superadmin / guru@sekolah.sch.id") },
+                leadingIcon = { Icon(Icons.Filled.Email, contentDescription = null) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Email,
+                    imeAction = ImeAction.Next
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("pb_auth_email")
+            )
 
-            Button(
-                onClick = {
-                    if (isLoading) return@Button
-                    errorMessage = null
-                    scope.launch {
-                        isLoading = true
-                        val result = if (mode == AuthSheetMode.LOGIN) {
-                            pbClient.signInWithPassword(identity = emailOrUsername, password = password)
-                        } else {
-                            pbClient.registerSchoolAdmin(
-                                adminName = adminName,
-                                email = emailOrUsername,
-                                password = password,
-                                schoolName = schoolName,
-                                schoolCode = schoolCode,
-                                city = city
-                            )
-                        }
-                        isLoading = false
-                        result.onSuccess { session ->
-                            onAuthSuccess(session)
-                        }.onFailure { err ->
-                            errorMessage = err.message ?: "Gagal terhubung ke server PocketBase."
-                        }
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it; errorMessage = null },
+                label = { Text("Kata Sandi") },
+                leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
+                trailingIcon = {
+                    IconButton(onClick = { showPassword = !showPassword }) {
+                        Icon(
+                            imageVector = if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                            contentDescription = if (showPassword) "Sembunyikan kata sandi" else "Tampilkan kata sandi"
+                        )
                     }
                 },
-                enabled = !isLoading && emailOrUsername.isNotBlank() && password.isNotBlank() &&
-                    (mode == AuthSheetMode.LOGIN || (adminName.isNotBlank() && schoolName.isNotBlank())),
+                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Done
+                ),
                 modifier = Modifier
-                    .weight(1.4f)
-                    .heightIn(min = 48.dp)
-                    .testTag("pb_auth_submit_button")
+                    .fillMaxWidth()
+                    .testTag("pb_auth_password")
+            )
+
+            if (!errorMessage.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = StatusAlphaBg,
+                    border = BorderStroke(1.dp, StatusAlpha.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = errorMessage.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StatusAlpha,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                if (isLoading) {
-                    CircularProgressIndicator(
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Menghubungkan...")
-                } else {
-                    Icon(
-                        imageVector = Icons.Filled.CloudDone,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (mode == AuthSheetMode.LOGIN) "Masuk" else "Daftar Sekolah")
+                OutlinedButton(
+                    onClick = onDismiss,
+                    enabled = !isLoading,
+                    modifier = Modifier
+                        .weight(0.9f)
+                        .heightIn(min = 48.dp)
+                ) {
+                    Text("Batal")
+                }
+
+                Button(
+                    onClick = {
+                        if (isLoading) return@Button
+                        errorMessage = null
+                        scope.launch {
+                            isLoading = true
+                            val result = pbClient.signInWithPassword(identity = emailOrUsername, password = password)
+                            isLoading = false
+                            result.onSuccess { session ->
+                                onAuthSuccess(session)
+                            }.onFailure { err ->
+                                errorMessage = err.message ?: "Gagal terhubung ke server PocketBase."
+                            }
+                        }
+                    },
+                    enabled = !isLoading && emailOrUsername.isNotBlank() && password.isNotBlank(),
+                    modifier = Modifier
+                        .weight(1.4f)
+                        .heightIn(min = 48.dp)
+                        .testTag("pb_auth_submit_button")
+                ) {
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Menghubungkan...")
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.CloudDone,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Masuk")
+                    }
                 }
             }
         }
+    }
+
+    if (showProposalSheet) {
+        SubmitSchoolProposalSheet(
+            pbClient = pbClient,
+            onDismiss = { showProposalSheet = false },
+            onSubmitted = {
+                showProposalSheet = false
+                onDismiss()
+            }
+        )
     }
 }
 

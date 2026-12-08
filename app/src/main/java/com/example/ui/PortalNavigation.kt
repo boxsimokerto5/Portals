@@ -202,6 +202,14 @@ fun TeacherPortalApp(
         }
     }
 
+    fun handleExitAction() {
+        if (isAuthenticated) {
+            showSignOutDialog = true
+        } else {
+            onSignedOut()
+        }
+    }
+
     val profile = (profileState as? UiState.Success)?.data
     val students = (studentsState as? UiState.Success)?.data.orEmpty()
     val grades = (gradesState as? UiState.Success)?.data.orEmpty()
@@ -288,13 +296,25 @@ fun TeacherPortalApp(
                                 }
                             },
                             actions = {
+                                if (!isAuthenticated) {
+                                    IconButton(
+                                        onClick = { handleCloudAction() },
+                                        modifier = Modifier.testTag("cloud_sync_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.CloudUpload,
+                                            contentDescription = "Hubungkan ke PocketBase",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
                                 IconButton(
-                                    onClick = { handleCloudAction() },
-                                    modifier = Modifier.testTag(if (isAuthenticated) "sign_out_button" else "cloud_sync_button")
+                                    onClick = { handleExitAction() },
+                                    modifier = Modifier.testTag(if (isAuthenticated) "sign_out_button" else "topbar_exit_button")
                                 ) {
                                     Icon(
-                                        imageVector = if (isAuthenticated) Icons.AutoMirrored.Filled.Logout else Icons.Filled.CloudUpload,
-                                        contentDescription = if (isAuthenticated) "Keluar akun PocketBase" else "Hubungkan ke PocketBase",
+                                        imageVector = Icons.AutoMirrored.Filled.Logout,
+                                        contentDescription = if (isAuthenticated) "Keluar akun PocketBase" else "Keluar ke halaman login",
                                         tint = MaterialTheme.colorScheme.primary
                                     )
                                 }
@@ -368,7 +388,8 @@ fun TeacherPortalApp(
                                     onAddQuickLiaisonNote = { stId, stName, cat, title, content ->
                                         viewModel.addLiaisonNote(stId, stName, cat, title, content)
                                     },
-                                    onCloudActionClick = { handleCloudAction() }
+                                    onCloudActionClick = { handleCloudAction() },
+                                    onExitToLogin = { handleExitAction() }
                                 )
                             }
 
@@ -493,6 +514,7 @@ fun TeacherPortalApp(
                                     onMarkAllPresent = { viewModel.markAllPresent() },
                                     onRefreshSync = { viewModel.refreshNow() },
                                     onCloudActionClick = { handleCloudAction() },
+                                    onExitToLogin = { handleExitAction() },
                                     onShowFeedback = { msg ->
                                         scope.launch { snackbarHostState.showSnackbar(msg) }
                                     }

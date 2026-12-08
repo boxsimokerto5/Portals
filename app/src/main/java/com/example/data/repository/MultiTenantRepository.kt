@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import com.example.data.model.ApprovedSchoolCredentials
 import com.example.data.model.AttendanceRecord
 import com.example.data.model.AttendanceStatus
 import com.example.data.model.CalendarNote
@@ -11,9 +12,11 @@ import com.example.data.model.GradeRecord
 import com.example.data.model.LiaisonCategory
 import com.example.data.model.LiaisonNote
 import com.example.data.model.PortalRole
+import com.example.data.model.RegistrationStatus
 import com.example.data.model.SavingsTransaction
 import com.example.data.model.SavingsTxType
 import com.example.data.model.SchoolInfoBanner
+import com.example.data.model.SchoolRegistration
 import com.example.data.model.SchoolTenant
 import com.example.data.model.Student
 import com.example.data.model.TeacherProfile
@@ -22,6 +25,10 @@ import com.example.data.pocketbase.PocketBaseClient.Companion.escapeFilter
 import com.example.data.pocketbase.PocketBaseClient.Companion.parseTimestampMillis
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.SecureRandom
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Multi-tenant PocketBase operations for Superadmin, School Admin, and Parent roles.
@@ -96,6 +103,167 @@ class MultiTenantRepository(
 
     suspend fun deleteInfoBanner(bannerId: String): Result<Unit> = runCatching {
         pb.deleteRecord("info_banners", bannerId)
+    }
+
+    // =========================================================================
+    // SCHOOL REGISTRATION PROPOSALS & SUPERADMIN APPROVAL
+    // =========================================================================
+
+    suspend fun submitSchoolRegistration(
+        adminName: String,
+        adminPhone: String,
+        adminEmail: String,
+        schoolName: String,
+        schoolCode: String,
+        npsn: String,
+        city: String,
+        province: String
+    ): Result<SchoolRegistration> = runCatching {
+        val cleanAdmin = adminName.trim().take(100)
+        val cleanPhone = adminPhone.trim().filter { it.isDigit() || it == '+' }.take(30)
+        val cleanEmail = adminEmail.trim().take(120)
+        val cleanSchool = schoolName.trim().take(120)
+        val normalizedCode = PocketBaseClient.normalizeSchoolCode(schoolCode.ifBlank { cleanSchool })
+
+        require(cleanAdmin.length >= 2) { "Nama lengkap admin/kepala sekolah wajib diisi." }
+        require(cleanPhone.count { it.isDigit() } >= 8) { "Nomor WhatsApp aktif minimal 8 digit." }
+        require(cleanEmail.contains("@") && cleanEmail.contains(".")) { "Masukkan alamat email yang valid." }
+        require(cleanSchool.length >= 3) { "Nama sekolah minimal 3 karakter." }
+
+        val datePart = SimpleDateFormat("yyMMdd", Locale.US).format(Date())
+        val suffix = generateRandomCodeSuffix(4)
+        val regCode = "REG-$datePart-$suffix"
+
+        val body = JSONObject()
+            .put("regCode", regCode)
+            .put("adminName", cleanAdmin)
+            .put("adminPhone", cleanPhone)
+            .put("adminEmail", cleanEmail)
+            .put("schoolName", cleanSchool)
+            .put("schoolCode", normalizedCode)
+            .put("npsn", npsn.trim().take(20))
+            .put("city", city.trim().take(80))
+            .put("province", province.trim().take(80))
+            .put("status", RegistrationStatus.PENDING.name)
+            .put("reviewNote", "")
+
+        pb.createRecord("school_registrations", body, includeAuth = false).toSchoolRegistration()
+    }
+
+    suspend fun fetchSchoolRegistrations(): Result<List<SchoolRegistration>> = runCatching {
+        val res = pb.listRecords("school_registrations", sort = "-created", perPage = 200)
+        res.optItems { it.toSchoolRegistration() }
+    }
+
+    suspend fun approveSchoolRegistration(
+        superadminUserId: String,
+        reg: SchoolRegistration
+    ): Result<ApprovedSchoolCredentials> = runCatching {
+        val normalizedCode = PocketBaseClient.normalizeSchoolCode(reg.schoolCode.ifBlank { reg.schoolName })
+        val existingSchool = pb.listRecords(
+            collection = "schools",
+            filter = "schoolCode='${escapeFilter(normalizedCode)}'",
+            perPage = 1
+        )
+        require((existingSchool.optJSONArray("items")?.length() ?: 0) == 0) {
+            "Kode sekolah $normalizedCode sudah terdaftar di sistem."
+        }
+
+        val generatedPassword = generateSystemPassword(10)
+        val newUserId = pb.createManagedUserAccount(
+            email = reg.adminEmail,
+            password = generatedPassword,
+            displayName = reg.adminName
+        )
+
+        val schoolBody = JSONObject()
+            .put("ownerId", newUserId)
+            .put("schoolCode", normalizedCode)
+            .put("name", reg.schoolName.trim().take(120))
+            .put("npsn", reg.npsn.trim().take(20))
+            .put("city", reg.city.trim().take(80))
+            .put("province", reg.province.trim().take(80))
+            .put("active", true)
+        val createdSchool = pb.createRecord("schools", schoolBody)
+        val schoolId = createdSchool.getString("id")
+
+        val profileBody = JSONObject()
+            .put("userId", newUserId)
+            .put("schoolId", schoolId)
+            .put("schoolCode", normalizedCode)
+            .put("role", PortalRole.SCHOOL_ADMIN.raw)
+            .put("displayName", reg.adminName.trim().take(100))
+            .put("schoolName", reg.schoolName.trim().take(120))
+            .put("className", "Admin Sekolah")
+            .put("email", reg.adminEmail.trim())
+            .put("createdBy", superadminUserId)
+            .put("active", true)
+        pb.createRecord("teacher_profiles", profileBody)
+
+        val updatedReg = pb.updateRecord(
+            "school_registrations",
+            reg.id,
+            JSONObject()
+                .put("status", RegistrationStatus.APPROVED.name)
+                .put("reviewNote", "Disetujui Superadmin")
+                .put("approvedSchoolId", schoolId)
+                .put("approvedUserId", newUserId)
+        ).toSchoolRegistration()
+
+        ApprovedSchoolCredentials(
+            registration = updatedReg,
+            loginEmail = reg.adminEmail.trim(),
+            generatedPassword = generatedPassword,
+            schoolCode = normalizedCode,
+            schoolId = schoolId
+        )
+    }
+
+    suspend fun rejectSchoolRegistration(
+        regId: String,
+        reason: String
+    ): Result<Unit> = runCatching {
+        val cleanReason = reason.trim().ifBlank { "Ditolak oleh Superadmin" }.take(300)
+        pb.updateRecord(
+            "school_registrations",
+            regId,
+            JSONObject()
+                .put("status", RegistrationStatus.REJECTED.name)
+                .put("reviewNote", cleanReason)
+        )
+    }
+
+    private fun generateRandomCodeSuffix(length: Int): String {
+        val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        val rnd = SecureRandom()
+        return buildString(length) {
+            repeat(length) { append(chars[rnd.nextInt(chars.length)]) }
+        }
+    }
+
+    private fun generateSystemPassword(length: Int): String {
+        val upper = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+        val lower = "abcdefghijkmnopqrstuvwxyz"
+        val digits = "23456789"
+        val symbols = "@#$"
+        val all = upper + lower + digits + symbols
+        val rnd = SecureRandom()
+        val chars = mutableListOf(
+            upper[rnd.nextInt(upper.length)],
+            lower[rnd.nextInt(lower.length)],
+            digits[rnd.nextInt(digits.length)],
+            symbols[rnd.nextInt(symbols.length)]
+        )
+        while (chars.size < length) {
+            chars.add(all[rnd.nextInt(all.length)])
+        }
+        for (i in chars.indices.reversed()) {
+            val j = rnd.nextInt(i + 1)
+            val tmp = chars[i]
+            chars[i] = chars[j]
+            chars[j] = tmp
+        }
+        return chars.joinToString("")
     }
 
     // =========================================================================
@@ -574,5 +742,24 @@ class MultiTenantRepository(
         themeStyle = optString("themeStyle", "EMERALD"),
         isActive = optBoolean("isActive", true),
         sortOrder = optInt("sortOrder", 0)
+    )
+
+    private fun JSONObject.toSchoolRegistration() = SchoolRegistration(
+        id = optString("id"),
+        regCode = optString("regCode"),
+        adminName = optString("adminName"),
+        adminPhone = optString("adminPhone"),
+        adminEmail = optString("adminEmail"),
+        schoolName = optString("schoolName"),
+        schoolCode = optString("schoolCode"),
+        npsn = optString("npsn"),
+        city = optString("city"),
+        province = optString("province"),
+        status = optString("status", RegistrationStatus.PENDING.name),
+        reviewNote = optString("reviewNote"),
+        approvedSchoolId = optString("approvedSchoolId"),
+        approvedUserId = optString("approvedUserId"),
+        createdAt = parseTimestampMillis(optString("created")),
+        updatedAt = parseTimestampMillis(optString("updated"))
     )
 }

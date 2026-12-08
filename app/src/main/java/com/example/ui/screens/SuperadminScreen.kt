@@ -25,23 +25,34 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Apartment
+import androidx.compose.material.icons.filled.Assignment
 import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -68,14 +79,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.auth.openWhatsAppWithText
+import com.example.data.model.ApprovedSchoolCredentials
 import com.example.data.model.BannerThemeStyle
 import com.example.data.model.PortalRole
+import com.example.data.model.RegistrationStatus
 import com.example.data.model.SchoolInfoBanner
+import com.example.data.model.SchoolRegistration
 import com.example.data.model.SchoolTenant
 import com.example.data.model.TeacherProfile
 import com.example.data.pocketbase.PocketBaseClient
@@ -102,8 +119,9 @@ import kotlinx.coroutines.launch
 
 private enum class SuperadminTab(val label: String) {
     SCHOOLS("Sekolah"),
-    BANNERS("Pengumuman"),
-    ACCOUNTS("Pengguna"),
+    PROPOSALS("Usulan"),
+    BANNERS("Info"),
+    ACCOUNTS("Akun"),
     CODEBASE("Codebase")
 }
 
@@ -114,6 +132,8 @@ fun SuperadminScreen(
     onSignedOut: () -> Unit
 ) {
     val context = LocalContext.current
+    @Suppress("DEPRECATION")
+    val clipboardManager = LocalClipboardManager.current
     val repo = remember(pbClient) { MultiTenantRepository(pbClient) }
     val syncService = remember { PocketBaseSchemaSyncService() }
     val scope = rememberCoroutineScope()
@@ -121,6 +141,7 @@ fun SuperadminScreen(
 
     var activeTab by remember { mutableStateOf(SuperadminTab.SCHOOLS) }
     var schools by remember { mutableStateOf<List<SchoolTenant>>(emptyList()) }
+    var registrations by remember { mutableStateOf<List<SchoolRegistration>>(emptyList()) }
     var profiles by remember { mutableStateOf<List<TeacherProfile>>(emptyList()) }
     var banners by remember { mutableStateOf<List<SchoolInfoBanner>>(emptyList()) }
     var totalStudents by remember { mutableIntStateOf(0) }
@@ -128,7 +149,11 @@ fun SuperadminScreen(
     var isLoading by remember { mutableStateOf(true) }
 
     var schoolQuery by remember { mutableStateOf("") }
+    var proposalFilter by remember { mutableStateOf<RegistrationStatus?>(RegistrationStatus.PENDING) }
     var roleFilter by remember { mutableStateOf<String?>(null) }
+    var busyRegId by remember { mutableStateOf<String?>(null) }
+    var rejectTarget by remember { mutableStateOf<SchoolRegistration?>(null) }
+    var approvedCredentials by remember { mutableStateOf<ApprovedSchoolCredentials?>(null) }
     var showCreateBannerSheet by remember { mutableStateOf(false) }
     var showDatabaseSyncSheet by remember { mutableStateOf(false) }
     var showSignOutDialog by remember { mutableStateOf(false) }
@@ -137,6 +162,7 @@ fun SuperadminScreen(
         isLoading = true
         repo.fetchAllSchools().onSuccess { schools = it }
             .onFailure { snackbarHostState.showSnackbar(it.message ?: "Gagal memuat sekolah.") }
+        repo.fetchSchoolRegistrations().onSuccess { registrations = it }
         repo.fetchAllProfiles().onSuccess { profiles = it }
         repo.fetchAllInfoBanners().onSuccess { banners = it }
         totalStudents = repo.fetchAllStudentsCount()
@@ -146,6 +172,15 @@ fun SuperadminScreen(
     LaunchedEffect(session.userId) {
         schemaCollections = syncService.loadSchemaCollectionNames(context)
         reloadAll()
+    }
+
+    val pendingProposalsCount = remember(registrations) {
+        registrations.count { RegistrationStatus.fromRaw(it.status) == RegistrationStatus.PENDING }
+    }
+
+    val filteredProposals = remember(registrations, proposalFilter) {
+        if (proposalFilter == null) registrations
+        else registrations.filter { RegistrationStatus.fromRaw(it.status) == proposalFilter }
     }
 
     val filteredSchools = remember(schools, schoolQuery) {
@@ -183,25 +218,44 @@ fun SuperadminScreen(
                     selected = activeTab == SuperadminTab.SCHOOLS,
                     onClick = { activeTab = SuperadminTab.SCHOOLS },
                     icon = { Icon(Icons.Filled.Apartment, contentDescription = "Sekolah") },
-                    label = { Text("Sekolah (${schools.size})") }
+                    label = { Text(SuperadminTab.SCHOOLS.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                )
+                NavigationBarItem(
+                    selected = activeTab == SuperadminTab.PROPOSALS,
+                    onClick = { activeTab = SuperadminTab.PROPOSALS },
+                    icon = {
+                        BadgedBox(
+                            badge = {
+                                if (pendingProposalsCount > 0) {
+                                    Badge(containerColor = StatusAlpha, contentColor = Color.White) {
+                                        Text("$pendingProposalsCount")
+                                    }
+                                }
+                            }
+                        ) {
+                            Icon(Icons.Filled.Assignment, contentDescription = "Usulan Sekolah")
+                        }
+                    },
+                    label = { Text(SuperadminTab.PROPOSALS.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    modifier = Modifier.testTag("sa_nav_proposals")
                 )
                 NavigationBarItem(
                     selected = activeTab == SuperadminTab.BANNERS,
                     onClick = { activeTab = SuperadminTab.BANNERS },
                     icon = { Icon(Icons.Filled.Campaign, contentDescription = "Pengumuman") },
-                    label = { Text("Info (${banners.size})") }
+                    label = { Text(SuperadminTab.BANNERS.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 )
                 NavigationBarItem(
                     selected = activeTab == SuperadminTab.ACCOUNTS,
                     onClick = { activeTab = SuperadminTab.ACCOUNTS },
-                    icon = { Icon(Icons.Filled.Groups, contentDescription = "Pengguna") },
-                    label = { Text("Akun (${profiles.size})") }
+                    icon = { Icon(Icons.Filled.Groups, contentDescription = "Akun") },
+                    label = { Text(SuperadminTab.ACCOUNTS.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 )
                 NavigationBarItem(
                     selected = activeTab == SuperadminTab.CODEBASE,
                     onClick = { activeTab = SuperadminTab.CODEBASE },
                     icon = { Icon(Icons.Filled.Code, contentDescription = "Codebase") },
-                    label = { Text("Codebase") },
+                    label = { Text(SuperadminTab.CODEBASE.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.testTag("sa_nav_codebase")
                 )
             }
@@ -285,13 +339,19 @@ fun SuperadminScreen(
                                 }
                             }
 
-                            // 2x2 Summary Strip
+                            // Summary Strip
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 SuperadminMetricChip("Sekolah", "${schools.size}", Modifier.weight(1f))
-                                SuperadminMetricChip("Aktif", "${schools.count { it.active }}", Modifier.weight(1f))
+                                SuperadminMetricChip(
+                                    label = "Usulan",
+                                    value = "$pendingProposalsCount",
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { activeTab = SuperadminTab.PROPOSALS }
+                                )
                                 SuperadminMetricChip("Akun", "${profiles.size}", Modifier.weight(1f))
                                 SuperadminMetricChip("Siswa", "$totalStudents", Modifier.weight(1f))
                             }
@@ -390,6 +450,221 @@ fun SuperadminScreen(
                                                 }
                                             }
                                         )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    SuperadminTab.PROPOSALS -> {
+                        item {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                            ) {
+                                listOf(
+                                    RegistrationStatus.PENDING to "Menunggu ($pendingProposalsCount)",
+                                    RegistrationStatus.APPROVED to "Disetujui",
+                                    RegistrationStatus.REJECTED to "Ditolak",
+                                    null to "Semua"
+                                ).forEach { (statusVal, label) ->
+                                    FilterChip(
+                                        selected = proposalFilter == statusVal,
+                                        onClick = { proposalFilter = statusVal },
+                                        label = { Text(label, maxLines = 1) }
+                                    )
+                                }
+                            }
+                        }
+
+                        if (filteredProposals.isEmpty() && !isLoading) {
+                            item {
+                                EmptyStatePanel(
+                                    icon = Icons.Filled.Assignment,
+                                    title = "Belum Ada Usulan Sekolah",
+                                    message = "Usulan pendaftaran dari Admin Sekolah akan muncul di sini untuk Anda setujui atau tolak.",
+                                    modifier = Modifier.padding(horizontal = 16.dp)
+                                )
+                            }
+                        } else {
+                            items(filteredProposals, key = { "sa_prop_${it.id}" }) { reg ->
+                                val statusEnum = RegistrationStatus.fromRaw(reg.status)
+                                val isBusyThis = busyRegId == reg.id
+                                val (pillText, pillFg, pillBg) = when (statusEnum) {
+                                    RegistrationStatus.PENDING -> Triple("Menunggu", StatusSakit, StatusSakitBg)
+                                    RegistrationStatus.APPROVED -> Triple("Disetujui", StatusHadir, StatusHadirBg)
+                                    RegistrationStatus.REJECTED -> Triple("Ditolak", StatusAlpha, StatusAlphaBg)
+                                }
+                                Card(
+                                    shape = RoundedCornerShape(18.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (statusEnum == RegistrationStatus.PENDING) StatusSakit.copy(alpha = 0.45f)
+                                        else MaterialTheme.colorScheme.outlineVariant
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp)
+                                        .testTag("sa_proposal_card_${reg.id}")
+                                ) {
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.padding(14.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = reg.regCode.ifBlank { reg.id },
+                                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFamily),
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            StatusPill(text = pillText, textColor = pillFg, backgroundColor = pillBg)
+                                        }
+
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                text = reg.schoolName,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = "Kode: ${reg.schoolCode}" +
+                                                    (if (reg.npsn.isNotBlank()) " • NPSN ${reg.npsn}" else ""),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            val loc = listOf(reg.city, reg.province).filter { it.isNotBlank() }.joinToString(", ")
+                                            if (loc.isNotBlank()) {
+                                                Text(
+                                                    text = loc,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(
+                                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                                                modifier = Modifier.padding(10.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Admin / Kepsek: ${reg.adminName}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                                Text(
+                                                    text = "WhatsApp: ${reg.adminPhone}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Text(
+                                                    text = "Email Login: ${reg.adminEmail}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+
+                                        if (reg.reviewNote.isNotBlank()) {
+                                            Text(
+                                                text = "Catatan: ${reg.reviewNote}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = if (statusEnum == RegistrationStatus.REJECTED) StatusAlpha else StatusHadir
+                                            )
+                                        }
+
+                                        if (statusEnum == RegistrationStatus.PENDING) {
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                OutlinedButton(
+                                                    onClick = { rejectTarget = reg },
+                                                    enabled = busyRegId == null,
+                                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusAlpha),
+                                                    border = BorderStroke(1.dp, StatusAlpha.copy(alpha = 0.5f)),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag("sa_reject_btn_${reg.id}")
+                                                ) {
+                                                    Icon(Icons.Filled.Cancel, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text("Tolak")
+                                                }
+                                                Button(
+                                                    onClick = {
+                                                        scope.launch {
+                                                            busyRegId = reg.id
+                                                            repo.approveSchoolRegistration(session.userId, reg)
+                                                                .onSuccess { creds ->
+                                                                    approvedCredentials = creds
+                                                                    reloadAll()
+                                                                    snackbarHostState.showSnackbar("Akun ${creds.schoolCode} disetujui & dibuat!")
+                                                                }
+                                                                .onFailure { err ->
+                                                                    snackbarHostState.showSnackbar(err.message ?: "Gagal menyetujui pengajuan.")
+                                                                }
+                                                            busyRegId = null
+                                                        }
+                                                    },
+                                                    enabled = busyRegId == null,
+                                                    modifier = Modifier
+                                                        .weight(1.3f)
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag("sa_approve_btn_${reg.id}")
+                                                ) {
+                                                    if (isBusyThis) {
+                                                        CircularProgressIndicator(
+                                                            modifier = Modifier.size(18.dp),
+                                                            strokeWidth = 2.dp,
+                                                            color = Color.White
+                                                        )
+                                                        Spacer(modifier = Modifier.width(8.dp))
+                                                        Text("Memproses...")
+                                                    } else {
+                                                        Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                        Spacer(modifier = Modifier.width(6.dp))
+                                                        Text("Setujui")
+                                                    }
+                                                }
+                                            }
+                                        } else if (statusEnum == RegistrationStatus.APPROVED) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    val infoMsg = buildString {
+                                                        appendLine("*PORTAL SEKOLAH INDONESIA*")
+                                                        appendLine("Pengajuan sekolah *${reg.schoolName}* (${reg.schoolCode}) telah *DISETUJUI*.")
+                                                        appendLine("Silakan login menggunakan email: ${reg.adminEmail} dan password yang telah kami kirimkan.")
+                                                    }
+                                                    val opened = openWhatsAppWithText(context, reg.adminPhone, infoMsg)
+                                                    if (!opened) {
+                                                        scope.launch {
+                                                            snackbarHostState.showSnackbar("WhatsApp tidak ditemukan di perangkat ini.")
+                                                        }
+                                                    }
+                                                },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 48.dp)
+                                            ) {
+                                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text("Hubungi WA Admin (${reg.adminPhone})")
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -694,6 +969,64 @@ fun SuperadminScreen(
             }
         }
     }
+
+    rejectTarget?.let { target ->
+        RejectProposalSheet(
+            registration = target,
+            isBusy = busyRegId == target.id,
+            onDismiss = { if (busyRegId == null) rejectTarget = null },
+            onConfirm = { reason ->
+                scope.launch {
+                    busyRegId = target.id
+                    repo.rejectSchoolRegistration(target.id, reason)
+                        .onSuccess {
+                            rejectTarget = null
+                            reloadAll()
+                            snackbarHostState.showSnackbar("Pengajuan ${target.schoolName} ditolak.")
+                        }
+                        .onFailure {
+                            snackbarHostState.showSnackbar(it.message ?: "Gagal menolak pengajuan.")
+                        }
+                    busyRegId = null
+                }
+            }
+        )
+    }
+
+    approvedCredentials?.let { creds ->
+        ApprovedCredentialsSheet(
+            credentials = creds,
+            onCopy = {
+                val copyText = buildString {
+                    appendLine("Akun Admin Sekolah - ${creds.registration.schoolName}")
+                    appendLine("Kode Sekolah: ${creds.schoolCode}")
+                    appendLine("Username / Email: ${creds.loginEmail}")
+                    appendLine("Password: ${creds.generatedPassword}")
+                }
+                clipboardManager.setText(AnnotatedString(copyText))
+                scope.launch { snackbarHostState.showSnackbar("User & password disalin ke papan klip.") }
+            },
+            onSendWhatsApp = {
+                val waMessage = buildString {
+                    appendLine("*SELAMAT! PENGAJUAN PORTAL SEKOLAH DISETUJUI*")
+                    appendLine("Kode Pengajuan: ${creds.registration.regCode}")
+                    appendLine("Sekolah: ${creds.registration.schoolName}")
+                    appendLine("Kode Sekolah: ${creds.schoolCode}")
+                    appendLine("--------------------------------")
+                    appendLine("Gunakan akun berikut untuk login sebagai *Admin Sekolah*:")
+                    appendLine("Username / Email: ${creds.loginEmail}")
+                    appendLine("Password: ${creds.generatedPassword}")
+                    appendLine("--------------------------------")
+                    appendLine("Silakan login melalui aplikasi Portal Sekolah, lalu tambahkan akun Guru serta Siswa & Orang Tua.")
+                }
+                val opened = openWhatsAppWithText(context, creds.registration.adminPhone, waMessage)
+                if (!opened) {
+                    scope.launch { snackbarHostState.showSnackbar("Tidak dapat membuka WhatsApp. Silakan salin info login.") }
+                }
+            },
+            onDismiss = { approvedCredentials = null }
+        )
+    }
 }
 
 @Composable
@@ -807,3 +1140,197 @@ fun CreateBannerSheet(
         }
     }
 }
+
+@Composable
+private fun RejectProposalSheet(
+    registration: SchoolRegistration,
+    isBusy: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (reason: String) -> Unit
+) {
+    var reason by remember { mutableStateOf("") }
+
+    PortalModalBottomSheet(
+        onDismiss = onDismiss,
+        title = "Tolak Pengajuan Sekolah?",
+        subtitle = "${registration.schoolName} (${registration.regCode})"
+    ) {
+        Text(
+            text = "Masukkan alasan penolakan agar dapat ditindaklanjuti apabila sekolah mengajukan ulang.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OutlinedTextField(
+            value = reason,
+            onValueChange = { reason = it },
+            label = { Text("Alasan Penolakan (Opsional)") },
+            placeholder = { Text("Contoh: Data NPSN belum sesuai atau konfirmasi WA belum diterima") },
+            minLines = 2,
+            maxLines = 4,
+            enabled = !isBusy,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("sa_reject_reason_input")
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            OutlinedButton(
+                onClick = onDismiss,
+                enabled = !isBusy,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+            ) {
+                Text("Batal")
+            }
+            Button(
+                onClick = { onConfirm(reason) },
+                enabled = !isBusy,
+                colors = ButtonDefaults.buttonColors(containerColor = StatusAlpha),
+                modifier = Modifier
+                    .weight(1.2f)
+                    .heightIn(min = 48.dp)
+                    .testTag("sa_confirm_reject_btn")
+            ) {
+                if (isBusy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = Color.White
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+                Text("Konfirmasi Tolak")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ApprovedCredentialsSheet(
+    credentials: ApprovedSchoolCredentials,
+    onCopy: () -> Unit,
+    onSendWhatsApp: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    PortalModalBottomSheet(
+        onDismiss = onDismiss,
+        title = "Akun Sekolah Berhasil Dibuat",
+        subtitle = "Kirim user & password buatan sistem ke WhatsApp pendaftar"
+    ) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = StatusHadirBg,
+            border = BorderStroke(1.dp, StatusHadir.copy(alpha = 0.35f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(12.dp)
+            ) {
+                Icon(Icons.Filled.Key, contentDescription = null, tint = StatusHadir)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = credentials.registration.schoolName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = StatusHadir
+                    )
+                    Text(
+                        text = "Kode Sekolah: ${credentials.schoolCode} • Admin: ${credentials.registration.adminName}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
+
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(14.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Username / Email Login",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = credentials.loginEmail,
+                        style = MaterialTheme.typography.titleSmall.copy(fontFamily = JetBrainsMonoFamily),
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                HorizontalDivider()
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Password Buatan Sistem",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = credentials.generatedPassword,
+                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = JetBrainsMonoFamily),
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
+
+        Text(
+            text = "Demi keamanan, password buatan sistem ini hanya ditampilkan sekali saat persetujuan. Segera salin atau kirim langsung ke WhatsApp pendaftar.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Button(
+            onClick = onSendWhatsApp,
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 50.dp)
+                .testTag("sa_send_creds_wa_btn")
+        ) {
+            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Kirim Akun ke WA (${credentials.registration.adminPhone})")
+        }
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            OutlinedButton(
+                onClick = onCopy,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("sa_copy_creds_btn")
+            ) {
+                Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Salin")
+            }
+            OutlinedButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+            ) {
+                Text("Tutup")
+            }
+        }
+    }
+}
+

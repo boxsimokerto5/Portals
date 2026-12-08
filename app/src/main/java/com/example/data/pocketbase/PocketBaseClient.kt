@@ -483,13 +483,17 @@ class PocketBaseClient(
         )
     }
 
-    suspend fun createRecord(collection: String, body: JSONObject): JSONObject =
+    suspend fun createRecord(
+        collection: String,
+        body: JSONObject,
+        includeAuth: Boolean = true
+    ): JSONObject =
         withContext(Dispatchers.IO) {
             requestJson(
                 method = "POST",
                 path = "/api/collections/$collection/records",
                 body = body,
-                includeAuth = true
+                includeAuth = includeAuth
             )
         }
 

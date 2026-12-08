@@ -135,7 +135,8 @@ fun DashboardScreen(
     onUpdateClassInfo: (displayName: String, schoolName: String, className: String) -> Unit,
     onMarkAllPresent: () -> Unit,
     onAddQuickLiaisonNote: (studentId: String, studentName: String, category: LiaisonCategory, title: String, content: String) -> Unit,
-    onCloudActionClick: () -> Unit
+    onCloudActionClick: () -> Unit,
+    onExitToLogin: () -> Unit
 ) {
     var showAddStudentDialog by remember { mutableStateOf(false) }
     var showEditClassDialog by remember { mutableStateOf(false) }
@@ -293,19 +294,40 @@ fun DashboardScreen(
                             }
                         }
 
+                        if (!isAuthenticated) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.White.copy(alpha = 0.24f),
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onCloudActionClick)
+                                    .testTag("cloud_sync_button")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Filled.CloudUpload,
+                                        contentDescription = "Sinkron Cloud",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+
                         Surface(
                             shape = CircleShape,
                             color = Color.White.copy(alpha = 0.24f),
                             modifier = Modifier
                                 .size(44.dp)
                                 .clip(CircleShape)
-                                .clickable(onClick = onCloudActionClick)
-                                .testTag(if (isAuthenticated) "sign_out_button" else "cloud_sync_button")
+                                .clickable(onClick = onExitToLogin)
+                                .testTag(if (isAuthenticated) "sign_out_button" else "dashboard_exit_button")
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = if (isAuthenticated) Icons.AutoMirrored.Filled.Logout else Icons.Filled.CloudUpload,
-                                    contentDescription = if (isAuthenticated) "Keluar cloud" else "Sinkron Cloud",
+                                    imageVector = Icons.AutoMirrored.Filled.Logout,
+                                    contentDescription = if (isAuthenticated) "Keluar cloud" else "Keluar ke halaman login",
                                     tint = Color.White,
                                     modifier = Modifier.size(20.dp)
                                 )

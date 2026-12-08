@@ -135,6 +135,7 @@ fun ProfileScreen(
     onMarkAllPresent: () -> Unit,
     onRefreshSync: () -> Unit,
     onCloudActionClick: () -> Unit,
+    onExitToLogin: () -> Unit,
     onShowFeedback: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -245,31 +246,54 @@ fun ProfileScreen(
                             )
                         }
 
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = if (isAuthenticated) Color(0xFF052E16).copy(alpha = 0.55f) else StarPillBg,
-                            border = BorderStroke(
-                                1.dp,
-                                if (isAuthenticated) Color.White.copy(alpha = 0.35f) else Color.Transparent
-                            )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = if (isAuthenticated) Color(0xFF052E16).copy(alpha = 0.55f) else StarPillBg,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isAuthenticated) Color.White.copy(alpha = 0.35f) else Color.Transparent
+                                )
                             ) {
-                                Icon(
-                                    imageVector = if (isAuthenticated) Icons.Filled.CloudDone else Icons.Filled.CloudOff,
-                                    contentDescription = null,
-                                    tint = if (isAuthenticated) Color(0xFF86EFAC) else StarPillText,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text(
-                                    text = if (isAuthenticated) "Cloud Aktif" else "Mode Lokal",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isAuthenticated) Color.White else StarPillText
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isAuthenticated) Icons.Filled.CloudDone else Icons.Filled.CloudOff,
+                                        contentDescription = null,
+                                        tint = if (isAuthenticated) Color(0xFF86EFAC) else StarPillText,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = if (isAuthenticated) "Cloud Aktif" else "Mode Lokal",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isAuthenticated) Color.White else StarPillText
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.White.copy(alpha = 0.24f),
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onExitToLogin)
+                                    .testTag("profile_header_exit_button")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Logout,
+                                        contentDescription = "Keluar",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -581,6 +605,26 @@ fun ProfileScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(if (isAuthenticated) "Keluar dari PocketBase" else "Masuk / Daftar ke PocketBase")
+                    }
+
+                    if (!isAuthenticated) {
+                        OutlinedButton(
+                            onClick = onExitToLogin,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusAlpha),
+                            border = BorderStroke(1.dp, StatusAlpha.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("profile_exit_login_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Logout,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Keluar ke Halaman Login")
+                        }
                     }
 
                     if (isAuthenticated) {

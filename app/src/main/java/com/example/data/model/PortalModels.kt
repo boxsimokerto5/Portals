@@ -229,3 +229,41 @@ data class SchoolInfoBanner(
     val isActive: Boolean = true,
     val sortOrder: Int = 0
 )
+
+enum class RegistrationStatus(val label: String) {
+    PENDING("Menunggu Persetujuan"),
+    APPROVED("Disetujui"),
+    REJECTED("Ditolak");
+
+    companion object {
+        fun fromRaw(raw: String?): RegistrationStatus =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: PENDING
+    }
+}
+
+data class SchoolRegistration(
+    val id: String = "",
+    val regCode: String = "",
+    val adminName: String = "",
+    val adminPhone: String = "",
+    val adminEmail: String = "",
+    val schoolName: String = "",
+    val schoolCode: String = "",
+    val npsn: String = "",
+    val city: String = "",
+    val province: String = "",
+    val status: String = RegistrationStatus.PENDING.name,
+    val reviewNote: String = "",
+    val approvedSchoolId: String = "",
+    val approvedUserId: String = "",
+    val createdAt: Long? = null,
+    val updatedAt: Long? = null
+)
+
+data class ApprovedSchoolCredentials(
+    val registration: SchoolRegistration,
+    val loginEmail: String,
+    val generatedPassword: String,
+    val schoolCode: String,
+    val schoolId: String
+)
