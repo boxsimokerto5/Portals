@@ -50,7 +50,8 @@ class PocketBaseClient(
     context: Context,
     val baseUrl: String = DEFAULT_BASE_URL
 ) {
-    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val appContext: Context = context.applicationContext
+    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     private val _session = MutableStateFlow(loadStoredSession())
     val session: StateFlow<PocketBaseSession?> = _session.asStateFlow()

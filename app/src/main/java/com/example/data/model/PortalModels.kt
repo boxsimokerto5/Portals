@@ -303,6 +303,19 @@ data class SchoolClassRoom(
     val createdAt: Long? = null
 )
 
+data class SchoolSubject(
+    val id: String = "",
+    val schoolId: String = "",
+    val schoolCode: String = "",
+    val name: String = "",
+    val code: String = "",
+    val kkm: Int = 75,
+    val sortOrder: Int = 0,
+    val active: Boolean = true,
+    val createdAt: Long? = null,
+    val updatedAt: Long? = null
+)
+
 data class GeneratedAccountCredential(
     val role: PortalRole,
     val displayName: String,

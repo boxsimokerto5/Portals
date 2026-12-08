@@ -25,7 +25,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.CheckCircle
@@ -40,6 +42,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LockReset
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Search
@@ -84,6 +87,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.export.SchoolLetterheadStore
+import com.example.data.export.SchoolSubjectsStore
 import com.example.data.model.AttendanceRecord
 import com.example.data.model.CalendarNote
 import com.example.data.model.ClassDailyMonitoringSummary
@@ -91,6 +95,7 @@ import com.example.data.model.GeneratedAccountCredential
 import com.example.data.model.PortalRole
 import com.example.data.model.SchoolClassRoom
 import com.example.data.model.SchoolInfoBanner
+import com.example.data.model.SchoolSubject
 import com.example.data.model.SchoolTenant
 import com.example.data.model.Student
 import com.example.data.model.TeacherProfile
@@ -191,7 +196,24 @@ fun SchoolAdminScreen(
     var officialCalendarEvents by remember { mutableStateOf<List<CalendarNote>>(emptyList()) }
     var showOfficialCalendarSheet by remember { mutableStateOf(false) }
     var showExportCenterSheet by remember { mutableStateOf(false) }
+    var exportInitialCategory by remember { mutableStateOf(AdminExportCategory.ATTENDANCE_MONTHLY) }
+    var exportInitialTeachersMaster by remember { mutableStateOf(false) }
+    var exportInitialTeachersCards by remember { mutableStateOf(false) }
+    var reopenExportAfterKopEdit by remember { mutableStateOf(false) }
+    var subjects by remember { mutableStateOf<List<SchoolSubject>>(emptyList()) }
+    var showSubjectsSheet by remember { mutableStateOf(false) }
     var recentCredentialsByEmail by remember { mutableStateOf<Map<String, GeneratedAccountCredential>>(emptyMap()) }
+
+    fun openExportCenter(
+        category: AdminExportCategory = AdminExportCategory.ATTENDANCE_MONTHLY,
+        teachersMaster: Boolean = false,
+        teachersCards: Boolean = false
+    ) {
+        exportInitialCategory = category
+        exportInitialTeachersMaster = teachersMaster
+        exportInitialTeachersCards = teachersCards
+        showExportCenterSheet = true
+    }
 
     fun rememberGeneratedCredentials(creds: List<GeneratedAccountCredential>) {
         if (creds.isEmpty()) return
@@ -260,7 +282,16 @@ fun SchoolAdminScreen(
                 school.ownerId.ifBlank { session.userId }
             ).onSuccess { officialCalendarEvents = it }
         }
-        repo.fetchAllInfoBanners(school.schoolCode.ifBlank { session.schoolCode })
+        val activeSchoolCode = school.schoolCode.ifBlank { session.schoolCode }
+        if (activeSchoolId.isNotBlank() || activeSchoolCode.isNotBlank()) {
+            repo.fetchSchoolSubjects(activeSchoolId, activeSchoolCode)
+                .onSuccess { subjects = it }
+                .onFailure {
+                    val local = SchoolSubjectsStore.loadLocal(context, activeSchoolId, activeSchoolCode)
+                    if (local.isNotEmpty()) subjects = local
+                }
+        }
+        repo.fetchAllInfoBanners(activeSchoolCode)
             .onSuccess { list ->
                 banners = list.filter { it.schoolCode.equals(school.schoolCode, ignoreCase = true) }
             }
@@ -543,8 +574,27 @@ fun SchoolAdminScreen(
                                     )
                                 }
 
+                                OutlinedButton(
+                                    onClick = { showSubjectsSheet = true },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 50.dp)
+                                        .testTag("adm_overview_subjects_btn")
+                                ) {
+                                    Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    val activeSubjCount = subjects.count { it.active }
+                                    Text(
+                                        text = if (activeSubjCount == 0) {
+                                            "Master Mata Pelajaran & KKM Sekolah"
+                                        } else {
+                                            "Master Mata Pelajaran & KKM ($activeSubjCount Aktif)"
+                                        }
+                                    )
+                                }
+
                                 Button(
-                                    onClick = { showExportCenterSheet = true },
+                                    onClick = { openExportCenter(AdminExportCategory.ATTENDANCE_MONTHLY) },
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .heightIn(min = 50.dp)
@@ -639,20 +689,42 @@ fun SchoolAdminScreen(
 
                     SchoolAdminTab.CLASSES -> {
                         item {
-                            OutlinedButton(
-                                onClick = {
-                                    promotionInitialClass = null
-                                    showPromotionSheet = true
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("adm_classes_promotion_btn")
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(horizontal = 16.dp)
                             ) {
-                                Icon(Icons.Filled.TrendingUp, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Kenaikan Kelas Massal & Tahun Ajaran")
+                                OutlinedButton(
+                                    onClick = {
+                                        promotionInitialClass = null
+                                        showPromotionSheet = true
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("adm_classes_promotion_btn")
+                                ) {
+                                    Icon(Icons.Filled.TrendingUp, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Kenaikan Kelas Massal & Tahun Ajaran")
+                                }
+                                OutlinedButton(
+                                    onClick = { showSubjectsSheet = true },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("adm_classes_subjects_btn")
+                                ) {
+                                    Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    val activeSubjCount = subjects.count { it.active }
+                                    Text(
+                                        text = if (activeSubjCount == 0) {
+                                            "Master Mata Pelajaran & KKM Sekolah"
+                                        } else {
+                                            "Master Mata Pelajaran & KKM ($activeSubjCount Mapel)"
+                                        }
+                                    )
+                                }
                             }
                         }
                         if (classes.isEmpty() && !isLoading) {
@@ -766,17 +838,58 @@ fun SchoolAdminScreen(
 
                     SchoolAdminTab.TEACHERS -> {
                         item {
-                            OutlinedButton(
-                                onClick = { showCsvTeachersSheet = true },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("adm_upload_csv_teachers_btn")
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(horizontal = 16.dp)
                             ) {
-                                Icon(Icons.Filled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Upload Data Guru (CSV) • Otomatis Buat Akun")
+                                OutlinedButton(
+                                    onClick = { showCsvTeachersSheet = true },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("adm_upload_csv_teachers_btn")
+                                ) {
+                                    Icon(Icons.Filled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Upload Data Guru (CSV) • Otomatis Buat Akun")
+                                }
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            openExportCenter(
+                                                category = AdminExportCategory.MASTER_ROSTER,
+                                                teachersMaster = true
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("adm_teachers_export_master_btn")
+                                    ) {
+                                        Icon(Icons.Filled.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Induk Guru (PDF/CSV)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            openExportCenter(
+                                                category = AdminExportCategory.ACCOUNT_CARDS,
+                                                teachersCards = true
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("adm_teachers_export_cards_btn")
+                                    ) {
+                                        Icon(Icons.Filled.Badge, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Kartu Akun Guru", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
                             }
                         }
                         if (teachers.isEmpty() && !isLoading) {
@@ -934,6 +1047,43 @@ fun SchoolAdminScreen(
                                     Icon(Icons.Filled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text("Upload Data Siswa & Wali (CSV)")
+                                }
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            openExportCenter(
+                                                category = AdminExportCategory.MASTER_ROSTER,
+                                                teachersMaster = false
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("adm_students_export_master_btn")
+                                    ) {
+                                        Icon(Icons.Filled.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Daftar Induk", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            openExportCenter(
+                                                category = AdminExportCategory.ACCOUNT_CARDS,
+                                                teachersCards = false
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("adm_students_export_cards_btn")
+                                    ) {
+                                        Icon(Icons.Filled.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Cetak Kartu Wali", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
                                 }
                                 OutlinedTextField(
                                     value = studentQuery,
@@ -1553,11 +1703,17 @@ fun SchoolAdminScreen(
         SchoolLetterheadEditorSheet(
             school = school,
             isBusy = isActionBusy,
-            onDismiss = { showEditSchoolSheet = false },
+            onDismiss = {
+                showEditSchoolSheet = false
+                if (reopenExportAfterKopEdit) {
+                    reopenExportAfterKopEdit = false
+                    showExportCenterSheet = true
+                }
+            },
             onConfirm = { updated ->
                 scope.launch {
                     isActionBusy = true
-                    SchoolLetterheadStore.saveLocal(context, updated)
+                    SchoolLetterheadStore.saveLocal(context, updated, syncedToCloud = false)
                     school = updated
                     repo.updateSchoolDetails(
                         schoolId = updated.id,
@@ -1572,11 +1728,20 @@ fun SchoolAdminScreen(
                         principalNip = updated.principalNip,
                         logoBase64 = updated.logoBase64
                     ).onSuccess {
+                        SchoolLetterheadStore.markCloudSynced(context, updated.id)
                         showEditSchoolSheet = false
                         reloadSchoolData()
+                        if (reopenExportAfterKopEdit) {
+                            reopenExportAfterKopEdit = false
+                            showExportCenterSheet = true
+                        }
                         snackbarHostState.showSnackbar("Identitas & Kop Sekolah disimpan.")
                     }.onFailure { err ->
                         showEditSchoolSheet = false
+                        if (reopenExportAfterKopEdit) {
+                            reopenExportAfterKopEdit = false
+                            showExportCenterSheet = true
+                        }
                         snackbarHostState.showSnackbar(
                             "Kop tersimpan di perangkat (Sinkronisasi cloud tertunda: ${err.message ?: "skema PocketBase belum diperbarui"})."
                         )
@@ -1595,6 +1760,9 @@ fun SchoolAdminScreen(
             students = students,
             parents = parents,
             recentCredentialsByEmail = recentCredentialsByEmail,
+            initialCategory = exportInitialCategory,
+            initialTeachersMaster = exportInitialTeachersMaster,
+            initialTeachersCards = exportInitialTeachersCards,
             fetchMonthlyAttendance = { yearMonth ->
                 val activeSchoolId = school.id.ifBlank { session.schoolId }
                 repo.fetchSchoolAttendanceByMonth(activeSchoolId, yearMonth)
@@ -1603,6 +1771,7 @@ fun SchoolAdminScreen(
                 repo.buildMonthlyAttendanceReport(sts, recs, cls)
             },
             onOpenEditLetterhead = {
+                reopenExportAfterKopEdit = true
                 showExportCenterSheet = false
                 showEditSchoolSheet = true
             },
@@ -1916,6 +2085,111 @@ fun SchoolAdminScreen(
                         }
                         .onFailure {
                             snackbarHostState.showSnackbar(it.message ?: "Gagal menghapus jadwal.")
+                        }
+                    isActionBusy = false
+                }
+            }
+        )
+    }
+
+    if (showSubjectsSheet) {
+        SchoolAdminSubjectsSheet(
+            school = school,
+            subjects = subjects,
+            isBusy = isActionBusy,
+            onDismiss = { showSubjectsSheet = false },
+            onSaveSubject = { name, code, kkm, active, existingId ->
+                scope.launch {
+                    isActionBusy = true
+                    repo.upsertSchoolSubject(
+                        school = school,
+                        name = name,
+                        code = code,
+                        kkm = kkm,
+                        active = active,
+                        existingId = existingId
+                    ).onSuccess { (saved, savedToCloud) ->
+                        subjects = SchoolSubjectsStore.loadLocal(context, school.id, school.schoolCode)
+                        reloadSchoolData()
+                        val msg = if (savedToCloud) {
+                            "Mapel \"${saved.name}\" (KKM ${saved.kkm}) disimpan & tersinkron."
+                        } else {
+                            "Mapel \"${saved.name}\" (KKM ${saved.kkm}) disimpan di perangkat (sinkronkan skema PocketBase untuk cloud)."
+                        }
+                        snackbarHostState.showSnackbar(msg)
+                    }.onFailure {
+                        snackbarHostState.showSnackbar(it.message ?: "Gagal menyimpan mata pelajaran.")
+                    }
+                    isActionBusy = false
+                }
+            },
+            onToggleActive = { subj, active ->
+                scope.launch {
+                    isActionBusy = true
+                    repo.toggleSchoolSubjectActive(school, subj, active)
+                        .onSuccess {
+                            subjects = SchoolSubjectsStore.loadLocal(context, school.id, school.schoolCode)
+                            reloadSchoolData()
+                            val stateLabel = if (active) "diaktifkan" else "dinonaktifkan"
+                            snackbarHostState.showSnackbar("${subj.name} $stateLabel.")
+                        }
+                        .onFailure {
+                            snackbarHostState.showSnackbar(it.message ?: "Gagal memperbarui status mapel.")
+                        }
+                    isActionBusy = false
+                }
+            },
+            onDeleteSubject = { subj ->
+                scope.launch {
+                    isActionBusy = true
+                    repo.deleteSchoolSubject(school, subj.id)
+                        .onSuccess {
+                            subjects = SchoolSubjectsStore.loadLocal(context, school.id, school.schoolCode)
+                            reloadSchoolData()
+                            snackbarHostState.showSnackbar("Mapel \"${subj.name}\" dihapus.")
+                        }
+                        .onFailure {
+                            snackbarHostState.showSnackbar(it.message ?: "Gagal menghapus mata pelajaran.")
+                        }
+                    isActionBusy = false
+                }
+            },
+            onApplyDefaultPreset = {
+                scope.launch {
+                    isActionBusy = true
+                    repo.applyDefaultSchoolSubjectsPreset(school, subjects)
+                        .onSuccess { (addedCount, allCloud) ->
+                            subjects = SchoolSubjectsStore.loadLocal(context, school.id, school.schoolCode)
+                            reloadSchoolData()
+                            val msg = when {
+                                addedCount == 0 -> "Seluruh 10 mapel paket baku sudah tersedia."
+                                allCloud -> "$addedCount mapel standar berhasil dimuat & disinkronkan."
+                                else -> "$addedCount mapel standar dimuat di perangkat (skema cloud belum disinkronkan)."
+                            }
+                            snackbarHostState.showSnackbar(msg)
+                        }
+                        .onFailure {
+                            snackbarHostState.showSnackbar(it.message ?: "Gagal memuat paket mapel baku.")
+                        }
+                    isActionBusy = false
+                }
+            },
+            onBulkUpdateKkm = { newKkm ->
+                scope.launch {
+                    isActionBusy = true
+                    repo.bulkUpdateSchoolKkm(school, subjects, newKkm)
+                        .onSuccess { (updatedCount, allCloud) ->
+                            subjects = SchoolSubjectsStore.loadLocal(context, school.id, school.schoolCode)
+                            reloadSchoolData()
+                            val msg = if (allCloud) {
+                                "KKM $updatedCount mapel diperbarui menjadi $newKkm."
+                            } else {
+                                "KKM $updatedCount mapel diperbarui ke $newKkm (tersimpan di perangkat)."
+                            }
+                            snackbarHostState.showSnackbar(msg)
+                        }
+                        .onFailure {
+                            snackbarHostState.showSnackbar(it.message ?: "Gagal memperbarui KKM massal.")
                         }
                     isActionBusy = false
                 }

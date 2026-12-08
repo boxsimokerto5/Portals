@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -57,6 +58,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,6 +69,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.export.SchoolLetterheadStore
@@ -89,6 +92,9 @@ import com.example.ui.theme.StatusHadir
 import com.example.ui.theme.StatusHadirBg
 import com.example.ui.theme.StatusIzin
 import com.example.ui.theme.StatusIzinBg
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -121,6 +127,9 @@ fun SchoolAdminExportSheet(
     students: List<Student>,
     parents: List<TeacherProfile>,
     recentCredentialsByEmail: Map<String, GeneratedAccountCredential>,
+    initialCategory: AdminExportCategory = AdminExportCategory.ATTENDANCE_MONTHLY,
+    initialTeachersMaster: Boolean = false,
+    initialTeachersCards: Boolean = false,
     fetchMonthlyAttendance: suspend (yearMonth: String) -> Result<List<AttendanceRecord>>,
     buildMonthlyReport: (List<Student>, List<AttendanceRecord>, String) -> List<StudentMonthlyAttendanceSummary>,
     onOpenEditLetterhead: () -> Unit,
@@ -128,14 +137,20 @@ fun SchoolAdminExportSheet(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    var activeCategory by remember { mutableStateOf(AdminExportCategory.ATTENDANCE_MONTHLY) }
+    val coroutineScope = rememberCoroutineScope()
+    var activeCategory by remember(initialCategory) { mutableStateOf(initialCategory) }
     var monthOffset by remember { mutableIntStateOf(0) }
     var selectedClassFilter by remember { mutableStateOf("") } // "" = Semua Kelas
-    var masterMode by remember { mutableStateOf(MasterRosterMode.STUDENTS_ACTIVE) }
-    var cardRoleMode by remember { mutableStateOf(AccountCardRoleMode.PARENTS) }
+    var masterMode by remember(initialTeachersMaster) {
+        mutableStateOf(if (initialTeachersMaster) MasterRosterMode.TEACHERS else MasterRosterMode.STUDENTS_ACTIVE)
+    }
+    var cardRoleMode by remember(initialTeachersCards) {
+        mutableStateOf(if (initialTeachersCards) AccountCardRoleMode.TEACHERS else AccountCardRoleMode.PARENTS)
+    }
 
     var monthlyAttendanceRecords by remember { mutableStateOf<List<AttendanceRecord>>(emptyList()) }
     var isLoadingMonthly by remember { mutableStateOf(false) }
+    var isExporting by remember { mutableStateOf(false) }
 
     val activeYearMonth = remember(monthOffset) {
         val cal = Calendar.getInstance().apply {
@@ -350,7 +365,7 @@ fun SchoolAdminExportSheet(
         title = "Ekspor PDF Ber-Kop & Excel CSV",
         subtitle = "Cetak laporan resmi dengan Kop & Logo Sekolah atau unduh Excel (.csv)"
     ) {
-        // 1. Live School Letterhead (Kop & Logo) Mini Preview Card
+        // 1. Live Official School Letterhead (Kop & Logo) Preview Card
         Card(
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -363,72 +378,135 @@ fun SchoolAdminExportSheet(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(StatusHadirBg)
-                            .border(1.dp, StatusHadir.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                    ) {
-                        if (logoBitmap != null) {
-                            Image(
-                                bitmap = logoBitmap.asImageBitmap(),
-                                contentDescription = "Logo sekolah",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.fillMaxSize().padding(4.dp)
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Filled.Image,
-                                contentDescription = "Belum ada logo kustom",
-                                tint = StatusHadir
-                            )
-                        }
-                    }
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = school.headerSubtitle.ifBlank { "KOP SURAT & LOGO SEKOLAH" },
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = StatusHadir,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = school.name,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        val kopSub = listOfNotNull(
-                            school.npsn.takeIf { it.isNotBlank() }?.let { "NPSN $it" },
-                            school.address.takeIf { it.isNotBlank() }
-                                ?: listOf(school.city, school.province).filter { it.isNotBlank() }.joinToString(", ").takeIf { it.isNotBlank() }
-                        ).joinToString(" • ").ifBlank { "Ketuk Atur Kop untuk lengkapi alamat, logo & kepala sekolah" }
-                        Text(
-                            text = kopSub,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
+                    StatusPill(
+                        text = "PRATINJAU KOP SURAT PDF",
+                        textColor = StatusHadir,
+                        backgroundColor = StatusHadirBg
+                    )
                     OutlinedButton(
                         onClick = onOpenEditLetterhead,
+                        enabled = !isExporting,
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("adm_export_edit_kop_btn")
                     ) {
                         Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Atur Kop")
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Atur Kop & Logo")
+                    }
+                }
+
+                // Miniature paper letterhead matching PDF layout
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color.White,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(StatusHadirBg)
+                                    .border(1.dp, StatusHadir.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                            ) {
+                                if (logoBitmap != null) {
+                                    Image(
+                                        bitmap = logoBitmap.asImageBitmap(),
+                                        contentDescription = "Logo resmi sekolah",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.fillMaxSize().padding(3.dp)
+                                    )
+                                } else {
+                                    val initials = school.name.split(" ").filter { it.isNotBlank() }
+                                        .take(2).joinToString("") { it.first().uppercaseChar().toString() }.ifBlank { "PS" }
+                                    Text(
+                                        text = initials,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = StatusHadir
+                                    )
+                                }
+                            }
+
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = school.headerSubtitle.ifBlank { "PORTAL SEKOLAH INDONESIA • LAPORAN RESMI" }.uppercase(Locale.forLanguageTag("id-ID")),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = StatusHadir,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = school.name.uppercase(Locale.forLanguageTag("id-ID")),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color(0xFF0F172A),
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val metaLine = listOfNotNull(
+                                    school.npsn.takeIf { it.isNotBlank() }?.let { "NPSN: $it" },
+                                    school.schoolCode.takeIf { it.isNotBlank() }?.let { "Kode: $it" },
+                                    school.phone.takeIf { it.isNotBlank() }?.let { "Telp: $it" }
+                                ).joinToString(" • ")
+                                if (metaLine.isNotBlank()) {
+                                    Text(
+                                        text = metaLine,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF334155),
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                val addrLine = listOfNotNull(
+                                    school.address.takeIf { it.isNotBlank() },
+                                    listOf(school.city, school.province).filter { it.isNotBlank() }.joinToString(", ").takeIf { it.isNotBlank() }
+                                ).joinToString(" — ")
+                                Text(
+                                    text = addrLine.ifBlank { "Alamat sekolah belum diatur" },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF475569),
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        // Official double-line Kop divider
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(Color(0xFF0F172A)))
+                            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF0F172A)))
+                        }
+
+                        Text(
+                            text = "TTD Kepala Sekolah: ${school.principalName.ifBlank { "Belum diatur (kolom tanda tangan kosong)" }}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -504,29 +582,64 @@ fun SchoolAdminExportSheet(
 
                 if (isLoadingMonthly) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-
-                val totH = monthlyRows.sumOf { it.hadirCount }
-                val totS = monthlyRows.sumOf { it.sakitCount }
-                val totI = monthlyRows.sumOf { it.izinCount }
-                val totA = monthlyRows.sumOf { it.alphaCount }
-                Card(
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = StatusHadirBg.copy(alpha = 0.55f)),
-                    border = BorderStroke(1.dp, StatusHadir.copy(alpha = 0.25f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(12.dp)) {
-                        Text(
-                            text = "Siap Cetak: ${monthlyRows.size} Siswa (${selectedClassFilter.ifBlank { "Semua Kelas" }})",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = StatusHadir
-                        )
-                        Text(
-                            text = "Total Akumulasi Bulan Ini: Hadir $totH • Sakit $totS • Izin $totI • Alpha $totA",
-                            style = MaterialTheme.typography.bodySmall
-                        )
+                } else if (monthlyRows.isEmpty()) {
+                    EmptyStatePanel(
+                        icon = Icons.Filled.CalendarMonth,
+                        title = "Belum Ada Data Siswa Aktif",
+                        message = "Tambahkan siswa aktif atau ubah filter kelas untuk mencetak rekap absensi bulanan."
+                    )
+                } else {
+                    val totH = monthlyRows.sumOf { it.hadirCount }
+                    val totS = monthlyRows.sumOf { it.sakitCount }
+                    val totI = monthlyRows.sumOf { it.izinCount }
+                    val totA = monthlyRows.sumOf { it.alphaCount }
+                    Card(
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = StatusHadirBg.copy(alpha = 0.55f)),
+                        border = BorderStroke(1.dp, StatusHadir.copy(alpha = 0.25f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                text = "Siap Cetak: ${monthlyRows.size} Siswa (${selectedClassFilter.ifBlank { "Semua Kelas" }})",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = StatusHadir
+                            )
+                            Text(
+                                text = "Total Akumulasi Bulan Ini: Hadir $totH • Sakit $totS • Izin $totI • Alpha $totA",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            HorizontalDivider(color = StatusHadir.copy(alpha = 0.2f))
+                            monthlyRows.take(3).forEach { row ->
+                                Row(
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = "${row.student.name} (${row.student.className})",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = "H:${row.hadirCount} S:${row.sakitCount} I:${row.izinCount} A:${row.alphaCount} (${row.attendancePercent}%)",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = StatusHadir
+                                    )
+                                }
+                            }
+                            if (monthlyRows.size > 3) {
+                                Text(
+                                    text = "+ ${monthlyRows.size - 3} siswa lainnya termasuk dalam tabel PDF/CSV",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -537,30 +650,69 @@ fun SchoolAdminExportSheet(
                     selectedClassFilter = selectedClassFilter,
                     onSelect = { selectedClassFilter = it }
                 )
-                val totalBalance = activeStudentsFiltered.sumOf { it.savingsBalance }
-                Card(
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = StatusIzinBg.copy(alpha = 0.55f)),
-                    border = BorderStroke(1.dp, StatusIzin.copy(alpha = 0.25f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(12.dp)) {
-                        Text(
-                            text = "Total Tabungan (${activeStudentsFiltered.size} Siswa)",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = StatusIzin
-                        )
-                        Text(
-                            text = formatRupiah(totalBalance),
-                            style = MaterialTheme.typography.titleLarge.copy(fontFamily = JetBrainsMonoFamily),
-                            fontWeight = FontWeight.ExtraBold,
-                            color = StatusIzin
-                        )
-                        Text(
-                            text = "PDF mencakup rekap saldo per kelas sekaligus rincian saldo per siswa.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                if (activeStudentsFiltered.isEmpty()) {
+                    EmptyStatePanel(
+                        icon = Icons.Filled.AccountBalanceWallet,
+                        title = "Belum Ada Data Tabungan",
+                        message = "Tambahkan siswa aktif atau ubah filter kelas untuk mencetak rekap tabungan."
+                    )
+                } else {
+                    val totalBalance = activeStudentsFiltered.sumOf { it.savingsBalance }
+                    val classBreakdown = remember(activeStudentsFiltered) {
+                        activeStudentsFiltered.groupBy { it.className.ifBlank { "Tanpa Kelas" } }
+                            .toSortedMap(String.CASE_INSENSITIVE_ORDER)
+                    }
+                    Card(
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = StatusIzinBg.copy(alpha = 0.55f)),
+                        border = BorderStroke(1.dp, StatusIzin.copy(alpha = 0.25f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                text = "Total Tabungan (${activeStudentsFiltered.size} Siswa)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = StatusIzin
+                            )
+                            Text(
+                                text = formatRupiah(totalBalance),
+                                style = MaterialTheme.typography.titleLarge.copy(fontFamily = JetBrainsMonoFamily),
+                                fontWeight = FontWeight.ExtraBold,
+                                color = StatusIzin
+                            )
+                            HorizontalDivider(color = StatusIzin.copy(alpha = 0.2f))
+                            classBreakdown.entries.take(4).forEach { (clsName, list) ->
+                                Row(
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = "$clsName (${list.size} siswa)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = formatRupiah(list.sumOf { it.savingsBalance }),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                                        fontWeight = FontWeight.Bold,
+                                        color = StatusIzin
+                                    )
+                                }
+                            }
+                            if (classBreakdown.size > 4) {
+                                Text(
+                                    text = "+ ${classBreakdown.size - 4} kelas lainnya • PDF & CSV memuat ringkasan per kelas + rincian siswa",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                Text(
+                                    text = "PDF & Excel CSV memuat rekap saldo per kelas sekaligus rincian per siswa.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -576,7 +728,8 @@ fun SchoolAdminExportSheet(
                         FilterChip(
                             selected = masterMode == mode,
                             onClick = { masterMode = mode },
-                            label = { Text(mode.label) }
+                            label = { Text(mode.label) },
+                            modifier = Modifier.testTag("adm_export_master_${mode.name.lowercase()}")
                         )
                     }
                 }
@@ -588,18 +741,48 @@ fun SchoolAdminExportSheet(
                     )
                 }
                 val itemCount = if (masterMode == MasterRosterMode.TEACHERS) teachers.size else masterStudents.size
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "Siap ekspor: $itemCount data (${masterMode.label}).",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(12.dp)
+                if (itemCount == 0) {
+                    EmptyStatePanel(
+                        icon = Icons.Filled.Groups,
+                        title = "Belum Ada Data ${masterMode.label}",
+                        message = "Tambahkan data terlebih dahulu atau pilih kategori daftar induk lainnya."
                     )
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                text = "Siap ekspor: $itemCount data (${masterMode.label})",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (masterMode == MasterRosterMode.TEACHERS) {
+                                teachers.take(3).forEach { t ->
+                                    Text(
+                                        text = "• ${t.displayName} (${t.className.ifBlank { "Belum ada kelas" }}) — ${t.email.orEmpty().ifBlank { "-" }}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            } else {
+                                masterStudents.take(3).forEach { st ->
+                                    Text(
+                                        text = "• ${st.name} (${st.className} • NIS ${st.nis}) — Wali: ${st.parentName.ifBlank { "-" }}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -609,7 +792,8 @@ fun SchoolAdminExportSheet(
                         FilterChip(
                             selected = cardRoleMode == mode,
                             onClick = { cardRoleMode = mode },
-                            label = { Text(mode.label) }
+                            label = { Text(mode.label) },
+                            modifier = Modifier.testTag("adm_export_cards_${mode.name.lowercase()}")
                         )
                     }
                 }
@@ -634,13 +818,40 @@ fun SchoolAdminExportSheet(
                         border = BorderStroke(1.dp, StatusHadir.copy(alpha = 0.25f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(12.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(12.dp)) {
                             Text(
                                 text = "${printableCards.size} Kartu Akun (${cardRoleMode.label}) • 8 kartu/halaman A4",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = StatusHadir
                             )
+                            val sample = printableCards.first()
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, StatusHadir.copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(8.dp)) {
+                                    Text(
+                                        text = "Contoh Kartu: ${sample.displayName} (${sample.roleLabel})",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    val subLine = listOfNotNull(
+                                        sample.studentName.takeIf { it.isNotBlank() }?.let { "Siswa: $it" },
+                                        sample.className.takeIf { it.isNotBlank() }
+                                    ).joinToString(" • ")
+                                    if (subLine.isNotBlank()) {
+                                        Text(subLine, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Text(
+                                        text = "Login: ${sample.email.ifBlank { "-" }}  •  Kode: ${sample.schoolCode}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                                        color = StatusHadir
+                                    )
+                                }
+                            }
                             Text(
                                 text = if (withKnownPwCount > 0) {
                                     "$withKnownPwCount kartu berisi kata sandi sementara terbaru dari sesi ini. Akun lama menampilkan kolom tulis sandi/reset."
@@ -656,28 +867,41 @@ fun SchoolAdminExportSheet(
             }
         }
 
+        if (isExporting) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+
         HorizontalDivider()
 
-        val canExport = when (activeCategory) {
+        val canExport = !isExporting && when (activeCategory) {
+            AdminExportCategory.ATTENDANCE_MONTHLY -> !isLoadingMonthly && monthlyRows.isNotEmpty()
+            AdminExportCategory.SAVINGS_CLASS -> activeStudentsFiltered.isNotEmpty()
+            AdminExportCategory.MASTER_ROSTER -> if (masterMode == MasterRosterMode.TEACHERS) teachers.isNotEmpty() else masterStudents.isNotEmpty()
             AdminExportCategory.ACCOUNT_CARDS -> printableCards.isNotEmpty()
-            AdminExportCategory.ATTENDANCE_MONTHLY -> !isLoadingMonthly
-            else -> true
+        }
+
+        fun runPdfAsync(onReady: (File) -> Unit) {
+            coroutineScope.launch {
+                isExporting = true
+                val result = withContext(Dispatchers.IO) { buildCurrentPdfResult() }
+                isExporting = false
+                result.onSuccess(onReady)
+                    .onFailure { onShowFeedback(it.message ?: "Gagal membuat PDF laporan.") }
+            }
         }
 
         // 4. PDF & CSV Action Buttons
         Button(
             onClick = {
-                buildCurrentPdfResult()
-                    .onSuccess { pdfFile ->
-                        SchoolReportExportHelper.printPdfFile(
-                            context = context,
-                            pdfFile = pdfFile,
-                            jobTitle = "${activeCategory.label} - ${school.name}"
-                        ).onFailure { err ->
-                            onShowFeedback(err.message ?: "Gagal membuka dialog cetak PDF.")
-                        }
+                runPdfAsync { pdfFile ->
+                    SchoolReportExportHelper.printPdfFile(
+                        context = context,
+                        pdfFile = pdfFile,
+                        jobTitle = "${activeCategory.label} - ${school.name}"
+                    ).onFailure { err ->
+                        onShowFeedback(err.message ?: "Gagal membuka dialog cetak PDF.")
                     }
-                    .onFailure { onShowFeedback(it.message ?: "Gagal membuat PDF laporan.") }
+                }
             },
             enabled = canExport,
             modifier = Modifier
@@ -693,12 +917,10 @@ fun SchoolAdminExportSheet(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             OutlinedButton(
                 onClick = {
-                    buildCurrentPdfResult()
-                        .onSuccess { pdfFile ->
-                            pendingPdfFile = pdfFile
-                            savePdfLauncher.launch(pdfFile.name)
-                        }
-                        .onFailure { onShowFeedback(it.message ?: "Gagal membuat PDF.") }
+                    runPdfAsync { pdfFile ->
+                        pendingPdfFile = pdfFile
+                        savePdfLauncher.launch(pdfFile.name)
+                    }
                 },
                 enabled = canExport,
                 modifier = Modifier
@@ -731,18 +953,16 @@ fun SchoolAdminExportSheet(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             OutlinedButton(
                 onClick = {
-                    buildCurrentPdfResult()
-                        .onSuccess { pdfFile ->
-                            SchoolReportExportHelper.shareExportFile(
-                                context = context,
-                                file = pdfFile,
-                                mimeType = "application/pdf",
-                                chooserTitle = "Bagikan ${activeCategory.label} (PDF)"
-                            ).onFailure { err ->
-                                onShowFeedback(err.message ?: "Tidak ada aplikasi untuk berbagi PDF.")
-                            }
+                    runPdfAsync { pdfFile ->
+                        SchoolReportExportHelper.shareExportFile(
+                            context = context,
+                            file = pdfFile,
+                            mimeType = "application/pdf",
+                            chooserTitle = "Bagikan ${activeCategory.label} (PDF)"
+                        ).onFailure { err ->
+                            onShowFeedback(err.message ?: "Tidak ada aplikasi untuk berbagi PDF.")
                         }
-                        .onFailure { onShowFeedback(it.message ?: "Gagal membuat PDF.") }
+                    }
                 },
                 enabled = canExport,
                 modifier = Modifier
@@ -756,19 +976,26 @@ fun SchoolAdminExportSheet(
             }
             OutlinedButton(
                 onClick = {
-                    val (csvName, csvText) = buildCurrentCsvPair()
-                    SchoolReportExportHelper.writeCsvCacheFile(context, csvName, csvText)
-                        .onSuccess { csvFile ->
-                            SchoolReportExportHelper.shareExportFile(
-                                context = context,
-                                file = csvFile,
-                                mimeType = "text/csv",
-                                chooserTitle = "Bagikan ${activeCategory.label} (Excel CSV)"
-                            ).onFailure { err ->
-                                onShowFeedback(err.message ?: "Tidak ada aplikasi untuk berbagi CSV.")
-                            }
+                    coroutineScope.launch {
+                        isExporting = true
+                        val csvResult = withContext(Dispatchers.IO) {
+                            val (csvName, csvText) = buildCurrentCsvPair()
+                            SchoolReportExportHelper.writeCsvCacheFile(context, csvName, csvText)
                         }
-                        .onFailure { onShowFeedback(it.message ?: "Gagal membuat CSV.") }
+                        isExporting = false
+                        csvResult
+                            .onSuccess { csvFile ->
+                                SchoolReportExportHelper.shareExportFile(
+                                    context = context,
+                                    file = csvFile,
+                                    mimeType = "text/csv",
+                                    chooserTitle = "Bagikan ${activeCategory.label} (Excel CSV)"
+                                ).onFailure { err ->
+                                    onShowFeedback(err.message ?: "Tidak ada aplikasi untuk berbagi CSV.")
+                                }
+                            }
+                            .onFailure { onShowFeedback(it.message ?: "Gagal membuat CSV.") }
+                    }
                 },
                 enabled = canExport,
                 modifier = Modifier
@@ -784,6 +1011,7 @@ fun SchoolAdminExportSheet(
 
         OutlinedButton(
             onClick = onDismiss,
+            enabled = !isExporting,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)

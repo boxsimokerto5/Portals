@@ -143,6 +143,7 @@ fun TeacherPortalApp(
     val messagesState by viewModel.activeMessages.collectAsStateWithLifecycle()
     val summary by viewModel.dashboardSummary.collectAsStateWithLifecycle()
     val infoBanners by viewModel.infoBanners.collectAsStateWithLifecycle()
+    val schoolSubjects by viewModel.schoolSubjects.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
 
     var academicsTab by remember { mutableStateOf(AcademicsTab.ATTENDANCE) }
@@ -421,6 +422,7 @@ fun TeacherPortalApp(
                                     todayLabel = viewModel.todayDisplayLabel,
                                     studentsState = studentsState,
                                     gradesState = gradesState,
+                                    schoolSubjects = schoolSubjects,
                                     isBusy = isBusy,
                                     onMarkAttendance = { student, status ->
                                         viewModel.markAttendance(student, status)
@@ -558,6 +560,7 @@ fun TeacherPortalApp(
             student = freshStudent,
             studentGrades = grades.filter { it.studentId == freshStudent.id },
             studentNotes = liaisonNotes.filter { it.studentId == freshStudent.id || it.studentId == "all_class" },
+            schoolSubjects = schoolSubjects,
             onDismiss = { selectedStudentForDetail = null },
             onOpenChat = { openStudentChat(it) }
         )

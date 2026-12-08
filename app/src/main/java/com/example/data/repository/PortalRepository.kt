@@ -1,6 +1,7 @@
 package com.example.data.repository
 
 import android.util.Log
+import com.example.data.export.SchoolSubjectsStore
 import com.example.data.model.AttendanceRecord
 import com.example.data.model.AttendanceStatus
 import com.example.data.model.CalendarNote
@@ -14,11 +15,13 @@ import com.example.data.model.LiaisonNote
 import com.example.data.model.SavingsTransaction
 import com.example.data.model.SavingsTxType
 import com.example.data.model.SchoolInfoBanner
+import com.example.data.model.SchoolSubject
 import com.example.data.model.Student
 import com.example.data.model.TeacherProfile
 import com.example.data.pocketbase.PocketBaseClient
 import com.example.data.pocketbase.PocketBaseClient.Companion.escapeFilter
 import com.example.data.pocketbase.PocketBaseClient.Companion.parseTimestampMillis
+import com.example.data.pocketbase.PocketBaseException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,6 +42,7 @@ class PortalRepository(
     private val _chatThreads = MutableStateFlow<List<ChatThread>>(emptyList())
     private val _messagesByThread = MutableStateFlow<Map<String, List<ChatMessage>>>(emptyMap())
     private val _infoBanners = MutableStateFlow<List<SchoolInfoBanner>>(emptyList())
+    private val _schoolSubjects = MutableStateFlow<List<SchoolSubject>>(emptyList())
 
     private fun requireUserId(): String {
         return pb.currentUserId?.takeIf { it.isNotBlank() }
@@ -113,10 +117,13 @@ class PortalRepository(
 
     fun observeInfoBanners(): Flow<List<SchoolInfoBanner>> = _infoBanners
 
+    fun observeSchoolSubjects(@Suppress("UNUSED_PARAMETER") uid: String): Flow<List<SchoolSubject>> = _schoolSubjects
+
     // --- Initial Sync & PocketBase Realtime Loop ---
 
     suspend fun syncAll(uid: String, todayDateKey: String) {
         refreshProfile(uid)
+        refreshSchoolSubjects()
         refreshStudents(uid)
         refreshGrades(uid)
         refreshAttendance(uid, todayDateKey)
@@ -134,6 +141,7 @@ class PortalRepository(
     ) {
         val collections = listOf(
             "teacher_profiles",
+            "school_subjects",
             "students",
             "grades",
             "attendance",
@@ -148,6 +156,7 @@ class PortalRepository(
             try {
                 when (collection) {
                     "teacher_profiles" -> refreshProfile(uid)
+                    "school_subjects" -> refreshSchoolSubjects()
                     "students" -> refreshStudents(uid)
                     "grades" -> refreshGrades(uid)
                     "attendance" -> refreshAttendance(uid, todayDateKey)
@@ -168,6 +177,37 @@ class PortalRepository(
             } catch (e: Exception) {
                 Log.w(TAG, "Realtime refresh failed for $collection: ${e.message}")
             }
+        }
+    }
+
+    suspend fun refreshSchoolSubjects() {
+        val sid = currentSchoolId()
+        val scode = currentSchoolCode()
+        if (sid.isBlank() && scode.isBlank()) {
+            val local = SchoolSubjectsStore.loadLocal(pb.appContext, "", "")
+            if (local.isNotEmpty()) _schoolSubjects.value = local
+            return
+        }
+        val filter = if (sid.isNotBlank()) {
+            "schoolId='${escapeFilter(sid)}'"
+        } else {
+            "schoolCode='${escapeFilter(scode)}'"
+        }
+        runCatching {
+            pb.listAllRecords(
+                collection = "school_subjects",
+                filter = filter,
+                sort = "sortOrder,name"
+            ).map { it.toSchoolSubject() }
+        }.onSuccess { list ->
+            val sorted = list.sortedWith(compareBy<SchoolSubject> { it.sortOrder }.thenBy { it.name.lowercase() })
+            SchoolSubjectsStore.saveLocal(pb.appContext, sid, scode, sorted)
+            _schoolSubjects.value = sorted
+        }.onFailure { err ->
+            if (err !is PocketBaseException || err.statusCode != 404) {
+                Log.w(TAG, "refreshSchoolSubjects fallback local: ${err.message}")
+            }
+            _schoolSubjects.value = SchoolSubjectsStore.loadLocal(pb.appContext, sid, scode)
         }
     }
 
@@ -1024,6 +1064,19 @@ class PortalRepository(
         senderRole = optString("senderRole", ChatSenderRole.TEACHER.name),
         senderName = optString("senderName"),
         text = optString("text"),
+        createdAt = parseTimestampMillis(optString("created")),
+        updatedAt = parseTimestampMillis(optString("updated"))
+    )
+
+    private fun JSONObject.toSchoolSubject(): SchoolSubject = SchoolSubject(
+        id = optString("id"),
+        schoolId = optString("schoolId"),
+        schoolCode = optString("schoolCode"),
+        name = optString("name"),
+        code = optString("code"),
+        kkm = optInt("kkm", 75).coerceIn(0, 100),
+        sortOrder = optInt("sortOrder", 0),
+        active = optBoolean("active", true),
         createdAt = parseTimestampMillis(optString("created")),
         updatedAt = parseTimestampMillis(optString("updated"))
     )

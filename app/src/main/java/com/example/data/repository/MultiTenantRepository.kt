@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import com.example.data.csv.StudentCsvRow
 import com.example.data.csv.TeacherCsvRow
+import com.example.data.export.SchoolSubjectsStore
 import com.example.data.model.ApprovedSchoolCredentials
 import com.example.data.model.AttendanceRecord
 import com.example.data.model.AttendanceStatus
@@ -26,6 +27,7 @@ import com.example.data.model.SchoolClassRoom
 import com.example.data.model.SchoolInfoBanner
 import com.example.data.model.SchoolMonitoringTotals
 import com.example.data.model.SchoolRegistration
+import com.example.data.model.SchoolSubject
 import com.example.data.model.SchoolTenant
 import com.example.data.model.Student
 import com.example.data.model.StudentMonthlyAttendanceSummary
@@ -1857,6 +1859,229 @@ class MultiTenantRepository(
         updatedAt = parseTimestampMillis(optString("updated"))
     )
 
+    // =========================================================================
+    // MASTER MATA PELAJARAN & KKM SEKOLAH
+    // =========================================================================
+
+    suspend fun fetchSchoolSubjects(
+        schoolId: String,
+        schoolCode: String = ""
+    ): Result<List<SchoolSubject>> = runCatching {
+        if (schoolId.isBlank() && schoolCode.isBlank()) return@runCatching emptyList()
+        val remoteRes = runCatching {
+            val filter = if (schoolId.isNotBlank()) {
+                "schoolId='${escapeFilter(schoolId)}'"
+            } else {
+                "schoolCode='${escapeFilter(schoolCode)}'"
+            }
+            pb.listAllRecords(
+                collection = "school_subjects",
+                filter = filter,
+                sort = "sortOrder,name"
+            ).map { it.toSchoolSubject() }
+        }
+        remoteRes.fold(
+            onSuccess = { list ->
+                val sorted = list.sortedWith(compareBy<SchoolSubject> { it.sortOrder }.thenBy { it.name.lowercase() })
+                SchoolSubjectsStore.saveLocal(pb.appContext, schoolId, schoolCode, sorted)
+                sorted
+            },
+            onFailure = { err ->
+                val local = SchoolSubjectsStore.loadLocal(pb.appContext, schoolId, schoolCode)
+                if (err is PocketBaseException && err.statusCode == 404) {
+                    local
+                } else if (local.isNotEmpty()) {
+                    local
+                } else {
+                    throw err
+                }
+            }
+        )
+    }
+
+    suspend fun upsertSchoolSubject(
+        school: SchoolTenant,
+        name: String,
+        code: String,
+        kkm: Int,
+        active: Boolean = true,
+        existingId: String? = null,
+        sortOrder: Int? = null
+    ): Result<Pair<SchoolSubject, Boolean>> = runCatching {
+        val cleanName = name.trim().replace(Regex("\\s+"), " ").take(80)
+        val cleanCode = code.trim().uppercase(Locale.US).replace(Regex("[^A-Z0-9_-]+"), "").take(16)
+        require(cleanName.length >= 2) { "Nama mata pelajaran minimal 2 karakter." }
+        require(kkm in 0..100) { "Nilai KKM harus antara 0 sampai 100." }
+
+        val currentList = SchoolSubjectsStore.loadLocal(pb.appContext, school.id, school.schoolCode)
+        val duplicate = currentList.firstOrNull {
+            it.name.equals(cleanName, ignoreCase = true) && it.id != existingId
+        }
+        require(duplicate == null) { "Mata pelajaran \"$cleanName\" sudah terdaftar di sekolah ini." }
+
+        val resolvedSort = sortOrder
+            ?: currentList.firstOrNull { it.id == existingId }?.sortOrder
+            ?: ((currentList.maxOfOrNull { it.sortOrder } ?: 0) + 1).coerceAtMost(999)
+
+        val payload = JSONObject()
+            .put("schoolId", school.id)
+            .put("schoolCode", school.schoolCode)
+            .put("name", cleanName)
+            .put("code", cleanCode)
+            .put("kkm", kkm.coerceIn(0, 100))
+            .put("sortOrder", resolvedSort)
+            .put("active", active)
+
+        val isLocalOnlyId = !existingId.isNullOrBlank() && existingId.startsWith("local_subj_")
+        val remoteAttempt = if (school.id.isNotBlank() && !isLocalOnlyId) {
+            runCatching {
+                if (!existingId.isNullOrBlank()) {
+                    pb.updateRecord("school_subjects", existingId, payload).toSchoolSubject()
+                } else {
+                    val existingRemote = runCatching {
+                        pb.listRecords(
+                            collection = "school_subjects",
+                            filter = "schoolId='${escapeFilter(school.id)}' && name='${escapeFilter(cleanName)}'",
+                            perPage = 1
+                        ).optJSONArray("items")?.optJSONObject(0)
+                    }.getOrNull()
+                    if (existingRemote != null) {
+                        pb.updateRecord("school_subjects", existingRemote.getString("id"), payload).toSchoolSubject()
+                    } else {
+                        pb.createRecord("school_subjects", payload).toSchoolSubject()
+                    }
+                }
+            }
+        } else {
+            Result.failure(PocketBaseException(404, "Local mode"))
+        }
+
+        val savedSubject: SchoolSubject
+        val savedToCloud: Boolean
+        if (remoteAttempt.isSuccess) {
+            savedSubject = remoteAttempt.getOrThrow()
+            savedToCloud = true
+        } else {
+            val err = remoteAttempt.exceptionOrNull()
+            if (err !is PocketBaseException || err.statusCode != 404) {
+                if (err != null) throw err
+            }
+            val now = System.currentTimeMillis()
+            val localId = existingId?.takeIf { it.isNotBlank() }
+                ?: "local_subj_${now}_${generateRandomCodeSuffix(4).lowercase()}"
+            savedSubject = SchoolSubject(
+                id = localId,
+                schoolId = school.id,
+                schoolCode = school.schoolCode,
+                name = cleanName,
+                code = cleanCode,
+                kkm = kkm.coerceIn(0, 100),
+                sortOrder = resolvedSort,
+                active = active,
+                createdAt = now,
+                updatedAt = now
+            )
+            savedToCloud = false
+        }
+
+        val updatedList = (currentList.filterNot { it.id == savedSubject.id || it.name.equals(cleanName, ignoreCase = true) } + savedSubject)
+            .sortedWith(compareBy<SchoolSubject> { it.sortOrder }.thenBy { it.name.lowercase() })
+        SchoolSubjectsStore.saveLocal(pb.appContext, school.id, school.schoolCode, updatedList)
+        savedSubject to savedToCloud
+    }
+
+    suspend fun toggleSchoolSubjectActive(
+        school: SchoolTenant,
+        subject: SchoolSubject,
+        active: Boolean
+    ): Result<Boolean> = runCatching {
+        var savedToCloud = false
+        if (!subject.id.startsWith("local_subj_") && school.id.isNotBlank()) {
+            runCatching {
+                pb.updateRecord("school_subjects", subject.id, JSONObject().put("active", active))
+            }.onSuccess {
+                savedToCloud = true
+            }.onFailure { err ->
+                if (err !is PocketBaseException || err.statusCode != 404) throw err
+            }
+        }
+        val currentList = SchoolSubjectsStore.loadLocal(pb.appContext, school.id, school.schoolCode)
+        val updated = currentList.map {
+            if (it.id == subject.id) it.copy(active = active, updatedAt = System.currentTimeMillis()) else it
+        }
+        SchoolSubjectsStore.saveLocal(pb.appContext, school.id, school.schoolCode, updated)
+        savedToCloud
+    }
+
+    suspend fun deleteSchoolSubject(
+        school: SchoolTenant,
+        subjectId: String
+    ): Result<Boolean> = runCatching {
+        var deletedCloud = false
+        if (!subjectId.startsWith("local_subj_") && subjectId.isNotBlank()) {
+            runCatching {
+                pb.deleteRecord("school_subjects", subjectId)
+            }.onSuccess {
+                deletedCloud = true
+            }.onFailure { err ->
+                if (err !is PocketBaseException || err.statusCode != 404) throw err
+            }
+        }
+        val currentList = SchoolSubjectsStore.loadLocal(pb.appContext, school.id, school.schoolCode)
+        val updated = currentList.filterNot { it.id == subjectId }
+        SchoolSubjectsStore.saveLocal(pb.appContext, school.id, school.schoolCode, updated)
+        deletedCloud
+    }
+
+    suspend fun applyDefaultSchoolSubjectsPreset(
+        school: SchoolTenant,
+        existingSubjects: List<SchoolSubject>
+    ): Result<Pair<Int, Boolean>> = runCatching {
+        val existingNames = existingSubjects.map { it.name.trim().lowercase() }.toMutableSet()
+        var added = 0
+        var allCloud = true
+        for (preset in SchoolSubjectsStore.defaultPresets) {
+            if (existingNames.contains(preset.name.lowercase())) continue
+            val (_, isCloud) = upsertSchoolSubject(
+                school = school,
+                name = preset.name,
+                code = preset.code,
+                kkm = preset.kkm,
+                active = true,
+                existingId = null,
+                sortOrder = preset.sortOrder
+            ).getOrThrow()
+            existingNames.add(preset.name.lowercase())
+            if (!isCloud) allCloud = false
+            added++
+        }
+        added to allCloud
+    }
+
+    suspend fun bulkUpdateSchoolKkm(
+        school: SchoolTenant,
+        existingSubjects: List<SchoolSubject>,
+        newKkm: Int
+    ): Result<Pair<Int, Boolean>> = runCatching {
+        require(newKkm in 0..100) { "Nilai KKM harus antara 0 sampai 100." }
+        var updatedCount = 0
+        var allCloud = true
+        for (subj in existingSubjects) {
+            val (_, isCloud) = upsertSchoolSubject(
+                school = school,
+                name = subj.name,
+                code = subj.code,
+                kkm = newKkm,
+                active = subj.active,
+                existingId = subj.id,
+                sortOrder = subj.sortOrder
+            ).getOrThrow()
+            if (!isCloud) allCloud = false
+            updatedCount++
+        }
+        updatedCount to allCloud
+    }
+
     private fun JSONObject.toSchoolClassRoom() = SchoolClassRoom(
         id = optString("id"),
         schoolId = optString("schoolId"),
@@ -1867,5 +2092,18 @@ class MultiTenantRepository(
         teacherName = optString("teacherName"),
         active = optBoolean("active", true),
         createdAt = parseTimestampMillis(optString("created"))
+    )
+
+    private fun JSONObject.toSchoolSubject() = SchoolSubject(
+        id = optString("id"),
+        schoolId = optString("schoolId"),
+        schoolCode = optString("schoolCode"),
+        name = optString("name"),
+        code = optString("code"),
+        kkm = optInt("kkm", 75).coerceIn(0, 100),
+        sortOrder = optInt("sortOrder", 0),
+        active = optBoolean("active", true),
+        createdAt = parseTimestampMillis(optString("created")),
+        updatedAt = parseTimestampMillis(optString("updated"))
     )
 }

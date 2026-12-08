@@ -27,15 +27,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.export.SchoolSubjectsStore
 import com.example.data.model.AttendanceStatus
 import com.example.data.model.GradeRecord
 import com.example.data.model.LiaisonNote
+import com.example.data.model.SchoolSubject
 import com.example.data.model.Student
 import com.example.ui.components.StatusPill
 import com.example.ui.components.StudentAvatar
 import com.example.ui.components.attendanceColors
 import com.example.ui.components.formatRupiah
 import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.StatusAlpha
+import com.example.ui.theme.StatusHadir
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -43,6 +47,7 @@ fun StudentDetailSheet(
     student: Student,
     studentGrades: List<GradeRecord>,
     studentNotes: List<LiaisonNote>,
+    schoolSubjects: List<SchoolSubject> = emptyList(),
     onDismiss: () -> Unit,
     onOpenChat: (Student) -> Unit
 ) {
@@ -125,6 +130,8 @@ fun StudentDetailSheet(
             if (studentGrades.isNotEmpty()) {
                 Text("Nilai Terbaru", style = MaterialTheme.typography.titleSmall)
                 studentGrades.take(3).forEach { grade ->
+                    val kkm = SchoolSubjectsStore.resolveKkm(schoolSubjects, grade.subject)
+                    val isPassing = grade.score >= kkm
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -138,7 +145,7 @@ fun StudentDetailSheet(
                             Column {
                                 Text(grade.subject, style = MaterialTheme.typography.labelLarge)
                                 Text(
-                                    grade.assessmentTitle,
+                                    "${grade.assessmentTitle} • KKM $kkm",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -147,7 +154,7 @@ fun StudentDetailSheet(
                                 text = "${grade.score}/100",
                                 style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMonoFamily),
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
+                                color = if (isPassing) StatusHadir else StatusAlpha
                             )
                         }
                     }

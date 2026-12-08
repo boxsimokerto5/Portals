@@ -75,6 +75,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.calendar.IndonesiaHolidayRepository
 import com.example.data.calendar.JavaneseCalendarHelper
+import com.example.data.export.SchoolSubjectsStore
 import com.example.data.model.AttendanceRecord
 import com.example.data.model.AttendanceStatus
 import com.example.data.model.CalendarNote
@@ -87,6 +88,7 @@ import com.example.data.model.LiaisonNote
 import com.example.data.model.SavingsTransaction
 import com.example.data.model.SavingsTxType
 import com.example.data.model.SchoolInfoBanner
+import com.example.data.model.SchoolSubject
 import com.example.data.model.Student
 import com.example.data.pocketbase.PocketBaseClient
 import com.example.data.pocketbase.PocketBaseSession
@@ -143,6 +145,7 @@ fun ParentScreen(
     var liaisonList by remember { mutableStateOf<List<LiaisonNote>>(emptyList()) }
     var calendarNotes by remember { mutableStateOf<List<CalendarNote>>(emptyList()) }
     var banners by remember { mutableStateOf<List<SchoolInfoBanner>>(emptyList()) }
+    var schoolSubjects by remember { mutableStateOf<List<SchoolSubject>>(emptyList()) }
     var activeThread by remember { mutableStateOf<ChatThread?>(null) }
     var messages by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
     var chatDraft by remember { mutableStateOf("") }
@@ -175,6 +178,10 @@ fun ParentScreen(
         repo.fetchChildSavings(child.id).onSuccess { savingsList = it }
         repo.fetchParentLiaisonNotes(child.id, child.schoolId, child.userId).onSuccess { liaisonList = it }
         repo.fetchParentCalendarNotes(child.schoolId, child.userId).onSuccess { calendarNotes = it }
+        repo.fetchSchoolSubjects(
+            schoolId = child.schoolId.ifBlank { session.schoolId },
+            schoolCode = child.schoolCode.ifBlank { session.schoolCode }
+        ).onSuccess { schoolSubjects = it }
         repo.ensureParentChatThread(child).onSuccess { thr ->
             activeThread = thr
             repo.fetchThreadMessages(thr.id).onSuccess { messages = it }
@@ -205,7 +212,7 @@ fun ParentScreen(
     LaunchedEffect(session.userId, selectedChild?.id) {
         val child = selectedChild ?: return@LaunchedEffect
         pbClient.runRealtimeLoop(
-            listOf("students", "attendance", "grades", "savings", "liaison_notes", "calendar_notes", "chat_messages", "chat_threads", "info_banners")
+            listOf("students", "attendance", "grades", "savings", "liaison_notes", "calendar_notes", "school_subjects", "chat_messages", "chat_threads", "info_banners")
         ) {
             loadChildDetails(child)
             repo.fetchParentChildren(session.userId).onSuccess { children = it }
@@ -723,6 +730,10 @@ fun ParentScreen(
                                         }
                                     } else {
                                         items(gradesList, key = { "p_gr_${it.id}" }) { gr ->
+                                            val subjectKkm = SchoolSubjectsStore.resolveKkm(schoolSubjects, gr.subject)
+                                            val isPassing = gr.score >= subjectKkm
+                                            val scoreColor = if (isPassing) StatusHadir else StatusAlpha
+                                            val scoreBg = if (isPassing) StatusHadirBg else StatusAlphaBg
                                             Card(
                                                 shape = RoundedCornerShape(16.dp),
                                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -734,7 +745,17 @@ fun ParentScreen(
                                                     modifier = Modifier.padding(14.dp)
                                                 ) {
                                                     Column(modifier = Modifier.weight(1f)) {
-                                                        StatusPill(gr.subject, StatusIzin, StatusIzinBg)
+                                                        Row(
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            StatusPill(gr.subject, StatusIzin, StatusIzinBg)
+                                                            StatusPill(
+                                                                text = if (isPassing) "Tuntas (KKM $subjectKkm)" else "Perlu Bimbingan ($subjectKkm)",
+                                                                textColor = scoreColor,
+                                                                backgroundColor = scoreBg
+                                                            )
+                                                        }
                                                         Spacer(modifier = Modifier.height(4.dp))
                                                         Text(gr.assessmentTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                                         gr.notes?.let {
@@ -745,7 +766,7 @@ fun ParentScreen(
                                                         text = "${gr.score}",
                                                         style = MaterialTheme.typography.headlineSmall.copy(fontFamily = JetBrainsMonoFamily),
                                                         fontWeight = FontWeight.ExtraBold,
-                                                        color = if (gr.score >= 75) StatusHadir else StatusAlpha
+                                                        color = scoreColor
                                                     )
                                                 }
                                             }

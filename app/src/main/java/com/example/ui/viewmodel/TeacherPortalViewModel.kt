@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.export.SchoolSubjectsStore
 import com.example.data.model.AttendanceRecord
 import com.example.data.model.AttendanceStatus
 import com.example.data.model.BannerThemeStyle
@@ -17,6 +18,7 @@ import com.example.data.model.LiaisonNote
 import com.example.data.model.SavingsTransaction
 import com.example.data.model.SavingsTxType
 import com.example.data.model.SchoolInfoBanner
+import com.example.data.model.SchoolSubject
 import com.example.data.model.Student
 import com.example.data.model.TeacherProfile
 import com.example.data.model.UiState
@@ -89,6 +91,7 @@ class TeacherPortalViewModel(
     private val localChatThreads = MutableStateFlow(createInitialLocalChatThreads())
     private val localMessagesByThread = MutableStateFlow(createInitialLocalMessages())
     private val _defaultBanners = MutableStateFlow(createDefaultSchoolBanners())
+    private val defaultSchoolSubjects = SchoolSubjectsStore.fallbackDefaultSubjects()
 
     val infoBanners: StateFlow<List<SchoolInfoBanner>> =
         if (repository != null) {
@@ -101,6 +104,21 @@ class TeacherPortalViewModel(
             )
         } else {
             _defaultBanners.asStateFlow()
+        }
+
+    val schoolSubjects: StateFlow<List<SchoolSubject>> =
+        if (isCloudMode && repository != null && currentUserId != null) {
+            repository.observeSchoolSubjects(currentUserId)
+                .map { list ->
+                    if (list.isNotEmpty()) list else defaultSchoolSubjects
+                }
+                .stateIn(
+                    scope = viewModelScope,
+                    started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                    initialValue = defaultSchoolSubjects
+                )
+        } else {
+            MutableStateFlow(defaultSchoolSubjects).asStateFlow()
         }
 
     init {

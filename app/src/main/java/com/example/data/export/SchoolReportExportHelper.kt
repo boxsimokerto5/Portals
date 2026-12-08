@@ -137,8 +137,28 @@ object SchoolReportExportHelper {
     ): String {
         fun q(raw: String): String = "\"${raw.replace("\"", "\"\"")}\""
         val filtered = filterActiveStudentsByClass(students, classFilter)
+        val groupedByClass = filtered.groupBy { it.className.ifBlank { "Tanpa Kelas" } }
+            .toSortedMap(String.CASE_INSENSITIVE_ORDER)
         val sb = StringBuilder()
         sb.append("Rekap Tabungan Siswa per Kelas;${q(school.name)};Tanggal;${q(todayLongId())};Filter Kelas;${q(classFilter.ifBlank { "Semua Kelas" })}\n")
+        if (classFilter.isBlank() && groupedByClass.isNotEmpty()) {
+            sb.append("\nREKAP TABUNGAN PER KELAS\n")
+            sb.append("No;Kelas;Jumlah Siswa;Rata-rata Saldo (Rp);Total Saldo Kelas (Rp)\n")
+            groupedByClass.entries.forEachIndexed { idx, (clsName, list) ->
+                val clsSum = list.sumOf { it.savingsBalance }
+                val avg = if (list.isNotEmpty()) clsSum / list.size else 0L
+                sb.append(
+                    listOf(
+                        (idx + 1).toString(),
+                        q(clsName),
+                        list.size.toString(),
+                        avg.toString(),
+                        clsSum.toString()
+                    ).joinToString(";")
+                ).append('\n')
+            }
+            sb.append("\nRINCIAN TABUNGAN PER SISWA\n")
+        }
         sb.append("No;NIS;Nama Siswa;Kelas;Nama Wali;Saldo Tabungan (Rp)\n")
         filtered.forEachIndexed { idx, st ->
             sb.append(
@@ -321,7 +341,7 @@ object SchoolReportExportHelper {
             .toSortedMap(String.CASE_INSENSITIVE_ORDER)
 
         val rows = mutableListOf<List<String>>()
-        if (classFilter.isBlank() && groupedByClass.size > 1) {
+        if (classFilter.isBlank() && groupedByClass.isNotEmpty()) {
             // Include per-class summary section lines then individual student breakdown
             groupedByClass.forEach { (clsName, list) ->
                 val clsSum = list.sumOf { it.savingsBalance }
@@ -560,8 +580,13 @@ object SchoolReportExportHelper {
                     MARGIN_TOP + 13f,
                     topTitlePaint
                 )
+                val kopMeta = listOfNotNull(
+                    "${school.name} (${school.schoolCode})",
+                    school.npsn.takeIf { it.isNotBlank() }?.let { "NPSN $it" },
+                    "Gunting sepanjang garis putus-putus"
+                ).joinToString("  •  ")
                 canvas.drawText(
-                    ellipsizeToWidth("${school.name} (${school.schoolCode})  •  Gunting sepanjang garis putus-putus", topSubPaint, PAGE_WIDTH - MARGIN_H - textStartX),
+                    ellipsizeToWidth(kopMeta, topSubPaint, PAGE_WIDTH - MARGIN_H - textStartX),
                     textStartX,
                     MARGIN_TOP + 27f,
                     topSubPaint
@@ -683,7 +708,8 @@ object SchoolReportExportHelper {
                 doc.finishPage(page)
             }
 
-            val file = File(exportsDir(context), "kartu_akun_${cleanSlug(school.schoolCode)}.pdf")
+            val roleSlug = cleanSlug(cards.firstOrNull()?.roleLabel ?: "akun")
+            val file = File(exportsDir(context), "kartu_akun_${roleSlug}_${cleanSlug(school.schoolCode)}.pdf")
             FileOutputStream(file).use { out -> doc.writeTo(out) }
             file
         } finally {
@@ -705,7 +731,7 @@ object SchoolReportExportHelper {
     ): File {
         val logoBitmap = SchoolLetterheadStore.decodeLogoBitmap(school.logoBase64)
         val doc = PdfDocument()
-        try {
+        return try {
             val contentWidth = PAGE_WIDTH - MARGIN_H * 2f
             val totalWeight = columns.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(1f)
             val colWidths = columns.map { (it.weight / totalWeight) * contentWidth }
@@ -815,13 +841,23 @@ object SchoolReportExportHelper {
                 return y + tableHeaderH
             }
 
+            fun finishCurrentPage(page: PdfDocument.Page, pageNum: Int) {
+                page.canvas.drawText(
+                    "Halaman $pageNum  •  ${school.name}  •  Dicetak pada ${todayLongId()}",
+                    MARGIN_H,
+                    footerY,
+                    footerPaint
+                )
+                doc.finishPage(page)
+            }
+
             var current = startNewPage()
             var curPage = current.first
             var curY = drawTableHeader(curPage.canvas, current.second)
 
             while (rowCursor < allRows.size) {
                 if (curY + rowH > maxContentBottom) {
-                    doc.finishPage(curPage)
+                    finishCurrentPage(curPage, pageIndex)
                     current = startNewPage()
                     curPage = current.first
                     curY = drawTableHeader(curPage.canvas, current.second)
@@ -870,7 +906,7 @@ object SchoolReportExportHelper {
             if (!summaryHighlight.isNullOrBlank()) {
                 curY += 8f
                 if (curY + 24f > maxContentBottom) {
-                    doc.finishPage(curPage)
+                    finishCurrentPage(curPage, pageIndex)
                     current = startNewPage()
                     curPage = current.first
                     curY = current.second
@@ -889,19 +925,13 @@ object SchoolReportExportHelper {
 
             // Signature block
             if (curY + signatureH > maxContentBottom) {
-                doc.finishPage(curPage)
+                finishCurrentPage(curPage, pageIndex)
                 current = startNewPage()
                 curPage = current.first
                 curY = current.second
             }
             drawPrincipalSignatureBlock(curPage.canvas, school, curY + 12f)
-            curPage.canvas.drawText(
-                "Halaman $pageIndex  •  ${school.name}  •  Dicetak pada ${todayLongId()}",
-                MARGIN_H,
-                footerY,
-                footerPaint
-            )
-            doc.finishPage(curPage)
+            finishCurrentPage(curPage, pageIndex)
 
             val file = File(exportsDir(context), fileName)
             FileOutputStream(file).use { out -> doc.writeTo(out) }

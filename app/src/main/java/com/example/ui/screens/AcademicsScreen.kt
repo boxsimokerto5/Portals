@@ -59,8 +59,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.export.SchoolSubjectsStore
 import com.example.data.model.AttendanceStatus
 import com.example.data.model.GradeRecord
+import com.example.data.model.SchoolSubject
 import com.example.data.model.Student
 import com.example.data.model.UiState
 import com.example.ui.components.PortalModalBottomSheet
@@ -74,21 +76,13 @@ import com.example.ui.theme.StatusAlpha
 import com.example.ui.theme.StatusAlphaBg
 import com.example.ui.theme.StatusHadir
 import com.example.ui.theme.StatusHadirBg
+import com.example.ui.theme.StatusIzin
+import com.example.ui.theme.StatusIzinBg
 
 enum class AcademicsTab(val label: String) {
     ATTENDANCE("Kehadiran"),
     GRADES("Nilai")
 }
-
-private val defaultSubjects = listOf(
-    "Semua",
-    "Matematika",
-    "B. Indonesia",
-    "IPA",
-    "IPS",
-    "Pancasila",
-    "B. Inggris"
-)
 
 @Composable
 fun AcademicsScreen(
@@ -97,6 +91,7 @@ fun AcademicsScreen(
     todayLabel: String,
     studentsState: UiState<List<Student>>,
     gradesState: UiState<List<GradeRecord>>,
+    schoolSubjects: List<SchoolSubject> = emptyList(),
     isBusy: Boolean,
     onMarkAttendance: (Student, AttendanceStatus) -> Unit,
     onMarkAllPresent: () -> Unit,
@@ -105,6 +100,9 @@ fun AcademicsScreen(
 ) {
     val students = (studentsState as? UiState.Success)?.data.orEmpty()
     val grades = (gradesState as? UiState.Success)?.data.orEmpty()
+    val activeMasterSubjects = remember(schoolSubjects) {
+        schoolSubjects.filter { it.active }.ifEmpty { SchoolSubjectsStore.fallbackDefaultSubjects() }
+    }
     var selectedSubject by remember { mutableStateOf("Semua") }
     var showAddGradeDialog by remember { mutableStateOf(false) }
 
@@ -157,6 +155,8 @@ fun AcademicsScreen(
             GradesContent(
                 students = students,
                 grades = grades,
+                schoolSubjects = schoolSubjects,
+                activeMasterSubjects = activeMasterSubjects,
                 selectedSubject = selectedSubject,
                 onSelectSubject = { selectedSubject = it },
                 onOpenAddGrade = { showAddGradeDialog = true },
@@ -168,6 +168,7 @@ fun AcademicsScreen(
     if (showAddGradeDialog && students.isNotEmpty()) {
         AddGradeDialog(
             students = students,
+            masterSubjects = activeMasterSubjects,
             onDismiss = { showAddGradeDialog = false },
             onConfirm = { student, subject, title, score, notes ->
                 onAddGrade(student, subject, title, score, notes)
@@ -362,11 +363,31 @@ private fun AttendanceSummaryBadge(
 private fun GradesContent(
     students: List<Student>,
     grades: List<GradeRecord>,
+    schoolSubjects: List<SchoolSubject>,
+    activeMasterSubjects: List<SchoolSubject>,
     selectedSubject: String,
     onSelectSubject: (String) -> Unit,
     onOpenAddGrade: () -> Unit,
     onDeleteGrade: (String) -> Unit
 ) {
+    val filterOptions = remember(activeMasterSubjects, grades) {
+        val seen = linkedMapOf<String, String>()
+        activeMasterSubjects.forEach { subj ->
+            val key = subj.name.trim().lowercase()
+            if (key.isNotEmpty() && !seen.containsKey(key)) {
+                seen[key] = subj.name.trim()
+            }
+        }
+        grades.forEach { gr ->
+            val clean = gr.subject.trim()
+            val key = clean.lowercase()
+            if (key.isNotEmpty() && !seen.containsKey(key)) {
+                seen[key] = clean
+            }
+        }
+        listOf("Semua") + seen.values.toList()
+    }
+
     val filteredGrades = remember(grades, selectedSubject) {
         if (selectedSubject == "Semua") grades else grades.filter { it.subject.equals(selectedSubject, ignoreCase = true) }
     }
@@ -409,9 +430,9 @@ private fun GradesContent(
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
             ) {
-                defaultSubjects.forEach { subject ->
+                filterOptions.forEach { subject ->
                     FilterChip(
-                        selected = selectedSubject == subject,
+                        selected = selectedSubject.equals(subject, ignoreCase = true),
                         onClick = { onSelectSubject(subject) },
                         label = { Text(subject) }
                     )
@@ -433,7 +454,8 @@ private fun GradesContent(
             }
         } else {
             items(filteredGrades, key = { it.id }) { grade ->
-                val isPassing = grade.score >= 75L
+                val subjectKkm = SchoolSubjectsStore.resolveKkm(schoolSubjects, grade.subject)
+                val isPassing = grade.score >= subjectKkm
                 val scoreColor = if (isPassing) StatusHadir else StatusAlpha
                 val scoreBg = if (isPassing) StatusHadirBg else StatusAlphaBg
 
@@ -474,7 +496,7 @@ private fun GradesContent(
                                     backgroundColor = MaterialTheme.colorScheme.primaryContainer
                                 )
                                 StatusPill(
-                                    text = if (isPassing) "Tuntas" else "Perlu Bimbingan",
+                                    text = if (isPassing) "Tuntas (KKM $subjectKkm)" else "Di Bawah KKM ($subjectKkm)",
                                     textColor = scoreColor,
                                     backgroundColor = scoreBg
                                 )
@@ -517,23 +539,29 @@ private fun GradesContent(
 @Composable
 private fun AddGradeDialog(
     students: List<Student>,
+    masterSubjects: List<SchoolSubject>,
     onDismiss: () -> Unit,
     onConfirm: (Student, String, String, Long, String?) -> Unit
 ) {
+    val availableSubjects = remember(masterSubjects) {
+        masterSubjects.filter { it.active }.ifEmpty { SchoolSubjectsStore.fallbackDefaultSubjects() }
+    }
     var selectedStudent by remember { mutableStateOf(students.first()) }
     var studentExpanded by remember { mutableStateOf(false) }
-    var subject by remember { mutableStateOf("Matematika") }
+    var selectedMasterSubject by remember(availableSubjects) { mutableStateOf(availableSubjects.first()) }
     var subjectExpanded by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
     var scoreText by remember { mutableStateOf("85") }
     var notes by remember { mutableStateOf("") }
 
     val scoreValue = scoreText.toLongOrNull()
+    val kkmValue = selectedMasterSubject.kkm
+    val isScorePassing = scoreValue != null && scoreValue >= kkmValue
 
     PortalModalBottomSheet(
         onDismiss = onDismiss,
         title = "Input Nilai Siswa",
-        subtitle = "Catat hasil penilaian harian, tugas, atau ujian siswa"
+        subtitle = "Pilih mata pelajaran baku sekolah agar penulisan seragam antar kelas"
     ) {
         ExposedDropdownMenuBox(
             expanded = studentExpanded,
@@ -548,6 +576,7 @@ private fun AddGradeDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                    .testTag("grade_student_dropdown")
             )
             ExposedDropdownMenu(
                 expanded = studentExpanded,
@@ -569,26 +598,80 @@ private fun AddGradeDialog(
             expanded = subjectExpanded,
             onExpandedChange = { subjectExpanded = it }
         ) {
+            val subjectLabel = if (selectedMasterSubject.code.isNotBlank()) {
+                "${selectedMasterSubject.name} (${selectedMasterSubject.code}) • KKM $kkmValue"
+            } else {
+                "${selectedMasterSubject.name} • KKM $kkmValue"
+            }
             OutlinedTextField(
-                value = subject,
-                onValueChange = { subject = it },
-                label = { Text("Mata Pelajaran") },
+                value = subjectLabel,
+                onValueChange = {},
+                readOnly = true,
+                label = { Text("Mata Pelajaran Baku Sekolah") },
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = subjectExpanded) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .menuAnchor(MenuAnchorType.PrimaryEditable)
+                    .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                    .testTag("grade_subject_dropdown")
             )
             ExposedDropdownMenu(
                 expanded = subjectExpanded,
                 onDismissRequest = { subjectExpanded = false }
             ) {
-                defaultSubjects.drop(1).forEach { subj ->
+                availableSubjects.forEach { subj ->
                     DropdownMenuItem(
-                        text = { Text(subj) },
+                        text = {
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                val displayName = if (subj.code.isNotBlank()) "${subj.name} (${subj.code})" else subj.name
+                                Text(displayName, modifier = Modifier.weight(1f))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                StatusPill(
+                                    text = "KKM ${subj.kkm}",
+                                    textColor = StatusIzin,
+                                    backgroundColor = StatusIzinBg
+                                )
+                            }
+                        },
                         onClick = {
-                            subject = subj
+                            selectedMasterSubject = subj
                             subjectExpanded = false
                         }
+                    )
+                }
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = if (scoreValue == null) {
+                StatusIzinBg.copy(alpha = 0.65f)
+            } else if (isScorePassing) {
+                StatusHadirBg.copy(alpha = 0.7f)
+            } else {
+                StatusAlphaBg.copy(alpha = 0.7f)
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = "Standar KKM Sekolah: $kkmValue",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (scoreValue != null && scoreValue in 0L..100L) {
+                    StatusPill(
+                        text = if (isScorePassing) "Tuntas" else "Di Bawah KKM",
+                        textColor = if (isScorePassing) StatusHadir else StatusAlpha,
+                        backgroundColor = if (isScorePassing) StatusHadirBg else StatusAlphaBg
                     )
                 }
             }
@@ -599,7 +682,9 @@ private fun AddGradeDialog(
             onValueChange = { title = it },
             label = { Text("Judul Penilaian (mis. UH 1, UTS)") },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("grade_title_input")
         )
 
         OutlinedTextField(
@@ -608,7 +693,9 @@ private fun AddGradeDialog(
             label = { Text("Nilai (0 - 100)") },
             singleLine = true,
             isError = scoreValue == null || scoreValue !in 0L..100L,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("grade_score_input")
         )
 
         OutlinedTextField(
@@ -616,7 +703,9 @@ private fun AddGradeDialog(
             onValueChange = { notes = it },
             label = { Text("Catatan Guru (opsional)") },
             maxLines = 2,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("grade_notes_input")
         )
 
         Row(
@@ -634,12 +723,13 @@ private fun AddGradeDialog(
             Button(
                 onClick = {
                     val safeScore = (scoreValue ?: 0L).coerceIn(0L, 100L)
-                    onConfirm(selectedStudent, subject, title, safeScore, notes.ifBlank { null })
+                    onConfirm(selectedStudent, selectedMasterSubject.name, title, safeScore, notes.ifBlank { null })
                 },
-                enabled = subject.isNotBlank() && title.isNotBlank() && scoreValue != null && scoreValue in 0L..100L,
+                enabled = title.isNotBlank() && scoreValue != null && scoreValue in 0L..100L,
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
+                    .testTag("grade_save_btn")
             ) {
                 Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
