@@ -28,7 +28,7 @@ data class PocketBaseSession(
     val userId: String,
     val email: String,
     val displayName: String,
-    val role: String = PortalRole.TEACHER.raw,
+    val role: String,
     val schoolId: String = "",
     val schoolCode: String = "",
     val schoolName: String = "",
@@ -62,12 +62,13 @@ class PocketBaseClient(
     private fun loadStoredSession(): PocketBaseSession? {
         val token = prefs.getString(KEY_TOKEN, null)?.takeIf { it.isNotBlank() } ?: return null
         val userId = prefs.getString(KEY_USER_ID, null)?.takeIf { it.isNotBlank() } ?: return null
+        val parsedRole = PortalRole.fromRawOrNull(prefs.getString(KEY_ROLE, null)) ?: return null
         return PocketBaseSession(
             token = token,
             userId = userId,
             email = prefs.getString(KEY_EMAIL, "") ?: "",
             displayName = prefs.getString(KEY_NAME, "") ?: "",
-            role = prefs.getString(KEY_ROLE, PortalRole.TEACHER.raw) ?: PortalRole.TEACHER.raw,
+            role = parsedRole.raw,
             schoolId = prefs.getString(KEY_SCHOOL_ID, "") ?: "",
             schoolCode = prefs.getString(KEY_SCHOOL_CODE, "") ?: "",
             schoolName = prefs.getString(KEY_SCHOOL_NAME, "") ?: "",
@@ -118,21 +119,24 @@ class PocketBaseClient(
                 val userId = rec.getString("id")
                 val recEmail = rec.optString("email", cleanIdentity)
                 val recName = rec.optString("name", "").ifBlank { cleanIdentity.substringBefore("@") }
+                val authRecordRole = PortalRole.fromRawOrNull(rec.optString("portalRole", ""))
 
                 val baseSession = PocketBaseSession(
                     token = token,
                     userId = userId,
                     email = recEmail,
-                    displayName = recName
+                    displayName = recName,
+                    role = authRecordRole?.raw.orEmpty()
                 )
-                saveSession(baseSession)
 
-                val hydrated = hydrateRoleAndTenant(baseSession)
+                val hydrated = hydrateRoleAndTenant(
+                    base = baseSession,
+                    authRecordRole = authRecordRole,
+                    isRefresh = false,
+                    previousRole = null
+                )
                 saveSession(hydrated)
                 hydrated
-            }.onFailure {
-                // Ensure broken partial state does not remain if account is inactive
-                if (_session.value?.token.isNullOrBlank()) saveSession(null)
             }
         }
 
@@ -162,166 +166,274 @@ class PocketBaseClient(
         }
     }
 
-    private suspend fun hydrateRoleAndTenant(base: PocketBaseSession): PocketBaseSession {
+    private suspend fun hydrateRoleAndTenant(
+        base: PocketBaseSession,
+        authRecordRole: PortalRole? = null,
+        isRefresh: Boolean = false,
+        previousRole: String? = null
+    ): PocketBaseSession {
         val safeUid = escapeFilter(base.userId)
+        val authToken = base.token
+        val isSuperadminAlias = base.email.equals(SUPERADMIN_EMAIL_ALIAS, ignoreCase = true)
 
-        // 1. Check Superadmin privilege
-        val superadminMatch = runCatching {
+        // 1. Check Superadmin privilege using base.token directly (never emit unhydrated session first)
+        var superadminError: Throwable? = null
+        val superadminMatch = try {
             val res = listRecords(
                 collection = "app_superadmins",
                 filter = "userId='$safeUid'",
-                perPage = 1
+                perPage = 1,
+                authTokenOverride = authToken
             )
             (res.optJSONArray("items")?.length() ?: 0) > 0
-        }.getOrDefault(false)
+        } catch (e: PocketBaseException) {
+            if (e.statusCode == 400) {
+                try {
+                    val allSa = listRecords(
+                        collection = "app_superadmins",
+                        perPage = 100,
+                        authTokenOverride = authToken
+                    )
+                    val items = allSa.optJSONArray("items")
+                    var matched = false
+                    if (items != null) {
+                        for (i in 0 until items.length()) {
+                            if (items.optJSONObject(i)?.optString("userId", "") == base.userId) {
+                                matched = true
+                                break
+                            }
+                        }
+                    }
+                    matched
+                } catch (fallbackErr: Throwable) {
+                    superadminError = fallbackErr
+                    false
+                }
+            } else {
+                superadminError = e
+                false
+            }
+        } catch (e: Throwable) {
+            superadminError = e
+            false
+        }
 
         if (superadminMatch) {
             return base.copy(
                 role = PortalRole.SUPERADMIN.raw,
                 displayName = base.displayName.ifBlank { "Superadmin Nasional" },
+                schoolId = "",
                 schoolName = "Portal Sekolah Indonesia",
                 schoolCode = "NASIONAL",
-                className = "Superadmin"
+                className = "Superadmin",
+                linkedStudentId = "",
+                mustChangePassword = false
             )
+        }
+
+        if (isSuperadminAlias || authRecordRole == PortalRole.SUPERADMIN) {
+            if (isRefresh && previousRole == PortalRole.SUPERADMIN.raw && superadminError != null) {
+                throw superadminError
+            }
+            val pbErr = superadminError as? PocketBaseException
+            val detailMsg = when {
+                pbErr != null && pbErr.statusCode in listOf(400, 403, 404) ->
+                    "Struktur atau izin tabel 'app_superadmins' di server belum siap (HTTP ${pbErr.statusCode}). Buka menu 'Setup Database' di halaman login untuk menyinkronkan skema tabel terlebih dahulu."
+                superadminError != null ->
+                    "Gagal memverifikasi hak akses Superadmin: ${superadminError.message}"
+                else ->
+                    "Akun Superadmin belum tertaut di tabel 'app_superadmins'. Buka 'Setup Database' di halaman login dan centang penautan Superadmin."
+            }
+            throw PocketBaseException(pbErr?.statusCode ?: 403, detailMsg)
         }
 
         // 2. Check unified profile (school_admin / teacher / parent)
-        val profileObj = runCatching {
+        var profileError: Throwable? = null
+        val profileObj = try {
             val res = listRecords(
                 collection = "teacher_profiles",
                 filter = "userId='$safeUid'",
-                perPage = 1
+                perPage = 1,
+                authTokenOverride = authToken
             )
             res.optJSONArray("items")?.optJSONObject(0)
-        }.getOrNull()
-
-        if (profileObj != null) {
-            val isProfileActive = profileObj.optBoolean("active", true)
-            if (!isProfileActive) {
-                saveSession(null)
-                throw PocketBaseException(403, "Akun Anda dinonaktifkan oleh Admin Sekolah.")
-            }
-
-            val profileId = profileObj.optString("id", "")
-            val rawRole = profileObj.optString("role", "").trim()
-            val parsedRole = PortalRole.fromRawOrNull(rawRole)
-            val schoolId = profileObj.optString("schoolId", "").trim()
-            val schoolCode = profileObj.optString("schoolCode", "").trim()
-            val schoolName = profileObj.optString("schoolName", "").trim()
-            val className = profileObj.optString("className", "").trim()
-            val displayName = profileObj.optString("displayName", base.displayName).ifBlank { base.displayName }
-            val linkedStudentId = profileObj.optString("linkedStudentId", "").trim()
-            val mustChangePassword = profileObj.optBoolean("mustChangePassword", false)
-
-            // Verify school active state & check if user is the registered school owner
-            val schoolObj = if (schoolId.isNotBlank()) {
-                runCatching {
-                    val sRes = listRecords("schools", filter = "id='${escapeFilter(schoolId)}'", perPage = 1)
-                    sRes.optJSONArray("items")?.optJSONObject(0)
-                }.getOrNull()
-            } else null
-
-            val ownedSchool = if (schoolObj != null && schoolObj.optString("ownerId", "") == base.userId) {
-                schoolObj
-            } else {
-                runCatching {
-                    val oRes = listRecords("schools", filter = "ownerId='$safeUid'", perPage = 1)
-                    oRes.optJSONArray("items")?.optJSONObject(0)
-                }.getOrNull()
-            }
-
-            val effectiveSchoolObj = schoolObj ?: ownedSchool
-            if (effectiveSchoolObj != null && !effectiveSchoolObj.optBoolean("active", true)) {
-                saveSession(null)
-                throw PocketBaseException(403, "Sekolah Anda sedang dinonaktifkan oleh Superadmin.")
-            }
-
-            val resolvedRole = when {
-                parsedRole == PortalRole.SUPERADMIN -> PortalRole.SUPERADMIN
-                parsedRole == PortalRole.SCHOOL_ADMIN -> PortalRole.SCHOOL_ADMIN
-                ownedSchool != null -> PortalRole.SCHOOL_ADMIN
-                parsedRole == null && className.equals("Admin Sekolah", ignoreCase = true) -> PortalRole.SCHOOL_ADMIN
-                parsedRole == PortalRole.PARENT || (parsedRole == null && linkedStudentId.isNotBlank()) -> PortalRole.PARENT
-                else -> parsedRole ?: PortalRole.TEACHER
-            }
-
-            val effectiveSchoolId = schoolId.ifBlank { effectiveSchoolObj?.optString("id", "").orEmpty() }
-            val effectiveSchoolCode = schoolCode.ifBlank { effectiveSchoolObj?.optString("schoolCode", "").orEmpty() }
-            val effectiveSchoolName = schoolName.ifBlank { effectiveSchoolObj?.optString("name", "").orEmpty() }
-            val effectiveClassName = if (resolvedRole == PortalRole.SCHOOL_ADMIN && className.isBlank()) {
-                "Admin Sekolah"
-            } else {
-                className
-            }
-
-            // Best-effort self-heal so PocketBase profile stays consistent with resolved role/school
-            if (profileId.isNotBlank() && (
-                    rawRole != resolvedRole.raw ||
-                        (schoolId.isBlank() && effectiveSchoolId.isNotBlank())
+        } catch (e: PocketBaseException) {
+            if (e.statusCode == 400) {
+                try {
+                    val allProf = listRecords(
+                        collection = "teacher_profiles",
+                        perPage = 200,
+                        authTokenOverride = authToken
                     )
-            ) {
-                runCatching {
-                    val patchBody = JSONObject().put("role", resolvedRole.raw)
-                    if (schoolId.isBlank() && effectiveSchoolId.isNotBlank()) {
-                        patchBody.put("schoolId", effectiveSchoolId)
+                    val items = allProf.optJSONArray("items")
+                    var found: JSONObject? = null
+                    if (items != null) {
+                        for (i in 0 until items.length()) {
+                            val obj = items.optJSONObject(i) ?: continue
+                            if (obj.optString("userId", "") == base.userId) {
+                                found = obj
+                                break
+                            }
+                        }
                     }
-                    if (schoolCode.isBlank() && effectiveSchoolCode.isNotBlank()) {
-                        patchBody.put("schoolCode", effectiveSchoolCode)
-                    }
-                    if (schoolName.isBlank() && effectiveSchoolName.isNotBlank()) {
-                        patchBody.put("schoolName", effectiveSchoolName)
-                    }
-                    updateRecord("teacher_profiles", profileId, patchBody)
+                    found
+                } catch (fallbackErr: Throwable) {
+                    profileError = fallbackErr
+                    null
                 }
+            } else {
+                profileError = e
+                null
             }
-
-            return base.copy(
-                role = resolvedRole.raw,
-                displayName = displayName,
-                schoolId = effectiveSchoolId,
-                schoolCode = effectiveSchoolCode,
-                schoolName = effectiveSchoolName,
-                className = effectiveClassName,
-                linkedStudentId = linkedStudentId,
-                mustChangePassword = mustChangePassword
-            )
+        } catch (e: Throwable) {
+            profileError = e
+            null
         }
 
-        // 3. Fallback: check if user is an owner of any school record
-        val ownedSchool = runCatching {
-            val res = listRecords("schools", filter = "ownerId='$safeUid'", perPage = 1)
-            res.optJSONArray("items")?.optJSONObject(0)
-        }.getOrNull()
-        if (ownedSchool != null) {
-            if (!ownedSchool.optBoolean("active", true)) {
-                saveSession(null)
-                throw PocketBaseException(403, "Sekolah Anda sedang dinonaktifkan oleh Superadmin.")
+        if (profileObj != null && !profileObj.optBoolean("active", true)) {
+            saveSession(null)
+            throw PocketBaseException(403, "Akun Anda dinonaktifkan oleh Admin Sekolah.")
+        }
+
+        val profileId = profileObj?.optString("id", "").orEmpty()
+        val rawRole = profileObj?.optString("role", "")?.trim().orEmpty()
+        val schoolId = profileObj?.optString("schoolId", "")?.trim().orEmpty()
+        val schoolCode = profileObj?.optString("schoolCode", "")?.trim().orEmpty()
+        val schoolName = profileObj?.optString("schoolName", "")?.trim().orEmpty()
+        val className = profileObj?.optString("className", "")?.trim().orEmpty()
+        val profileDisplayName = profileObj?.optString("displayName", base.displayName)?.ifBlank { base.displayName } ?: base.displayName
+        val linkedStudentId = profileObj?.optString("linkedStudentId", "")?.trim().orEmpty()
+        val mustChangePassword = profileObj?.optBoolean("mustChangePassword", false) ?: false
+
+        // 3. Verify school record & ownership
+        val schoolObj = if (schoolId.isNotBlank()) {
+            runCatching {
+                val sRes = listRecords(
+                    collection = "schools",
+                    filter = "id='${escapeFilter(schoolId)}'",
+                    perPage = 1,
+                    authTokenOverride = authToken
+                )
+                sRes.optJSONArray("items")?.optJSONObject(0)
+            }.getOrNull()
+        } else null
+
+        val ownedSchool = if (schoolObj != null && schoolObj.optString("ownerId", "") == base.userId) {
+            schoolObj
+        } else {
+            runCatching {
+                val oRes = listRecords(
+                    collection = "schools",
+                    filter = "ownerId='$safeUid'",
+                    perPage = 1,
+                    authTokenOverride = authToken
+                )
+                oRes.optJSONArray("items")?.optJSONObject(0)
+            }.getOrNull()
+        }
+
+        val effectiveSchoolObj = schoolObj ?: ownedSchool
+        if (effectiveSchoolObj != null && !effectiveSchoolObj.optBoolean("active", true)) {
+            saveSession(null)
+            throw PocketBaseException(403, "Sekolah Anda sedang dinonaktifkan oleh Superadmin.")
+        }
+
+        // 4. Check linked student (for parent role verification)
+        val childStudent = if (authRecordRole == PortalRole.PARENT ||
+            PortalRole.fromRawOrNull(rawRole) == PortalRole.PARENT ||
+            (profileObj == null && ownedSchool == null)
+        ) {
+            runCatching {
+                val res = listRecords(
+                    collection = "students",
+                    filter = "parentUserId='$safeUid'",
+                    perPage = 1,
+                    authTokenOverride = authToken
+                )
+                res.optJSONArray("items")?.optJSONObject(0)
+            }.getOrNull()
+        } else null
+
+        // 5. Strict, fail-closed authoritative resolution (zero default fallback to TEACHER)
+        val resolvedRole = resolveAuthoritativeRole(
+            isSuperadminMember = false,
+            isSuperadminAlias = false,
+            authRecordRole = authRecordRole,
+            profileRawRole = rawRole,
+            profileClassName = className,
+            hasProfile = profileObj != null,
+            hasOwnedSchool = ownedSchool != null,
+            linkedStudentId = linkedStudentId,
+            hasChildStudent = childStudent != null
+        )
+
+        if (resolvedRole == null) {
+            if (isRefresh && !previousRole.isNullOrBlank() && profileError != null) {
+                return base.copy(role = previousRole)
             }
-            return base.copy(
-                role = PortalRole.SCHOOL_ADMIN.raw,
-                schoolId = ownedSchool.optString("id", ""),
-                schoolCode = ownedSchool.optString("schoolCode", ""),
-                schoolName = ownedSchool.optString("name", ""),
-                className = "Admin Sekolah"
+            val profPbErr = profileError as? PocketBaseException
+            if (profPbErr != null && profPbErr.statusCode in listOf(403, 404)) {
+                throw PocketBaseException(
+                    profPbErr.statusCode,
+                    "Gagal memverifikasi profil & peran akun dari PocketBase (HTTP ${profPbErr.statusCode}). Pastikan skema tabel sudah disinkronkan via 'Setup Database'."
+                )
+            }
+            throw PocketBaseException(
+                403,
+                "Peran akun Anda tidak terverifikasi atau belum tertaut ke sekolah/siswa (fail-closed). Hubungi Admin Sekolah atau Superadmin."
             )
         }
 
-        // 4. Fallback: check if user is linked as parent on any student record
-        val childStudent = runCatching {
-            val res = listRecords("students", filter = "parentUserId='$safeUid'", perPage = 1)
-            res.optJSONArray("items")?.optJSONObject(0)
-        }.getOrNull()
-        if (childStudent != null) {
-            return base.copy(
-                role = PortalRole.PARENT.raw,
-                schoolId = childStudent.optString("schoolId", ""),
-                schoolCode = childStudent.optString("schoolCode", ""),
-                displayName = childStudent.optString("parentName", base.displayName).ifBlank { base.displayName },
-                linkedStudentId = childStudent.optString("id", "")
-            )
+        val effectiveSchoolId = schoolId
+            .ifBlank { effectiveSchoolObj?.optString("id", "").orEmpty() }
+            .ifBlank { childStudent?.optString("schoolId", "").orEmpty() }
+        val effectiveSchoolCode = schoolCode
+            .ifBlank { effectiveSchoolObj?.optString("schoolCode", "").orEmpty() }
+            .ifBlank { childStudent?.optString("schoolCode", "").orEmpty() }
+        val effectiveSchoolName = schoolName
+            .ifBlank { effectiveSchoolObj?.optString("name", "").orEmpty() }
+        val effectiveLinkedStudent = linkedStudentId.ifBlank { childStudent?.optString("id", "").orEmpty() }
+        val effectiveDisplayName = if (resolvedRole == PortalRole.PARENT && profileObj == null) {
+            childStudent?.optString("parentName", base.displayName)?.ifBlank { base.displayName } ?: base.displayName
+        } else {
+            profileDisplayName
+        }
+        val effectiveClassName = when {
+            resolvedRole == PortalRole.SCHOOL_ADMIN && className.isBlank() -> "Admin Sekolah"
+            else -> className
         }
 
-        return base
+        // Best-effort self-heal so teacher_profiles stays aligned with resolved role/school
+        if (profileId.isNotBlank() && (
+                rawRole != resolvedRole.raw ||
+                    (schoolId.isBlank() && effectiveSchoolId.isNotBlank())
+                )
+        ) {
+            runCatching {
+                val patchBody = JSONObject().put("role", resolvedRole.raw)
+                if (schoolId.isBlank() && effectiveSchoolId.isNotBlank()) {
+                    patchBody.put("schoolId", effectiveSchoolId)
+                }
+                if (schoolCode.isBlank() && effectiveSchoolCode.isNotBlank()) {
+                    patchBody.put("schoolCode", effectiveSchoolCode)
+                }
+                if (schoolName.isBlank() && effectiveSchoolName.isNotBlank()) {
+                    patchBody.put("schoolName", effectiveSchoolName)
+                }
+                updateRecord("teacher_profiles", profileId, patchBody, authTokenOverride = authToken)
+            }
+        }
+
+        return base.copy(
+            role = resolvedRole.raw,
+            displayName = effectiveDisplayName,
+            schoolId = effectiveSchoolId,
+            schoolCode = effectiveSchoolCode,
+            schoolName = effectiveSchoolName,
+            className = effectiveClassName,
+            linkedStudentId = effectiveLinkedStudent,
+            mustChangePassword = mustChangePassword
+        )
     }
 
     /**
@@ -358,6 +470,7 @@ class PocketBaseClient(
                 .put("passwordConfirm", password)
                 .put("name", cleanName)
                 .put("emailVisibility", true)
+                .put("portalRole", PortalRole.SCHOOL_ADMIN.raw)
             requestJson(
                 method = "POST",
                 path = "/api/collections/users/records",
@@ -428,7 +541,8 @@ class PocketBaseClient(
     suspend fun createManagedUserAccount(
         email: String,
         password: String,
-        displayName: String
+        displayName: String,
+        portalRole: PortalRole
     ): String = withContext(Dispatchers.IO) {
         val cleanEmail = email.trim()
         val cleanName = displayName.trim().take(100)
@@ -437,6 +551,9 @@ class PocketBaseClient(
         }
         require(password.length >= 8) { "Kata sandi minimal 8 karakter." }
         require(cleanName.isNotEmpty()) { "Nama lengkap wajib diisi." }
+        require(portalRole != PortalRole.SUPERADMIN) {
+            "Akun Superadmin tidak dapat dibuat melalui form sekolah."
+        }
 
         val body = JSONObject()
             .put("email", cleanEmail)
@@ -444,6 +561,7 @@ class PocketBaseClient(
             .put("passwordConfirm", password)
             .put("name", cleanName)
             .put("emailVisibility", true)
+            .put("portalRole", portalRole.raw)
 
         val created = requestJson(
             method = "POST",
@@ -515,14 +633,31 @@ class PocketBaseClient(
             val newToken = res.optString("token", "")
             val rec = res.optJSONObject("record")
             if (newToken.isNotBlank() && rec != null) {
+                val authRecordRole = PortalRole.fromRawOrNull(rec.optString("portalRole", ""))
                 val refreshed = current.copy(
                     token = newToken,
                     userId = rec.optString("id", current.userId),
                     email = rec.optString("email", current.email),
                     displayName = rec.optString("name", current.displayName)
                 )
-                saveSession(refreshed)
-                val hydrated = hydrateRoleAndTenant(refreshed)
+                val hydrated = runCatching {
+                    hydrateRoleAndTenant(
+                        base = refreshed,
+                        authRecordRole = authRecordRole,
+                        isRefresh = true,
+                        previousRole = current.role
+                    )
+                }.getOrElse { err ->
+                    if (err is PocketBaseException && err.statusCode == 403 &&
+                        (err.message.contains("dinonaktifkan", ignoreCase = true) ||
+                            err.message.contains("belum tertaut", ignoreCase = true) ||
+                            err.message.contains("fail-closed", ignoreCase = true))
+                    ) {
+                        throw err
+                    }
+                    // Keep refreshed token with previously verified role if backend schema/network temporarily errors
+                    refreshed
+                }
                 saveSession(hydrated)
             }
         } catch (e: PocketBaseException) {
@@ -568,6 +703,9 @@ class PocketBaseClient(
             val identity = current.email.ifBlank { current.userId }
             val authRes = authenticateWithIdentityFallback(identity, newPassword)
             val newToken = authRes.getString("token")
+            val authRecordRole = PortalRole.fromRawOrNull(
+                authRes.optJSONObject("record")?.optString("portalRole", "")
+            ) ?: PortalRole.fromRawOrNull(current.role)
             val updatedBase = current.copy(token = newToken)
             saveSession(updatedBase)
 
@@ -587,7 +725,12 @@ class PocketBaseClient(
                 )
             }
 
-            val hydrated = hydrateRoleAndTenant(updatedBase).copy(mustChangePassword = false)
+            val hydrated = hydrateRoleAndTenant(
+                base = updatedBase,
+                authRecordRole = authRecordRole,
+                isRefresh = true,
+                previousRole = current.role
+            ).copy(mustChangePassword = false)
             saveSession(hydrated)
             hydrated
         }
@@ -620,7 +763,8 @@ class PocketBaseClient(
         perPage: Int = 200,
         page: Int = 1,
         includeAuth: Boolean = true,
-        rawQuery: String? = null
+        rawQuery: String? = null,
+        authTokenOverride: String? = null
     ): JSONObject = withContext(Dispatchers.IO) {
         val query = rawQuery ?: buildString {
             append("page=").append(page).append("&perPage=").append(perPage)
@@ -635,7 +779,8 @@ class PocketBaseClient(
             method = "GET",
             path = "/api/collections/$collection/records?$query",
             body = null,
-            includeAuth = includeAuth
+            includeAuth = includeAuth,
+            authTokenOverride = authTokenOverride
         )
     }
 
@@ -684,13 +829,19 @@ class PocketBaseClient(
             )
         }
 
-    suspend fun updateRecord(collection: String, id: String, body: JSONObject): JSONObject =
+    suspend fun updateRecord(
+        collection: String,
+        id: String,
+        body: JSONObject,
+        authTokenOverride: String? = null
+    ): JSONObject =
         withContext(Dispatchers.IO) {
             requestJson(
                 method = "PATCH",
                 path = "/api/collections/$collection/records/$id",
                 body = body,
-                includeAuth = true
+                includeAuth = true,
+                authTokenOverride = authTokenOverride
             )
         }
 
@@ -792,7 +943,8 @@ class PocketBaseClient(
         method: String,
         path: String,
         body: JSONObject?,
-        includeAuth: Boolean
+        includeAuth: Boolean,
+        authTokenOverride: String? = null
     ): JSONObject {
         var conn: HttpURLConnection? = null
         try {
@@ -807,7 +959,7 @@ class PocketBaseClient(
                     doOutput = true
                 }
                 if (includeAuth) {
-                    val token = currentToken
+                    val token = authTokenOverride ?: currentToken
                         ?: throw PocketBaseException(401, "Sesi PocketBase tidak ditemukan. Silakan masuk kembali.")
                     setRequestProperty("Authorization", "Bearer $token")
                 }
@@ -824,7 +976,7 @@ class PocketBaseClient(
                 return if (raw.isBlank()) JSONObject() else JSONObject(raw)
             }
 
-            if (code == 401 && includeAuth) {
+            if (code == 401 && includeAuth && authTokenOverride == null) {
                 saveSession(null)
             }
             throw PocketBaseException(code, parseErrorMessage(code, raw))
@@ -862,8 +1014,77 @@ class PocketBaseClient(
 
     companion object {
         const val DEFAULT_BASE_URL = "https://apiportalsekolah.areksurabaya.my.id"
-        private const val SUPERADMIN_EMAIL_ALIAS = "superadmin@portalsekolah.id"
+        const val SUPERADMIN_EMAIL_ALIAS = "superadmin@portalsekolah.id"
         private const val TAG = "PocketBaseClient"
+
+        internal fun resolveProfileRole(
+            rawRole: String,
+            className: String,
+            hasOwnedSchool: Boolean,
+            linkedStudentId: String
+        ): PortalRole {
+            val parsedRole = PortalRole.fromRawOrNull(rawRole)
+            return when {
+                parsedRole == PortalRole.SUPERADMIN -> PortalRole.SUPERADMIN
+                parsedRole == PortalRole.SCHOOL_ADMIN -> PortalRole.SCHOOL_ADMIN
+                hasOwnedSchool && parsedRole != PortalRole.PARENT -> PortalRole.SCHOOL_ADMIN
+                className.equals("Admin Sekolah", ignoreCase = true) && parsedRole != PortalRole.PARENT -> PortalRole.SCHOOL_ADMIN
+                parsedRole == PortalRole.PARENT || (parsedRole == null && linkedStudentId.isNotBlank()) -> PortalRole.PARENT
+                else -> parsedRole ?: PortalRole.TEACHER
+            }
+        }
+
+        internal fun resolveAuthoritativeRole(
+            isSuperadminMember: Boolean,
+            isSuperadminAlias: Boolean,
+            authRecordRole: PortalRole?,
+            profileRawRole: String?,
+            profileClassName: String?,
+            hasProfile: Boolean,
+            hasOwnedSchool: Boolean,
+            linkedStudentId: String?,
+            hasChildStudent: Boolean
+        ): PortalRole? {
+            if (isSuperadminMember) return PortalRole.SUPERADMIN
+            if (isSuperadminAlias || authRecordRole == PortalRole.SUPERADMIN) {
+                return null
+            }
+
+            val parsedProfileRole = PortalRole.fromRawOrNull(profileRawRole)
+            val isExplicitAdminClass = profileClassName?.trim().equals("Admin Sekolah", ignoreCase = true)
+            val hasParentLink = !linkedStudentId.isNullOrBlank() || hasChildStudent
+
+            if (authRecordRole != null) {
+                return when (authRecordRole) {
+                    PortalRole.SCHOOL_ADMIN -> {
+                        if (hasProfile || hasOwnedSchool) PortalRole.SCHOOL_ADMIN else null
+                    }
+                    PortalRole.PARENT -> {
+                        if (hasParentLink || hasProfile) PortalRole.PARENT else null
+                    }
+                    PortalRole.TEACHER -> {
+                        when {
+                            hasOwnedSchool -> PortalRole.SCHOOL_ADMIN
+                            parsedProfileRole == PortalRole.SCHOOL_ADMIN || isExplicitAdminClass -> PortalRole.SCHOOL_ADMIN
+                            hasProfile -> PortalRole.TEACHER
+                            else -> null
+                        }
+                    }
+                    PortalRole.SUPERADMIN -> null
+                }
+            }
+
+            // Legacy accounts without users.portalRole: strictly fail-closed (never default to TEACHER)
+            return when {
+                parsedProfileRole == PortalRole.SUPERADMIN -> null
+                hasOwnedSchool && parsedProfileRole != PortalRole.PARENT -> PortalRole.SCHOOL_ADMIN
+                parsedProfileRole == PortalRole.SCHOOL_ADMIN -> PortalRole.SCHOOL_ADMIN
+                isExplicitAdminClass && parsedProfileRole != PortalRole.PARENT -> PortalRole.SCHOOL_ADMIN
+                parsedProfileRole == PortalRole.PARENT || hasParentLink -> PortalRole.PARENT
+                hasProfile && parsedProfileRole == PortalRole.TEACHER -> PortalRole.TEACHER
+                else -> null
+            }
+        }
         private const val PREFS_NAME = "pb_portal_session"
         private const val KEY_TOKEN = "pb_token"
         private const val KEY_USER_ID = "pb_user_id"

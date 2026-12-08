@@ -164,13 +164,18 @@ class PocketBaseSchemaSyncService {
                     rawCol.put("id", existing.getString("id"))
                 }
 
-                // Preserve existing field IDs by name and remap relation collectionIds to server IDs
-                val existingFieldIds = mutableMapOf<String, String>()
-                val exFields = existing?.optJSONArray("fields")
+                // Preserve existing field IDs when field name & type match, and remap relation collectionIds
+                val existingFieldIds = mutableMapOf<String, Pair<String, String>>()
+                val exFields = existing?.optJSONArray("fields") ?: existing?.optJSONArray("schema")
                 if (exFields != null) {
                     for (f in 0 until exFields.length()) {
                         val fObj = exFields.getJSONObject(f)
-                        existingFieldIds[fObj.getString("name")] = fObj.getString("id")
+                        val fName = fObj.optString("name", "")
+                        val fId = fObj.optString("id", "")
+                        val fType = fObj.optString("type", "")
+                        if (fName.isNotBlank() && fId.isNotBlank()) {
+                            existingFieldIds[fName] = fId to fType
+                        }
                     }
                 }
 
@@ -179,9 +184,14 @@ class PocketBaseSchemaSyncService {
                     for (f in 0 until fields.length()) {
                         val fieldObj = fields.getJSONObject(f)
                         val fName = fieldObj.getString("name")
-                        existingFieldIds[fName]?.let { fieldObj.put("id", it) }
+                        val fType = fieldObj.optString("type", "")
+                        existingFieldIds[fName]?.let { (exId, exType) ->
+                            if (exType.isBlank() || exType == fType) {
+                                fieldObj.put("id", exId)
+                            }
+                        }
 
-                        if (fieldObj.optString("type") == "relation") {
+                        if (fType == "relation") {
                             val refId = fieldObj.optString("collectionId")
                             val mappedId = schemaIdToServerId[refId]
                             if (!mappedId.isNullOrBlank()) {
@@ -207,6 +217,18 @@ class PocketBaseSchemaSyncService {
                 token = token
             )
 
+            val verifyNote = verifyAndPatchCriticalCollections(
+                serverUrl = serverUrl,
+                token = token,
+                preparedCollections = preparedCollections
+            )
+
+            val usersRoleFieldNote = ensureUsersPortalRoleField(
+                serverUrl = serverUrl,
+                token = token,
+                usersCollection = existingByName["users"]
+            )
+
             val manageRuleNote = configureUsersManageRule(
                 serverUrl = serverUrl,
                 token = token,
@@ -225,6 +247,8 @@ class PocketBaseSchemaSyncService {
             }
 
             val repairedNote = listOf(
+                verifyNote,
+                usersRoleFieldNote,
                 reconcileExistingProfiles(serverUrl = serverUrl, token = token),
                 manageRuleNote
             ).filter { it.isNotBlank() }.joinToString("\n")
@@ -236,6 +260,173 @@ class PocketBaseSchemaSyncService {
                 superadminAccountNote = saNote,
                 repairedProfilesNote = repairedNote
             )
+        }
+    }
+
+    private fun verifyAndPatchCriticalCollections(
+        serverUrl: String,
+        token: String,
+        preparedCollections: JSONArray
+    ): String {
+        val liveByName = fetchServerCollectionsMap(serverUrl, token)
+        val required = listOf("app_superadmins", "schools", "teacher_profiles")
+        for (reqName in required) {
+            if (!liveByName.containsKey(reqName)) {
+                throw PocketBaseException(
+                    500,
+                    "Tabel '$reqName' belum muncul di PocketBase setelah impor skema. Periksa versi PocketBase atau jalankan ulang sinkronisasi."
+                )
+            }
+        }
+
+        val criticalNames = setOf("app_superadmins", "schools", "teacher_profiles", "school_subjects")
+        val ruleKeys = listOf("listRule", "viewRule", "createRule", "updateRule", "deleteRule")
+        var patchedCount = 0
+
+        for (i in 0 until preparedCollections.length()) {
+            val expected = preparedCollections.getJSONObject(i)
+            val name = expected.getString("name")
+            if (name !in criticalNames) continue
+            val live = liveByName[name] ?: continue
+            val liveId = live.getString("id")
+
+            var needsPatch = false
+            val patchBody = JSONObject()
+            for (rk in ruleKeys) {
+                val expectedVal = if (expected.isNull(rk)) JSONObject.NULL else expected.optString(rk, "")
+                val liveVal = if (live.isNull(rk)) JSONObject.NULL else live.optString(rk, "")
+                if (expectedVal != liveVal) {
+                    patchBody.put(rk, expectedVal)
+                    needsPatch = true
+                }
+            }
+
+            val expectedFields = expected.optJSONArray("fields")
+            val liveFields = live.optJSONArray("fields") ?: live.optJSONArray("schema")
+            if (expectedFields != null && liveFields != null) {
+                val liveFieldNames = buildSet {
+                    for (f in 0 until liveFields.length()) {
+                        add(liveFields.getJSONObject(f).optString("name", ""))
+                    }
+                }
+                for (f in 0 until expectedFields.length()) {
+                    val fName = expectedFields.getJSONObject(f).optString("name", "")
+                    if (fName.isNotBlank() && fName !in liveFieldNames) {
+                        patchBody.put("fields", expectedFields)
+                        needsPatch = true
+                        break
+                    }
+                }
+            }
+
+            if (needsPatch) {
+                requestJson(
+                    serverUrl = serverUrl,
+                    method = "PATCH",
+                    path = "/api/collections/$liveId",
+                    body = patchBody,
+                    token = token
+                )
+                patchedCount++
+            }
+        }
+
+        return if (patchedCount > 0) {
+            "$patchedCount tabel inti diperkuat aturan akses & field-nya (app_superadmins, teacher_profiles, schools)."
+        } else {
+            "Verifikasi skema & aturan akses tabel inti (app_superadmins, schools, teacher_profiles) valid."
+        }
+    }
+
+    private fun ensureUsersPortalRoleField(
+        serverUrl: String,
+        token: String,
+        usersCollection: JSONObject?
+    ): String {
+        val col = usersCollection ?: return ""
+        val usersId = col.optString("id", "").trim()
+        if (usersId.isBlank()) return ""
+
+        val usesFieldsKey = col.has("fields")
+        val arrayKey = if (usesFieldsKey) "fields" else "schema"
+        val currentFields = col.optJSONArray(arrayKey) ?: JSONArray()
+        val expectedValues = listOf("superadmin", "school_admin", "teacher", "parent")
+
+        var existingIndex = -1
+        var existingId = "sel_users_portal_role"
+        var alreadyValid = false
+
+        for (i in 0 until currentFields.length()) {
+            val f = currentFields.getJSONObject(i)
+            if (f.optString("name") == "portalRole") {
+                existingIndex = i
+                existingId = f.optString("id", existingId).ifBlank { existingId }
+                val fType = f.optString("type", "")
+                val valsArr = if (usesFieldsKey) {
+                    f.optJSONArray("values")
+                } else {
+                    f.optJSONObject("options")?.optJSONArray("values")
+                }
+                val existingVals = buildSet {
+                    if (valsArr != null) {
+                        for (v in 0 until valsArr.length()) add(valsArr.optString(v, ""))
+                    }
+                }
+                alreadyValid = fType == "select" && expectedValues.all { it in existingVals }
+                break
+            }
+        }
+
+        if (alreadyValid) {
+            return "Kolom peran baku 'users.portalRole' aktif."
+        }
+
+        val updatedArray = JSONArray()
+        for (i in 0 until currentFields.length()) {
+            if (i != existingIndex) {
+                updatedArray.put(currentFields.getJSONObject(i))
+            }
+        }
+
+        val valuesJson = JSONArray(expectedValues)
+        val portalRoleField = if (usesFieldsKey) {
+            JSONObject()
+                .put("id", existingId)
+                .put("name", "portalRole")
+                .put("type", "select")
+                .put("hidden", false)
+                .put("presentable", false)
+                .put("required", false)
+                .put("system", false)
+                .put("maxSelect", 1)
+                .put("values", valuesJson)
+        } else {
+            JSONObject()
+                .put("id", existingId)
+                .put("name", "portalRole")
+                .put("type", "select")
+                .put("required", false)
+                .put("system", false)
+                .put(
+                    "options",
+                    JSONObject()
+                        .put("maxSelect", 1)
+                        .put("values", valuesJson)
+                )
+        }
+        updatedArray.put(portalRoleField)
+
+        return runCatching {
+            requestJson(
+                serverUrl = serverUrl,
+                method = "PATCH",
+                path = "/api/collections/$usersId",
+                body = JSONObject().put(arrayKey, updatedArray),
+                token = token
+            )
+            "Kolom peran baku 'users.portalRole' (superadmin/school_admin/teacher/parent) ditambahkan ke tabel users."
+        }.getOrElse { err ->
+            "Peringatan users.portalRole: ${err.message}"
         }
     }
 
@@ -269,8 +460,9 @@ class PocketBaseSchemaSyncService {
         usersCollection: JSONObject?,
         appSuperadminPassword: String?
     ): String {
-        val superadminEmail = "superadmin@portalsekolah.id"
-        val hasUsernameField = usersCollection?.optJSONArray("fields")?.let { fields ->
+        val superadminEmail = PocketBaseClient.SUPERADMIN_EMAIL_ALIAS
+        val userFields = usersCollection?.optJSONArray("fields") ?: usersCollection?.optJSONArray("schema")
+        val hasUsernameField = userFields?.let { fields ->
             (0 until fields.length()).any { fields.getJSONObject(it).optString("name") == "username" }
         } == true
 
@@ -292,13 +484,27 @@ class PocketBaseSchemaSyncService {
 
         val userId = if (existingUser != null) {
             val existingId = existingUser.getString("id")
-            if (!appSuperadminPassword.isNullOrBlank() && appSuperadminPassword.length >= 8) {
+            val needsMetaUpdate = !existingUser.optBoolean("verified", false) ||
+                !existingUser.optBoolean("emailVisibility", false) ||
+                existingUser.optString("name", "").isBlank() ||
+                existingUser.optString("portalRole", "") != PortalRole.SUPERADMIN.raw
+            val hasPasswordChange = !appSuperadminPassword.isNullOrBlank() && appSuperadminPassword.length >= 8
+
+            if (hasPasswordChange || needsMetaUpdate) {
                 val patchBody = JSONObject()
                     .put("verified", true)
                     .put("emailVisibility", true)
-                    .put("password", appSuperadminPassword)
-                    .put("passwordConfirm", appSuperadminPassword)
-                if (hasUsernameField) {
+                    .put("portalRole", PortalRole.SUPERADMIN.raw)
+                if (existingUser.optString("name", "").isBlank()) {
+                    patchBody.put("name", "Superadmin Nasional")
+                }
+                if (hasPasswordChange) {
+                    patchBody
+                        .put("password", appSuperadminPassword)
+                        .put("passwordConfirm", appSuperadminPassword)
+                    passwordUpdated = true
+                }
+                if (hasUsernameField && existingUser.optString("username", "").isBlank()) {
                     patchBody.put("username", "superadmin")
                 }
                 requestJson(
@@ -308,7 +514,6 @@ class PocketBaseSchemaSyncService {
                     body = patchBody,
                     token = token
                 )
-                passwordUpdated = true
             }
             existingId
         } else if (!appSuperadminPassword.isNullOrBlank() && appSuperadminPassword.length >= 8) {
@@ -316,6 +521,7 @@ class PocketBaseSchemaSyncService {
                 .put("email", superadminEmail)
                 .put("emailVisibility", true)
                 .put("verified", true)
+                .put("portalRole", PortalRole.SUPERADMIN.raw)
                 .put("password", appSuperadminPassword)
                 .put("passwordConfirm", appSuperadminPassword)
                 .put("name", "Superadmin Nasional")
@@ -336,19 +542,26 @@ class PocketBaseSchemaSyncService {
             return "Tabel sukses dibuat. Akun login '$superadminEmail' belum ada di users (buat manual di menu users atau isi sandi saat sinkron)."
         }
 
-        // Link to app_superadmins if not present
+        // Verify & link to app_superadmins explicitly (never swallow failure)
         val saFilter = java.net.URLEncoder.encode("userId='${PocketBaseClient.escapeFilter(userId)}'", "UTF-8")
-        val saCheck = runCatching {
-            requestJson(
+        val alreadyLinked = try {
+            val saCheck = requestJson(
                 serverUrl = serverUrl,
                 method = "GET",
                 path = "/api/collections/app_superadmins/records?perPage=1&filter=$saFilter",
                 body = null,
                 token = token
             )
-        }.getOrNull()
+            (saCheck.optJSONArray("items")?.length() ?: 0) > 0
+        } catch (e: PocketBaseException) {
+            if (e.statusCode == 400) {
+                listAllRecords(serverUrl, token, "app_superadmins")
+                    .any { it.optString("userId", "") == userId }
+            } else {
+                throw e
+            }
+        }
 
-        val alreadyLinked = (saCheck?.optJSONArray("items")?.length() ?: 0) > 0
         if (!alreadyLinked) {
             requestJson(
                 serverUrl = serverUrl,
@@ -373,8 +586,36 @@ class PocketBaseSchemaSyncService {
 
     private fun reconcileExistingProfiles(serverUrl: String, token: String): String {
         return runCatching {
+            val superadmins = runCatching { listAllRecords(serverUrl, token, "app_superadmins") }.getOrDefault(emptyList())
+            val superadminUserIds = superadmins.mapNotNull {
+                it.optString("userId", "").trim().takeIf { uid -> uid.isNotBlank() }
+            }.toMutableSet()
+
+            runCatching {
+                val saFilter = java.net.URLEncoder.encode(
+                    "email='${PocketBaseClient.escapeFilter(PocketBaseClient.SUPERADMIN_EMAIL_ALIAS)}'",
+                    "UTF-8"
+                )
+                val res = requestJson(
+                    serverUrl = serverUrl,
+                    method = "GET",
+                    path = "/api/collections/users/records?perPage=1&filter=$saFilter",
+                    body = null,
+                    token = token
+                )
+                val uid = res.optJSONArray("items")?.optJSONObject(0)?.optString("id", "").orEmpty().trim()
+                if (uid.isNotBlank()) superadminUserIds.add(uid)
+            }
+
             val schools = listAllRecords(serverUrl, token, "schools")
             val profiles = listAllRecords(serverUrl, token, "teacher_profiles")
+            val usersById = runCatching {
+                listAllRecords(serverUrl, token, "users").associateBy { it.optString("id", "").trim() }
+            }.getOrDefault(emptyMap())
+            val authoritativeRoleByUser = mutableMapOf<String, String>()
+            for (saUid in superadminUserIds) {
+                authoritativeRoleByUser[saUid] = PortalRole.SUPERADMIN.raw
+            }
 
             val schoolsByOwner = mutableMapOf<String, JSONObject>()
             val schoolIdByCode = mutableMapOf<String, String>()
@@ -382,7 +623,7 @@ class PocketBaseSchemaSyncService {
                 val sid = school.optString("id", "").trim()
                 val ownerId = school.optString("ownerId", "").trim()
                 val sCode = school.optString("schoolCode", "").trim().uppercase()
-                if (ownerId.isNotBlank() && !schoolsByOwner.containsKey(ownerId)) {
+                if (ownerId.isNotBlank() && ownerId !in superadminUserIds && !schoolsByOwner.containsKey(ownerId)) {
                     schoolsByOwner[ownerId] = school
                 }
                 if (sCode.isNotBlank() && sid.isNotBlank()) {
@@ -393,17 +634,56 @@ class PocketBaseSchemaSyncService {
             val profileUserIds = mutableSetOf<String>()
             val schoolIdByUser = mutableMapOf<String, String>()
             val schoolCodeByUser = mutableMapOf<String, String>()
+            val referencedSchoolIds = mutableSetOf<String>()
             var updatedCount = 0
             var createdCount = 0
+            var removedSuperadminProfiles = 0
+            var removedDummySchools = 0
+            var syncedUsersRoleCount = 0
 
             for (profile in profiles) {
                 val profileId = profile.optString("id", "").trim()
                 val userId = profile.optString("userId", "").trim()
-                if (userId.isNotBlank()) profileUserIds.add(userId)
+                val profileEmail = profile.optString("email", "").trim()
                 if (profileId.isBlank()) continue
 
+                // Superadmin must live only in app_superadmins — remove any stray teacher_profiles record
+                if (userId in superadminUserIds ||
+                    profileEmail.equals(PocketBaseClient.SUPERADMIN_EMAIL_ALIAS, ignoreCase = true)
+                ) {
+                    if (userId.isNotBlank()) {
+                        authoritativeRoleByUser[userId] = PortalRole.SUPERADMIN.raw
+                    }
+                    val deleted = runCatching {
+                        requestJson(
+                            serverUrl = serverUrl,
+                            method = "DELETE",
+                            path = "/api/collections/teacher_profiles/records/$profileId",
+                            body = null,
+                            token = token
+                        )
+                        true
+                    }.getOrDefault(false)
+                    if (deleted) {
+                        removedSuperadminProfiles++
+                    } else {
+                        runCatching {
+                            requestJson(
+                                serverUrl = serverUrl,
+                                method = "PATCH",
+                                path = "/api/collections/teacher_profiles/records/$profileId",
+                                body = JSONObject().put("role", PortalRole.SUPERADMIN.raw),
+                                token = token
+                            )
+                            updatedCount++
+                        }
+                    }
+                    continue
+                }
+
+                if (userId.isNotBlank()) profileUserIds.add(userId)
+
                 val rawRole = profile.optString("role", "").trim()
-                val parsedRole = PortalRole.fromRawOrNull(rawRole)
                 val className = profile.optString("className", "").trim()
                 val schoolId = profile.optString("schoolId", "").trim()
                 val schoolCode = profile.optString("schoolCode", "").trim()
@@ -411,13 +691,15 @@ class PocketBaseSchemaSyncService {
                 val linkedStudentId = profile.optString("linkedStudentId", "").trim()
                 val ownedSchool = schoolsByOwner[userId]
 
-                val targetRole = when {
-                    parsedRole == PortalRole.SUPERADMIN -> PortalRole.SUPERADMIN.raw
-                    ownedSchool != null || className.equals("Admin Sekolah", ignoreCase = true) ->
-                        PortalRole.SCHOOL_ADMIN.raw
-                    parsedRole != null -> parsedRole.raw
-                    linkedStudentId.isNotBlank() -> PortalRole.PARENT.raw
-                    else -> PortalRole.TEACHER.raw
+                val targetRole = PocketBaseClient.resolveProfileRole(
+                    rawRole = rawRole,
+                    className = className,
+                    hasOwnedSchool = ownedSchool != null,
+                    linkedStudentId = linkedStudentId
+                ).raw
+
+                if (userId.isNotBlank()) {
+                    authoritativeRoleByUser[userId] = targetRole
                 }
 
                 val targetSchoolId = schoolId
@@ -426,6 +708,7 @@ class PocketBaseSchemaSyncService {
                 val targetSchoolCode = schoolCode.ifBlank { ownedSchool?.optString("schoolCode", "").orEmpty() }
                 val targetSchoolName = schoolName.ifBlank { ownedSchool?.optString("name", "").orEmpty() }
 
+                if (targetSchoolId.isNotBlank()) referencedSchoolIds.add(targetSchoolId)
                 if (userId.isNotBlank() && targetSchoolId.isNotBlank()) {
                     schoolIdByUser[userId] = targetSchoolId
                     if (targetSchoolCode.isNotBlank()) {
@@ -456,8 +739,43 @@ class PocketBaseSchemaSyncService {
                 }
             }
 
+            // Clean up any accidental "Portal Sekolah Indonesia" dummy school created under superadmin ownerId
+            for (school in schools) {
+                val sid = school.optString("id", "").trim()
+                val ownerId = school.optString("ownerId", "").trim()
+                val sName = school.optString("name", "").trim()
+                if (sid.isBlank() || ownerId !in superadminUserIds) continue
+                if (!sName.equals("Portal Sekolah Indonesia", ignoreCase = true)) continue
+                if (sid in referencedSchoolIds) continue
+
+                val hasStudents = runCatching {
+                    val encoded = java.net.URLEncoder.encode("schoolId='${PocketBaseClient.escapeFilter(sid)}'", "UTF-8")
+                    val res = requestJson(
+                        serverUrl = serverUrl,
+                        method = "GET",
+                        path = "/api/collections/students/records?perPage=1&filter=$encoded",
+                        body = null,
+                        token = token
+                    )
+                    (res.optJSONArray("items")?.length() ?: 0) > 0
+                }.getOrDefault(true)
+                if (!hasStudents) {
+                    runCatching {
+                        requestJson(
+                            serverUrl = serverUrl,
+                            method = "DELETE",
+                            path = "/api/collections/schools/records/$sid",
+                            body = null,
+                            token = token
+                        )
+                        removedDummySchools++
+                    }
+                }
+            }
+
             // Ensure every school owner has a teacher_profiles entry with role=school_admin
             for ((ownerId, school) in schoolsByOwner) {
+                authoritativeRoleByUser[ownerId] = PortalRole.SCHOOL_ADMIN.raw
                 val sid = school.optString("id", "").trim()
                 val sCode = school.optString("schoolCode", "").trim()
                 if (sid.isNotBlank() && !schoolIdByUser.containsKey(ownerId)) {
@@ -498,6 +816,34 @@ class PocketBaseSchemaSyncService {
                         token = token
                     )
                     createdCount++
+                }
+            }
+
+            // Also record linked parentUserIds from students so users.portalRole is backfilled for parents too
+            runCatching {
+                val linkedParents = listAllRecords(serverUrl, token, "students", filter = "parentUserId!=''")
+                for (st in linkedParents) {
+                    val pUid = st.optString("parentUserId", "").trim()
+                    if (pUid.isNotBlank() && !authoritativeRoleByUser.containsKey(pUid)) {
+                        authoritativeRoleByUser[pUid] = PortalRole.PARENT.raw
+                    }
+                }
+            }
+
+            // Backfill users.portalRole on every known account so login auth responses carry the exact role
+            for ((uid, targetRole) in authoritativeRoleByUser) {
+                val currentUserRec = usersById[uid]
+                val currentPortalRole = currentUserRec?.optString("portalRole", "")?.trim().orEmpty()
+                if (currentPortalRole == targetRole) continue
+                runCatching {
+                    requestJson(
+                        serverUrl = serverUrl,
+                        method = "PATCH",
+                        path = "/api/collections/users/records/$uid",
+                        body = JSONObject().put("portalRole", targetRole),
+                        token = token
+                    )
+                    syncedUsersRoleCount++
                 }
             }
 
@@ -565,6 +911,15 @@ class PocketBaseSchemaSyncService {
             }
 
             buildString {
+                if (removedSuperadminProfiles > 0) {
+                    append("$removedSuperadminProfiles profil nyasar Superadmin di teacher_profiles dibersihkan. ")
+                }
+                if (removedDummySchools > 0) {
+                    append("$removedDummySchools data sekolah dummy Superadmin dibersihkan. ")
+                }
+                if (syncedUsersRoleCount > 0) {
+                    append("$syncedUsersRoleCount akun users dikunci peran bakunya (portalRole). ")
+                }
                 when {
                     updatedCount > 0 && createdCount > 0 ->
                         append("Peran akun diperbaiki: $updatedCount profil diperbarui, $createdCount profil Admin Sekolah dibuat.")
@@ -572,13 +927,13 @@ class PocketBaseSchemaSyncService {
                         append("Peran akun diperbaiki: $updatedCount profil disinkronkan ke role yang tepat.")
                     createdCount > 0 ->
                         append("$createdCount profil Admin Sekolah baru berhasil dilengkapi.")
-                    else ->
-                        append("Semua peran akun (role) di teacher_profiles sudah sinkron.")
+                    removedSuperadminProfiles == 0 && syncedUsersRoleCount == 0 ->
+                        append("Semua peran akun (role) di users & teacher_profiles sudah sinkron.")
                 }
                 if (backfilledRecords > 0) {
                     append(" $backfilledRecords data lama ditautkan ke schoolId masing-masing.")
                 }
-            }
+            }.trim()
         }.getOrDefault("")
     }
 

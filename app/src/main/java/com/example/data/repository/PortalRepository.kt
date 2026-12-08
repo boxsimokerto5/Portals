@@ -12,6 +12,7 @@ import com.example.data.model.ChatThread
 import com.example.data.model.GradeRecord
 import com.example.data.model.LiaisonCategory
 import com.example.data.model.LiaisonNote
+import com.example.data.model.PortalRole
 import com.example.data.model.SavingsTransaction
 import com.example.data.model.SavingsTxType
 import com.example.data.model.SchoolInfoBanner
@@ -368,10 +369,20 @@ class PortalRepository(
         schoolName: String = "SDN Nusantara 01",
         className: String = "Kelas 5A"
     ): Result<Unit> = runCatching {
+        val session = pb.session.value
+        val sessionRole = PortalRole.fromRawOrNull(session?.role)
+        val effectiveEmail = (session?.email?.takeIf { it.isNotBlank() } ?: email.orEmpty()).trim()
+        if (effectiveEmail.equals(PocketBaseClient.SUPERADMIN_EMAIL_ALIAS, ignoreCase = true) ||
+            sessionRole == PortalRole.SUPERADMIN ||
+            sessionRole == PortalRole.SCHOOL_ADMIN ||
+            sessionRole == PortalRole.PARENT
+        ) {
+            return@runCatching
+        }
+
         val uid = requireUserId()
         refreshProfile(uid)
         if (_profile.value == null) {
-            val session = pb.session.value
             val safeName = displayName.trim().ifBlank { "Guru Pengajar" }.take(100)
             val safeSchool = session?.schoolName?.ifBlank { null } ?: schoolName.trim().ifBlank { "SDN Nusantara 01" }.take(120)
             val safeClass = session?.className?.ifBlank { null } ?: className.trim().ifBlank { "Kelas 5A" }.take(50)
@@ -384,7 +395,7 @@ class PortalRepository(
             val payload = JSONObject()
                 .put("userId", uid)
                 .put("schoolCode", schoolCode)
-                .put("role", session?.role?.ifBlank { null } ?: "teacher")
+                .put("role", session?.role?.ifBlank { null } ?: PortalRole.TEACHER.raw)
                 .put("displayName", safeName)
                 .put("schoolName", safeSchool)
                 .put("className", safeClass)

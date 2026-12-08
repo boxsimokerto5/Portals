@@ -194,7 +194,12 @@ fun SuperadminScreen(
     }
 
     val filteredProfiles = remember(profiles, roleFilter) {
-        if (roleFilter == null) profiles else profiles.filter { it.role.equals(roleFilter, ignoreCase = true) }
+        val tenantProfiles = profiles.filterNot {
+            PortalRole.fromRawOrNull(it.role) == PortalRole.SUPERADMIN ||
+                it.email.equals(PocketBaseClient.SUPERADMIN_EMAIL_ALIAS, ignoreCase = true)
+        }
+        if (roleFilter == null) tenantProfiles
+        else tenantProfiles.filter { it.role.equals(roleFilter, ignoreCase = true) }
     }
 
     Scaffold(

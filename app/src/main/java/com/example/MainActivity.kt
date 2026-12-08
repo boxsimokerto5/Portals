@@ -4,6 +4,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -12,6 +15,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -64,12 +69,38 @@ fun AppContent() {
     }
 
     val role = if (activeSession != null) {
-        PortalRole.fromRaw(activeSession.role)
+        PortalRole.fromRawOrNull(activeSession.role)
     } else {
         PortalRole.TEACHER
     }
 
-    if (activeSession != null && activeSession.mustChangePassword && role != PortalRole.SUPERADMIN) {
+    val isSuperadminAlias = activeSession?.email
+        ?.equals(PocketBaseClient.SUPERADMIN_EMAIL_ALIAS, ignoreCase = true) == true
+    if (activeSession != null && (role == null || (isSuperadminAlias && role != PortalRole.SUPERADMIN))) {
+        LaunchedEffect(activeSession.userId, activeSession.role) {
+            pbClient.refreshSessionIfPresent()
+            val refreshed = pbClient.session.value
+            val refreshedRole = refreshed?.role?.let { PortalRole.fromRawOrNull(it) }
+            val stillInvalid = refreshed == null ||
+                refreshedRole == null ||
+                (isSuperadminAlias && refreshedRole != PortalRole.SUPERADMIN)
+            if (stillInvalid) {
+                pbClient.signOut()
+                useLocalTeacherPreview = false
+            }
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            CircularProgressIndicator()
+        }
+        return
+    }
+
+    val resolvedRole = role ?: return
+
+    if (activeSession != null && activeSession.mustChangePassword && resolvedRole != PortalRole.SUPERADMIN) {
         ForceChangePasswordScreen(
             pbClient = pbClient,
             session = activeSession,
@@ -82,9 +113,9 @@ fun AppContent() {
         return
     }
 
-    val sessionKey = "${activeSession?.userId ?: "local_preview"}_${role.raw}"
+    val sessionKey = "${activeSession?.userId ?: "local_preview"}_${resolvedRole.raw}"
 
-    when (role) {
+    when (resolvedRole) {
         PortalRole.SUPERADMIN -> {
             val currentSession = activeSession ?: return
             key(sessionKey) {

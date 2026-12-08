@@ -204,7 +204,8 @@ class MultiTenantRepository(
         val newUserId = pb.createManagedUserAccount(
             email = reg.adminEmail,
             password = generatedPassword,
-            displayName = reg.adminName
+            displayName = reg.adminName,
+            portalRole = PortalRole.SCHOOL_ADMIN
         )
 
         val schoolBody = JSONObject()
@@ -825,7 +826,8 @@ class MultiTenantRepository(
         val newUserId = pb.createManagedUserAccount(
             email = resolvedEmail,
             password = resolvedPassword,
-            displayName = cleanName
+            displayName = cleanName,
+            portalRole = PortalRole.TEACHER
         )
 
         val profileBody = JSONObject()
@@ -978,7 +980,8 @@ class MultiTenantRepository(
         val parentUserId = pb.createManagedUserAccount(
             email = resolvedEmail,
             password = resolvedPassword,
-            displayName = cleanParent
+            displayName = cleanParent,
+            portalRole = PortalRole.PARENT
         )
 
         val profileBody = JSONObject()
