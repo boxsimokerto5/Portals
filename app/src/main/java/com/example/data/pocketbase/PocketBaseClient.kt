@@ -335,7 +335,7 @@ class PocketBaseClient(
         val effectiveSchoolObj = schoolObj ?: ownedSchool
         if (effectiveSchoolObj != null && !effectiveSchoolObj.optBoolean("active", true)) {
             saveSession(null)
-            throw PocketBaseException(403, "Sekolah Anda sedang dinonaktifkan oleh Superadmin.")
+            throw PocketBaseException(403, "Sekolah Anda sedang disuspend / dinonaktifkan oleh Superadmin.")
         }
 
         // 4. Check linked student (for parent role verification)
@@ -353,6 +353,26 @@ class PocketBaseClient(
                 res.optJSONArray("items")?.optJSONObject(0)
             }.getOrNull()
         } else null
+
+        val childSchoolObj = if (effectiveSchoolObj == null && childStudent != null) {
+            val childSchoolId = childStudent.optString("schoolId", "").trim()
+            if (childSchoolId.isNotBlank()) {
+                runCatching {
+                    val sRes = listRecords(
+                        collection = "schools",
+                        filter = "id='${escapeFilter(childSchoolId)}'",
+                        perPage = 1,
+                        authTokenOverride = authToken
+                    )
+                    sRes.optJSONArray("items")?.optJSONObject(0)
+                }.getOrNull()
+            } else null
+        } else null
+
+        if (childSchoolObj != null && !childSchoolObj.optBoolean("active", true)) {
+            saveSession(null)
+            throw PocketBaseException(403, "Sekolah Anda sedang disuspend / dinonaktifkan oleh Superadmin.")
+        }
 
         // 5. Strict, fail-closed authoritative resolution (zero default fallback to TEACHER)
         val resolvedRole = resolveAuthoritativeRole(

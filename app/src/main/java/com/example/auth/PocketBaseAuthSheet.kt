@@ -201,7 +201,7 @@ fun PocketBaseAuthSheet(
                 value = emailOrUsername,
                 onValueChange = { emailOrUsername = it; errorMessage = null },
                 label = { Text("Username atau Email") },
-                placeholder = { Text("superadmin / guru@sekolah.sch.id") },
+                placeholder = { Text("superadmin / guru.nama.1 / email") },
                 leadingIcon = { Icon(Icons.Filled.Email, contentDescription = null) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(

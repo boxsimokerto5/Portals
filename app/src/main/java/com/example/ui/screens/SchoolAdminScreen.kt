@@ -17,14 +17,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Badge
@@ -43,7 +41,6 @@ import androidx.compose.material.icons.filled.LockReset
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Print
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.TrendingUp
@@ -77,7 +74,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -86,6 +82,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.csv.SchoolCsvHelper
 import com.example.data.export.SchoolLetterheadStore
 import com.example.data.export.SchoolSubjectsStore
 import com.example.data.model.AttendanceRecord
@@ -107,10 +104,7 @@ import com.example.ui.components.PortalModalBottomSheet
 import com.example.ui.components.StatusPill
 import com.example.ui.components.StudentAvatar
 import com.example.ui.components.formatRupiah
-import com.example.ui.theme.EmeraldBright
 import com.example.ui.theme.JetBrainsMonoFamily
-import com.example.ui.theme.StarPillBg
-import com.example.ui.theme.StarPillText
 import com.example.ui.theme.StatusAlpha
 import com.example.ui.theme.StatusHadir
 import com.example.ui.theme.StatusHadirBg
@@ -394,83 +388,26 @@ fun SchoolAdminScreen(
             contentAlignment = Alignment.TopCenter,
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
+                .background(Color(0xFFFDFCFB))
                 .padding(innerPadding)
         ) {
             LazyColumn(
                 contentPadding = PaddingValues(bottom = 96.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier
                     .widthIn(max = 900.dp)
                     .fillMaxSize()
             ) {
-                // Header
+                // Emerald-to-Amber Curved Hero Header
                 item {
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(195.dp)
-                                .background(
-                                    Brush.verticalGradient(
-                                        0.0f to Color(0xFF006629),
-                                        0.6f to MaterialTheme.colorScheme.primary,
-                                        1.0f to EmeraldBright.copy(alpha = 0.35f)
-                                    )
-                                )
-                        )
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .statusBarsPadding()
-                                .padding(horizontal = 16.dp, vertical = 14.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        StatusPill("ADMIN SEKOLAH", StarPillText, StarPillBg)
-                                        StatusPill(school.schoolCode.ifBlank { session.schoolCode }, Color(0xFF065F46), Color(0xFFD1FAE5))
-                                    }
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Text(
-                                        text = school.name.ifBlank { "Portal Sekolah" },
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "Admin: ${session.displayName} • ${session.email}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFFD1FAE5),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    IconButton(onClick = { scope.launch { reloadSchoolData() } }) {
-                                        Icon(Icons.Filled.Refresh, contentDescription = "Muat ulang", tint = Color.White)
-                                    }
-                                    IconButton(onClick = { showSignOutDialog = true }) {
-                                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Keluar", tint = Color.White)
-                                    }
-                                }
-                            }
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                SchoolMetricPill("Kelas", "${classes.size}", Modifier.weight(1f).clickable { activeTab = SchoolAdminTab.CLASSES })
-                                SchoolMetricPill("Guru", "${teachers.size}", Modifier.weight(1f).clickable { activeTab = SchoolAdminTab.TEACHERS })
-                                SchoolMetricPill("Siswa", "${students.size}", Modifier.weight(1f).clickable { activeTab = SchoolAdminTab.STUDENTS_PARENTS })
-                                SchoolMetricPill("Wali", "${parents.size}", Modifier.weight(1f).clickable { activeTab = SchoolAdminTab.STUDENTS_PARENTS })
-                            }
-                        }
-                    }
+                    SchoolAdminHeroHeader(
+                        school = school,
+                        session = session,
+                        classesCount = classes.size,
+                        studentsCount = students.size,
+                        onRefresh = { scope.launch { reloadSchoolData() } },
+                        onSignOutClick = { showSignOutDialog = true }
+                    )
                     if (isLoading) {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
@@ -478,6 +415,52 @@ fun SchoolAdminScreen(
 
                 when (activeTab) {
                     SchoolAdminTab.OVERVIEW -> {
+                        item {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            ) {
+                                SchoolAdminNoticeBanner(
+                                    school = school,
+                                    totals = monitoringTotals,
+                                    selectedDateKey = selectedDateKey,
+                                    onEditKopClick = { showEditSchoolSheet = true }
+                                )
+
+                                SchoolAdminSummaryCard(
+                                    classesCount = classes.size,
+                                    teachersCount = teachers.size,
+                                    studentsCount = students.size,
+                                    parentsCount = parents.size,
+                                    totals = monitoringTotals,
+                                    onOpenClasses = { activeTab = SchoolAdminTab.CLASSES },
+                                    onOpenTeachers = { activeTab = SchoolAdminTab.TEACHERS },
+                                    onOpenStudentsParents = { activeTab = SchoolAdminTab.STUDENTS_PARENTS }
+                                )
+
+                                SchoolAdminPastelMenuGrid(
+                                    teachersCount = teachers.size,
+                                    classesCount = classes.size,
+                                    activeSubjectsCount = subjects.count { it.active },
+                                    officialEventsCount = officialCalendarEvents.size,
+                                    onCreateTeacher = { showCreateTeacherSheet = true },
+                                    onUploadTeachersCsv = { showCsvTeachersSheet = true },
+                                    onCreateClass = {
+                                        editingClass = null
+                                        showClassFormSheet = true
+                                    },
+                                    onUploadStudentsCsv = { showCsvStudentsSheet = true },
+                                    onOpenPromotion = {
+                                        promotionInitialClass = null
+                                        showPromotionSheet = true
+                                    },
+                                    onOpenSubjects = { showSubjectsSheet = true },
+                                    onOpenCalendar = { showOfficialCalendarSheet = true },
+                                    onOpenExportCenter = { openExportCenter(AdminExportCategory.ATTENDANCE_MONTHLY) }
+                                )
+                            }
+                        }
+
                         item {
                             PrincipalMonitoringSection(
                                 schoolName = school.name.ifBlank { session.schoolName.ifBlank { "Sekolah" } },
@@ -490,125 +473,17 @@ fun SchoolAdminScreen(
                                 onShowFeedback = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
                             )
                         }
+
                         item {
                             Column(
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
                                 modifier = Modifier.padding(horizontal = 16.dp)
                             ) {
-                                Text(
-                                    text = "Aksi Pengelolaan Sekolah",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                    Button(
-                                        onClick = { showCreateTeacherSheet = true },
-                                        modifier = Modifier.weight(1f).heightIn(min = 50.dp)
-                                    ) {
-                                        Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("+ Akun Guru", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
-                                    OutlinedButton(
-                                        onClick = {
-                                            editingClass = null
-                                            showClassFormSheet = true
-                                        },
-                                        modifier = Modifier.weight(1f).heightIn(min = 50.dp)
-                                    ) {
-                                        Icon(Icons.Filled.Class, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("+ Buat Kelas", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
-                                }
-
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                    OutlinedButton(
-                                        onClick = { showCsvTeachersSheet = true },
-                                        modifier = Modifier.weight(1f).heightIn(min = 50.dp)
-                                    ) {
-                                        Icon(Icons.Filled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Upload CSV Guru", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
-                                    OutlinedButton(
-                                        onClick = { showCsvStudentsSheet = true },
-                                        modifier = Modifier.weight(1f).heightIn(min = 50.dp)
-                                    ) {
-                                        Icon(Icons.Filled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Upload CSV Siswa", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
-                                }
-
-                                OutlinedButton(
-                                    onClick = {
-                                        promotionInitialClass = null
-                                        showPromotionSheet = true
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 50.dp)
-                                        .testTag("adm_overview_promotion_btn")
-                                ) {
-                                    Icon(Icons.Filled.TrendingUp, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Kenaikan Kelas & Pergantian Tahun Ajaran")
-                                }
-
-                                OutlinedButton(
-                                    onClick = { showOfficialCalendarSheet = true },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 50.dp)
-                                        .testTag("adm_overview_calendar_btn")
-                                ) {
-                                    Icon(Icons.Filled.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = if (officialCalendarEvents.isEmpty()) {
-                                            "Kalender Akademik Resmi Sekolah"
-                                        } else {
-                                            "Kalender Akademik Resmi (${officialCalendarEvents.size})"
-                                        }
-                                    )
-                                }
-
-                                OutlinedButton(
-                                    onClick = { showSubjectsSheet = true },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 50.dp)
-                                        .testTag("adm_overview_subjects_btn")
-                                ) {
-                                    Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    val activeSubjCount = subjects.count { it.active }
-                                    Text(
-                                        text = if (activeSubjCount == 0) {
-                                            "Master Mata Pelajaran & KKM Sekolah"
-                                        } else {
-                                            "Master Mata Pelajaran & KKM ($activeSubjCount Aktif)"
-                                        }
-                                    )
-                                }
-
-                                Button(
-                                    onClick = { openExportCenter(AdminExportCategory.ATTENDANCE_MONTHLY) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 50.dp)
-                                        .testTag("adm_overview_export_btn")
-                                ) {
-                                    Icon(Icons.Filled.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Ekspor Laporan PDF Ber-Kop & Excel CSV")
-                                }
-
                                 Card(
-                                    shape = RoundedCornerShape(20.dp),
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    shape = RoundedCornerShape(22.dp),
+                                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                                    border = BorderStroke(1.dp, Color(0xFFE6ECE8)),
+                                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Column(
@@ -664,9 +539,9 @@ fun SchoolAdminScreen(
                                 }
 
                                 Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = StatusHadirBg.copy(alpha = 0.65f),
-                                    border = BorderStroke(1.dp, StatusHadir.copy(alpha = 0.25f)),
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = Color(0xFFECFDF5),
+                                    border = BorderStroke(1.dp, Color(0xFFA7F3D0)),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(14.dp)) {
@@ -674,12 +549,12 @@ fun SchoolAdminScreen(
                                             text = "Alur Pengelolaan Admin Sekolah",
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.Bold,
-                                            color = StatusHadir
+                                            color = Color(0xFF047857)
                                         )
                                         Text(
-                                            text = "1. Tambah atau Upload CSV Guru — sistem otomatis membuat akun & password untuk langsung dikirim ke WA Guru.\n2. Upload CSV Siswa & Wali (atau tambah satuan) — otomatis membuat akun Wali Murid yang tertaut ke anak.\n3. Buka tab Kelas untuk mengatur Wali Kelas dan memasukkan daftar siswa ke masing-masing kelas.",
+                                            text = "1. Tambah atau Upload CSV Guru — sistem otomatis membuat username pendek (guru.nama.1) & password untuk langsung dikirim ke WA Guru.\n2. Upload CSV Siswa & Wali (atau tambah satuan) — otomatis membuat akun Wali Murid yang tertaut ke anak.\n3. Buka tab Kelas untuk mengatur Wali Kelas dan memasukkan daftar siswa ke masing-masing kelas.",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurface
+                                            color = Color(0xFF064E3B)
                                         )
                                     }
                                 }
@@ -931,12 +806,13 @@ fun SchoolAdminScreen(
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                                 teacher.email?.let { mail ->
+                                                    val loginDisplay = SchoolCsvHelper.formatDisplayLoginHandle(mail)
                                                     Row(
                                                         verticalAlignment = Alignment.CenterVertically,
                                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                                     ) {
                                                         Text(
-                                                            text = mail,
+                                                            text = loginDisplay,
                                                             style = MaterialTheme.typography.labelSmall,
                                                             color = MaterialTheme.colorScheme.primary,
                                                             modifier = Modifier.weight(1f, fill = false),
@@ -945,13 +821,13 @@ fun SchoolAdminScreen(
                                                         )
                                                         Icon(
                                                             imageVector = Icons.Filled.ContentCopy,
-                                                            contentDescription = "Salin email guru",
+                                                            contentDescription = "Salin username guru",
                                                             tint = MaterialTheme.colorScheme.primary,
                                                             modifier = Modifier
                                                                 .size(14.dp)
                                                                 .clickable {
-                                                                    clipboardManager.setText(AnnotatedString(mail))
-                                                                    scope.launch { snackbarHostState.showSnackbar("Email guru disalin.") }
+                                                                    clipboardManager.setText(AnnotatedString(loginDisplay))
+                                                                    scope.launch { snackbarHostState.showSnackbar("Username login guru disalin.") }
                                                                 }
                                                         )
                                                     }
@@ -2213,21 +2089,6 @@ fun SchoolAdminScreen(
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                 ) { Text("Keluar") }
             }
-        }
-    }
-}
-
-@Composable
-private fun SchoolMetricPill(label: String, value: String, modifier: Modifier = Modifier) {
-    Surface(shape = RoundedCornerShape(14.dp), color = Color.White.copy(alpha = 0.94f), modifier = modifier) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp)) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMonoFamily),
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Text(label, style = MaterialTheme.typography.labelSmall, color = Color(0xFF334155), maxLines = 1)
         }
     }
 }

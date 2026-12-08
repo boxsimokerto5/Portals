@@ -533,7 +533,7 @@
     "viewRule": "@request.auth.id != \"\" && (userId = @request.auth.id || parentUserId = @request.auth.id || schoolId.ownerId = @request.auth.id || @collection.app_superadmins.userId ?= @request.auth.id)",
     "createRule": "@request.auth.id != \"\" && schoolId != \"\" && (schoolId.ownerId = @request.auth.id || (@request.body.userId = @request.auth.id && schoolId.teacher_profiles_via_schoolId.userId ?= @request.auth.id))",
     "updateRule": "@request.auth.id != \"\" && (userId = @request.auth.id || schoolId.ownerId = @request.auth.id)",
-    "deleteRule": "@request.auth.id != \"\" && (userId = @request.auth.id || schoolId.ownerId = @request.auth.id)",
+    "deleteRule": "@request.auth.id != \"\" && (userId = @request.auth.id || schoolId.ownerId = @request.auth.id || @collection.app_superadmins.userId ?= @request.auth.id)",
     "indexes": [
       "CREATE INDEX idx_students_user ON students (userId)",
       "CREATE INDEX idx_students_school ON students (schoolCode)",
@@ -716,11 +716,11 @@
     "name": "attendance",
     "type": "base",
     "system": false,
-    "listRule": "@request.auth.id != \"\" && (userId = @request.auth.id || studentId.parentUserId = @request.auth.id || schoolId.ownerId = @request.auth.id)",
-    "viewRule": "@request.auth.id != \"\" && (userId = @request.auth.id || studentId.parentUserId = @request.auth.id || schoolId.ownerId = @request.auth.id)",
+    "listRule": "@request.auth.id != \"\" && (userId = @request.auth.id || studentId.parentUserId = @request.auth.id || schoolId.ownerId = @request.auth.id || @collection.app_superadmins.userId ?= @request.auth.id)",
+    "viewRule": "@request.auth.id != \"\" && (userId = @request.auth.id || studentId.parentUserId = @request.auth.id || schoolId.ownerId = @request.auth.id || @collection.app_superadmins.userId ?= @request.auth.id)",
     "createRule": "@request.auth.id != \"\" && schoolId != \"\" && studentId.schoolId = schoolId && (schoolId.ownerId = @request.auth.id || (@request.body.userId = @request.auth.id && studentId.userId = @request.auth.id && schoolId.teacher_profiles_via_schoolId.userId ?= @request.auth.id))",
     "updateRule": "@request.auth.id != \"\" && (userId = @request.auth.id || schoolId.ownerId = @request.auth.id)",
-    "deleteRule": "@request.auth.id != \"\" && (userId = @request.auth.id || schoolId.ownerId = @request.auth.id)",
+    "deleteRule": "@request.auth.id != \"\" && (userId = @request.auth.id || schoolId.ownerId = @request.auth.id || @collection.app_superadmins.userId ?= @request.auth.id)",
     "indexes": [
       "CREATE UNIQUE INDEX idx_attendance_user_date_student ON attendance (userId, dateKey, studentId)"
     ],
@@ -861,11 +861,11 @@
     "name": "grades",
     "type": "base",
     "system": false,
-    "listRule": "@request.auth.id != \"\" && (userId = @request.auth.id || studentId.parentUserId = @request.auth.id || schoolId.ownerId = @request.auth.id)",
-    "viewRule": "@request.auth.id != \"\" && (userId = @request.auth.id || studentId.parentUserId = @request.auth.id || schoolId.ownerId = @request.auth.id)",
+    "listRule": "@request.auth.id != \"\" && (userId = @request.auth.id || studentId.parentUserId = @request.auth.id || schoolId.ownerId = @request.auth.id || @collection.app_superadmins.userId ?= @request.auth.id)",
+    "viewRule": "@request.auth.id != \"\" && (userId = @request.auth.id || studentId.parentUserId = @request.auth.id || schoolId.ownerId = @request.auth.id || @collection.app_superadmins.userId ?= @request.auth.id)",
     "createRule": "@request.auth.id != \"\" && schoolId != \"\" && studentId.schoolId = schoolId && (schoolId.ownerId = @request.auth.id || (@request.body.userId = @request.auth.id && studentId.userId = @request.auth.id && schoolId.teacher_profiles_via_schoolId.userId ?= @request.auth.id))",
     "updateRule": "@request.auth.id != \"\" && (userId = @request.auth.id || schoolId.ownerId = @request.auth.id)",
-    "deleteRule": "@request.auth.id != \"\" && (userId = @request.auth.id || schoolId.ownerId = @request.auth.id)",
+    "deleteRule": "@request.auth.id != \"\" && (userId = @request.auth.id || schoolId.ownerId = @request.auth.id || @collection.app_superadmins.userId ?= @request.auth.id)",
     "indexes": [
       "CREATE INDEX idx_grades_user ON grades (userId)",
       "CREATE INDEX idx_grades_student ON grades (studentId)"
@@ -1031,11 +1031,11 @@
     "name": "savings",
     "type": "base",
     "system": false,
-    "listRule": "@request.auth.id != \"\" && (userId = @request.auth.id || studentId.parentUserId = @request.auth.id || schoolId.ownerId = @request.auth.id)",
-    "viewRule": "@request.auth.id != \"\" && (userId = @request.auth.id || studentId.parentUserId = @request.auth.id || schoolId.ownerId = @request.auth.id)",
+    "listRule": "@request.auth.id != \"\" && (userId = @request.auth.id || studentId.parentUserId = @request.auth.id || schoolId.ownerId = @request.auth.id || @collection.app_superadmins.userId ?= @request.auth.id)",
+    "viewRule": "@request.auth.id != \"\" && (userId = @request.auth.id || studentId.parentUserId = @request.auth.id || schoolId.ownerId = @request.auth.id || @collection.app_superadmins.userId ?= @request.auth.id)",
     "createRule": "@request.auth.id != \"\" && schoolId != \"\" && studentId.schoolId = schoolId && (schoolId.ownerId = @request.auth.id || (@request.body.userId = @request.auth.id && studentId.userId = @request.auth.id && schoolId.teacher_profiles_via_schoolId.userId ?= @request.auth.id))",
     "updateRule": "@request.auth.id != \"\" && (userId = @request.auth.id || schoolId.ownerId = @request.auth.id)",
-    "deleteRule": "@request.auth.id != \"\" && (userId = @request.auth.id || schoolId.ownerId = @request.auth.id)",
+    "deleteRule": "@request.auth.id != \"\" && (userId = @request.auth.id || schoolId.ownerId = @request.auth.id || @collection.app_superadmins.userId ?= @request.auth.id)",
     "indexes": [
       "CREATE INDEX idx_savings_user ON savings (userId)",
       "CREATE INDEX idx_savings_student ON savings (studentId)"
@@ -1175,11 +1175,11 @@
     "name": "liaison_notes",
     "type": "base",
     "system": false,
-    "listRule": "@request.auth.id != \"\" && (userId = @request.auth.id || schoolId.ownerId = @request.auth.id || userId.students_via_userId.parentUserId ?= @request.auth.id)",
-    "viewRule": "@request.auth.id != \"\" && (userId = @request.auth.id || schoolId.ownerId = @request.auth.id || userId.students_via_userId.parentUserId ?= @request.auth.id)",
+    "listRule": "@request.auth.id != \"\" && (userId = @request.auth.id || schoolId.ownerId = @request.auth.id || userId.students_via_userId.parentUserId ?= @request.auth.id || @collection.app_superadmins.userId ?= @request.auth.id)",
+    "viewRule": "@request.auth.id != \"\" && (userId = @request.auth.id || schoolId.ownerId = @request.auth.id || userId.students_via_userId.parentUserId ?= @request.auth.id || @collection.app_superadmins.userId ?= @request.auth.id)",
     "createRule": "@request.auth.id != \"\" && schoolId != \"\" && (schoolId.ownerId = @request.auth.id || (@request.body.userId = @request.auth.id && schoolId.teacher_profiles_via_schoolId.userId ?= @request.auth.id))",
     "updateRule": "@request.auth.id != \"\" && (userId = @request.auth.id || schoolId.ownerId = @request.auth.id || userId.students_via_userId.parentUserId ?= @request.auth.id)",
-    "deleteRule": "@request.auth.id != \"\" && (userId = @request.auth.id || schoolId.ownerId = @request.auth.id)",
+    "deleteRule": "@request.auth.id != \"\" && (userId = @request.auth.id || schoolId.ownerId = @request.auth.id || @collection.app_superadmins.userId ?= @request.auth.id)",
     "indexes": [
       "CREATE INDEX idx_liaison_user ON liaison_notes (userId)"
     ],
@@ -1330,11 +1330,11 @@
     "name": "calendar_notes",
     "type": "base",
     "system": false,
-    "listRule": "@request.auth.id != \"\" && (userId = @request.auth.id || schoolId.ownerId = @request.auth.id || ((isOfficial = true || userId = schoolId.ownerId) && (schoolId.teacher_profiles_via_schoolId.userId ?= @request.auth.id || schoolId.students_via_schoolId.parentUserId ?= @request.auth.id)) || userId.students_via_userId.parentUserId ?= @request.auth.id)",
-    "viewRule": "@request.auth.id != \"\" && (userId = @request.auth.id || schoolId.ownerId = @request.auth.id || ((isOfficial = true || userId = schoolId.ownerId) && (schoolId.teacher_profiles_via_schoolId.userId ?= @request.auth.id || schoolId.students_via_schoolId.parentUserId ?= @request.auth.id)) || userId.students_via_userId.parentUserId ?= @request.auth.id)",
+    "listRule": "@request.auth.id != \"\" && (userId = @request.auth.id || schoolId.ownerId = @request.auth.id || ((isOfficial = true || userId = schoolId.ownerId) && (schoolId.teacher_profiles_via_schoolId.userId ?= @request.auth.id || schoolId.students_via_schoolId.parentUserId ?= @request.auth.id)) || userId.students_via_userId.parentUserId ?= @request.auth.id || @collection.app_superadmins.userId ?= @request.auth.id)",
+    "viewRule": "@request.auth.id != \"\" && (userId = @request.auth.id || schoolId.ownerId = @request.auth.id || ((isOfficial = true || userId = schoolId.ownerId) && (schoolId.teacher_profiles_via_schoolId.userId ?= @request.auth.id || schoolId.students_via_schoolId.parentUserId ?= @request.auth.id)) || userId.students_via_userId.parentUserId ?= @request.auth.id || @collection.app_superadmins.userId ?= @request.auth.id)",
     "createRule": "@request.auth.id != \"\" && schoolId != \"\" && (schoolId.ownerId = @request.auth.id || (@request.body.userId = @request.auth.id && schoolId.teacher_profiles_via_schoolId.userId ?= @request.auth.id))",
     "updateRule": "@request.auth.id != \"\" && (userId = @request.auth.id || schoolId.ownerId = @request.auth.id)",
-    "deleteRule": "@request.auth.id != \"\" && (userId = @request.auth.id || schoolId.ownerId = @request.auth.id)",
+    "deleteRule": "@request.auth.id != \"\" && (userId = @request.auth.id || schoolId.ownerId = @request.auth.id || @collection.app_superadmins.userId ?= @request.auth.id)",
     "indexes": [
       "CREATE INDEX idx_calendar_user_date ON calendar_notes (userId, dateKey)"
     ],
@@ -1480,11 +1480,11 @@
     "name": "chat_threads",
     "type": "base",
     "system": false,
-    "listRule": "@request.auth.id != \"\" && (userId = @request.auth.id || studentId.parentUserId = @request.auth.id || schoolId.ownerId = @request.auth.id)",
-    "viewRule": "@request.auth.id != \"\" && (userId = @request.auth.id || studentId.parentUserId = @request.auth.id || schoolId.ownerId = @request.auth.id)",
+    "listRule": "@request.auth.id != \"\" && (userId = @request.auth.id || studentId.parentUserId = @request.auth.id || schoolId.ownerId = @request.auth.id || @collection.app_superadmins.userId ?= @request.auth.id)",
+    "viewRule": "@request.auth.id != \"\" && (userId = @request.auth.id || studentId.parentUserId = @request.auth.id || schoolId.ownerId = @request.auth.id || @collection.app_superadmins.userId ?= @request.auth.id)",
     "createRule": "@request.auth.id != \"\" && schoolId != \"\" && studentId.schoolId = schoolId && ((@request.body.userId = @request.auth.id && studentId.userId = @request.auth.id && schoolId.teacher_profiles_via_schoolId.userId ?= @request.auth.id) || schoolId.ownerId = @request.auth.id || (studentId.parentUserId = @request.auth.id && @request.body.userId = studentId.userId))",
     "updateRule": "@request.auth.id != \"\" && (userId = @request.auth.id || studentId.parentUserId = @request.auth.id || schoolId.ownerId = @request.auth.id)",
-    "deleteRule": "@request.auth.id != \"\" && (userId = @request.auth.id || schoolId.ownerId = @request.auth.id)",
+    "deleteRule": "@request.auth.id != \"\" && (userId = @request.auth.id || schoolId.ownerId = @request.auth.id || @collection.app_superadmins.userId ?= @request.auth.id)",
     "indexes": [
       "CREATE UNIQUE INDEX idx_threads_user_student ON chat_threads (userId, studentId)"
     ],
@@ -1623,11 +1623,11 @@
     "name": "chat_messages",
     "type": "base",
     "system": false,
-    "listRule": "@request.auth.id != \"\" && (userId = @request.auth.id || threadId.studentId.parentUserId = @request.auth.id || schoolId.ownerId = @request.auth.id)",
-    "viewRule": "@request.auth.id != \"\" && (userId = @request.auth.id || threadId.studentId.parentUserId = @request.auth.id || schoolId.ownerId = @request.auth.id)",
+    "listRule": "@request.auth.id != \"\" && (userId = @request.auth.id || threadId.studentId.parentUserId = @request.auth.id || schoolId.ownerId = @request.auth.id || @collection.app_superadmins.userId ?= @request.auth.id)",
+    "viewRule": "@request.auth.id != \"\" && (userId = @request.auth.id || threadId.studentId.parentUserId = @request.auth.id || schoolId.ownerId = @request.auth.id || @collection.app_superadmins.userId ?= @request.auth.id)",
     "createRule": "@request.auth.id != \"\" && schoolId != \"\" && schoolId = threadId.schoolId && ((@request.body.userId = @request.auth.id && threadId.userId = @request.auth.id) || (threadId.studentId.parentUserId = @request.auth.id && @request.body.userId = threadId.userId))",
     "updateRule": "@request.auth.id != \"\" && userId = @request.auth.id",
-    "deleteRule": "@request.auth.id != \"\" && userId = @request.auth.id",
+    "deleteRule": "@request.auth.id != \"\" && (userId = @request.auth.id || schoolId.ownerId = @request.auth.id || @collection.app_superadmins.userId ?= @request.auth.id)",
     "indexes": [
       "CREATE INDEX idx_messages_thread ON chat_messages (threadId)"
     ],

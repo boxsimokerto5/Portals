@@ -59,6 +59,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -77,7 +78,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -89,6 +89,7 @@ import androidx.compose.ui.unit.dp
 import com.example.auth.openWhatsAppWithText
 import com.example.data.model.ApprovedSchoolCredentials
 import com.example.data.model.BannerThemeStyle
+import com.example.data.model.GeneratedAccountCredential
 import com.example.data.model.PortalRole
 import com.example.data.model.RegistrationStatus
 import com.example.data.model.SchoolInfoBanner
@@ -103,10 +104,7 @@ import com.example.ui.components.DatabaseSyncBottomSheet
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.PortalModalBottomSheet
 import com.example.ui.components.StatusPill
-import com.example.ui.theme.EmeraldBright
 import com.example.ui.theme.JetBrainsMonoFamily
-import com.example.ui.theme.StarPillBg
-import com.example.ui.theme.StarPillText
 import com.example.ui.theme.StatusAlpha
 import com.example.ui.theme.StatusAlphaBg
 import com.example.ui.theme.StatusHadir
@@ -149,11 +147,21 @@ fun SuperadminScreen(
     var isLoading by remember { mutableStateOf(true) }
 
     var schoolQuery by remember { mutableStateOf("") }
+    var schoolActiveFilter by remember { mutableStateOf<Boolean?>(null) }
+    var accountQuery by remember { mutableStateOf("") }
     var proposalFilter by remember { mutableStateOf<RegistrationStatus?>(RegistrationStatus.PENDING) }
     var roleFilter by remember { mutableStateOf<String?>(null) }
     var busyRegId by remember { mutableStateOf<String?>(null) }
     var rejectTarget by remember { mutableStateOf<SchoolRegistration?>(null) }
     var approvedCredentials by remember { mutableStateOf<ApprovedSchoolCredentials?>(null) }
+    var recentCredsBySchoolId by remember { mutableStateOf<Map<String, GeneratedAccountCredential>>(emptyMap()) }
+    var recentCredsByUserId by remember { mutableStateOf<Map<String, GeneratedAccountCredential>>(emptyMap()) }
+    var controlSchoolTarget by remember { mutableStateOf<SchoolTenant?>(null) }
+    var suspendSchoolTarget by remember { mutableStateOf<SchoolTenant?>(null) }
+    var deleteSchoolTarget by remember { mutableStateOf<SchoolTenant?>(null) }
+    var controlProfileTarget by remember { mutableStateOf<TeacherProfile?>(null) }
+    var isSchoolActionBusy by remember { mutableStateOf(false) }
+    var isAccountResetBusy by remember { mutableStateOf(false) }
     var showCreateBannerSheet by remember { mutableStateOf(false) }
     var showDatabaseSyncSheet by remember { mutableStateOf(false) }
     var showSignOutDialog by remember { mutableStateOf(false) }
@@ -178,38 +186,60 @@ fun SuperadminScreen(
         registrations.count { RegistrationStatus.fromRaw(it.status) == RegistrationStatus.PENDING }
     }
 
+    val activeSchoolsCount = remember(schools) { schools.count { it.active } }
+    val suspendedSchoolsCount = remember(schools) { schools.count { !it.active } }
+
     val filteredProposals = remember(registrations, proposalFilter) {
         if (proposalFilter == null) registrations
         else registrations.filter { RegistrationStatus.fromRaw(it.status) == proposalFilter }
     }
 
-    val filteredSchools = remember(schools, schoolQuery) {
+    val filteredSchools = remember(schools, schoolQuery, schoolActiveFilter) {
         val q = schoolQuery.trim()
-        if (q.isEmpty()) schools
-        else schools.filter {
-            it.name.contains(q, ignoreCase = true) ||
-                it.schoolCode.contains(q, ignoreCase = true) ||
-                it.city.contains(q, ignoreCase = true)
+        schools.filter { school ->
+            val matchesStatus = schoolActiveFilter == null || school.active == schoolActiveFilter
+            val matchesQuery = q.isEmpty() ||
+                school.name.contains(q, ignoreCase = true) ||
+                school.schoolCode.contains(q, ignoreCase = true) ||
+                school.city.contains(q, ignoreCase = true)
+            matchesStatus && matchesQuery
         }
     }
 
-    val filteredProfiles = remember(profiles, roleFilter) {
+    val filteredProfiles = remember(profiles, roleFilter, accountQuery) {
+        val q = accountQuery.trim()
         val tenantProfiles = profiles.filterNot {
             PortalRole.fromRawOrNull(it.role) == PortalRole.SUPERADMIN ||
                 it.email.equals(PocketBaseClient.SUPERADMIN_EMAIL_ALIAS, ignoreCase = true)
         }
-        if (roleFilter == null) tenantProfiles
-        else tenantProfiles.filter { it.role.equals(roleFilter, ignoreCase = true) }
+        tenantProfiles.filter { prof ->
+            val matchesRole = roleFilter == null || prof.role.equals(roleFilter, ignoreCase = true)
+            val matchesQuery = q.isEmpty() ||
+                prof.displayName.contains(q, ignoreCase = true) ||
+                prof.schoolName.contains(q, ignoreCase = true) ||
+                prof.schoolCode.contains(q, ignoreCase = true) ||
+                (prof.email?.contains(q, ignoreCase = true) == true)
+            matchesRole && matchesQuery
+        }
     }
 
+    val navItemColors = NavigationBarItemDefaults.colors(
+        selectedIconColor = SaMintAccent,
+        selectedTextColor = SaMintAccent,
+        indicatorColor = SaMintPillBg,
+        unselectedIconColor = Color(0xFF64748B),
+        unselectedTextColor = Color(0xFF64748B)
+    )
+
     Scaffold(
+        containerColor = SuperadminSheetCreamBg,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             if (activeTab == SuperadminTab.BANNERS) {
                 FloatingActionButton(
                     onClick = { showCreateBannerSheet = true },
-                    containerColor = MaterialTheme.colorScheme.primary,
+                    containerColor = SaMintAccent,
                     contentColor = Color.White,
                     modifier = Modifier.testTag("sa_add_banner_fab")
                 ) {
@@ -218,21 +248,27 @@ fun SuperadminScreen(
             }
         },
         bottomBar = {
-            NavigationBar(modifier = Modifier.navigationBarsPadding()) {
+            NavigationBar(
+                containerColor = Color.White,
+                tonalElevation = 0.dp,
+                modifier = Modifier.navigationBarsPadding()
+            ) {
                 NavigationBarItem(
                     selected = activeTab == SuperadminTab.SCHOOLS,
                     onClick = { activeTab = SuperadminTab.SCHOOLS },
+                    colors = navItemColors,
                     icon = { Icon(Icons.Filled.Apartment, contentDescription = "Sekolah") },
                     label = { Text(SuperadminTab.SCHOOLS.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 )
                 NavigationBarItem(
                     selected = activeTab == SuperadminTab.PROPOSALS,
                     onClick = { activeTab = SuperadminTab.PROPOSALS },
+                    colors = navItemColors,
                     icon = {
                         BadgedBox(
                             badge = {
                                 if (pendingProposalsCount > 0) {
-                                    Badge(containerColor = StatusAlpha, contentColor = Color.White) {
+                                    Badge(containerColor = SaRoseAccent, contentColor = Color.White) {
                                         Text("$pendingProposalsCount")
                                     }
                                 }
@@ -247,18 +283,21 @@ fun SuperadminScreen(
                 NavigationBarItem(
                     selected = activeTab == SuperadminTab.BANNERS,
                     onClick = { activeTab = SuperadminTab.BANNERS },
+                    colors = navItemColors,
                     icon = { Icon(Icons.Filled.Campaign, contentDescription = "Pengumuman") },
                     label = { Text(SuperadminTab.BANNERS.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 )
                 NavigationBarItem(
                     selected = activeTab == SuperadminTab.ACCOUNTS,
                     onClick = { activeTab = SuperadminTab.ACCOUNTS },
+                    colors = navItemColors,
                     icon = { Icon(Icons.Filled.Groups, contentDescription = "Akun") },
                     label = { Text(SuperadminTab.ACCOUNTS.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 )
                 NavigationBarItem(
                     selected = activeTab == SuperadminTab.CODEBASE,
                     onClick = { activeTab = SuperadminTab.CODEBASE },
+                    colors = navItemColors,
                     icon = { Icon(Icons.Filled.Code, contentDescription = "Codebase") },
                     label = { Text(SuperadminTab.CODEBASE.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.testTag("sa_nav_codebase")
@@ -270,193 +309,137 @@ fun SuperadminScreen(
             contentAlignment = Alignment.TopCenter,
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .padding(innerPadding)
+                .background(SuperadminSheetCreamBg)
+                .padding(bottom = innerPadding.calculateBottomPadding())
         ) {
             LazyColumn(
-                contentPadding = PaddingValues(bottom = 90.dp),
+                contentPadding = PaddingValues(bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier
                     .widthIn(max = 900.dp)
                     .fillMaxSize()
             ) {
-                // Header
+                // Curved Emerald-to-Amber Hero Header matching School Admin aesthetic
                 item {
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(190.dp)
-                                .background(
-                                    Brush.verticalGradient(
-                                        0.0f to Color(0xFF006629),
-                                        0.6f to MaterialTheme.colorScheme.primary,
-                                        1.0f to EmeraldBright.copy(alpha = 0.35f)
-                                    )
-                                )
-                        )
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .statusBarsPadding()
-                                .padding(horizontal = 16.dp, vertical = 14.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    StatusPill(
-                                        text = "SUPERADMIN NASIONAL",
-                                        textColor = StarPillText,
-                                        backgroundColor = StarPillBg
-                                    )
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Text(
-                                        text = "Pusat Multi-Tenant Indonesia",
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = Color.White
-                                    )
-                                    Text(
-                                        text = "${session.email} • ${pbClient.baseUrl.removePrefix("https://")}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFFD1FAE5),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    IconButton(
-                                        onClick = { showDatabaseSyncSheet = true },
-                                        modifier = Modifier.testTag("sa_header_codebase_btn")
-                                    ) {
-                                        Icon(Icons.Filled.Code, contentDescription = "Menu Codebase & Sinkron Database", tint = Color.White)
-                                    }
-                                    IconButton(onClick = { scope.launch { reloadAll() } }) {
-                                        Icon(Icons.Filled.Refresh, contentDescription = "Muat ulang", tint = Color.White)
-                                    }
-                                    IconButton(onClick = { showSignOutDialog = true }) {
-                                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Keluar", tint = Color.White)
-                                    }
-                                }
-                            }
-
-                            // Summary Strip
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                SuperadminMetricChip("Sekolah", "${schools.size}", Modifier.weight(1f))
-                                SuperadminMetricChip(
-                                    label = "Usulan",
-                                    value = "$pendingProposalsCount",
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clickable { activeTab = SuperadminTab.PROPOSALS }
-                                )
-                                SuperadminMetricChip("Akun", "${profiles.size}", Modifier.weight(1f))
-                                SuperadminMetricChip("Siswa", "$totalStudents", Modifier.weight(1f))
-                            }
-                        }
-                    }
+                    SuperadminHeroHeader(
+                        session = session,
+                        serverUrl = pbClient.baseUrl,
+                        schoolsCount = schools.size,
+                        profilesCount = profiles.size,
+                        totalStudents = totalStudents,
+                        onOpenCodebase = { showDatabaseSyncSheet = true },
+                        onRefresh = { scope.launch { reloadAll() } },
+                        onSignOutClick = { showSignOutDialog = true }
+                    )
                     if (isLoading) {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        LinearProgressIndicator(
+                            color = SaMintAccent,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
 
                 when (activeTab) {
                     SuperadminTab.SCHOOLS -> {
                         item {
-                            OutlinedTextField(
-                                value = schoolQuery,
-                                onValueChange = { schoolQuery = it },
-                                label = { Text("Cari nama sekolah, kode, atau kota...") },
-                                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                                singleLine = true,
+                            SuperadminNoticeBanner(
+                                schoolsCount = schools.size,
+                                suspendedCount = suspendedSchoolsCount,
+                                pendingProposalsCount = pendingProposalsCount,
+                                onOpenProposals = { activeTab = SuperadminTab.PROPOSALS },
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                        }
+                        item {
+                            SuperadminSummaryCard(
+                                totalSchools = schools.size,
+                                activeSchools = activeSchoolsCount,
+                                suspendedSchools = suspendedSchoolsCount,
+                                pendingProposalsCount = pendingProposalsCount,
+                                totalAccounts = profiles.size,
+                                totalStudents = totalStudents,
+                                onOpenProposals = { activeTab = SuperadminTab.PROPOSALS },
+                                onSelectActiveFilter = { schoolActiveFilter = true },
+                                onSelectSuspendedFilter = { schoolActiveFilter = false },
+                                onOpenAccounts = { activeTab = SuperadminTab.ACCOUNTS },
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                        }
+                        item {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp)
-                            )
+                            ) {
+                                OutlinedTextField(
+                                    value = schoolQuery,
+                                    onValueChange = { schoolQuery = it },
+                                    label = { Text("Cari nama sekolah, kode, atau kota...") },
+                                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(16.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    listOf(
+                                        null to "Semua (${schools.size})",
+                                        true to "Aktif ($activeSchoolsCount)",
+                                        false to "Disuspend ($suspendedSchoolsCount)"
+                                    ).forEach { (statusVal, label) ->
+                                        FilterChip(
+                                            selected = schoolActiveFilter == statusVal,
+                                            onClick = { schoolActiveFilter = statusVal },
+                                            label = { Text(label, maxLines = 1) }
+                                        )
+                                    }
+                                }
+                            }
                         }
                         if (filteredSchools.isEmpty() && !isLoading) {
                             item {
                                 EmptyStatePanel(
                                     icon = Icons.Filled.School,
-                                    title = "Belum Ada Sekolah Terdaftar",
-                                    message = "Admin Sekolah dapat mendaftarkan sekolah langsung dari halaman Login.",
+                                    title = "Tidak Ada Sekolah Cocok",
+                                    message = if (schools.isEmpty()) {
+                                        "Admin Sekolah dapat mendaftarkan sekolah langsung dari halaman Login."
+                                    } else {
+                                        "Ubah kata kunci pencarian atau pilih filter status sekolah lain."
+                                    },
                                     modifier = Modifier.padding(horizontal = 16.dp)
                                 )
                             }
                         } else {
                             items(filteredSchools, key = { "sa_school_${it.id}" }) { school ->
-                                Card(
-                                    shape = RoundedCornerShape(18.dp),
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        modifier = Modifier.padding(14.dp)
-                                    ) {
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = if (school.active) StatusHadirBg else StatusAlphaBg,
-                                            modifier = Modifier.size(44.dp)
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    imageVector = Icons.Filled.Apartment,
-                                                    contentDescription = null,
-                                                    tint = if (school.active) StatusHadir else StatusAlpha
-                                                )
-                                            }
-                                        }
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = school.name,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            Text(
-                                                text = "Kode: ${school.schoolCode}" +
-                                                    (if (school.npsn.isNotBlank()) " • NPSN ${school.npsn}" else ""),
-                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                            if (school.city.isNotBlank() || school.province.isNotBlank()) {
-                                                Text(
-                                                    text = listOf(school.city, school.province).filter { it.isNotBlank() }.joinToString(", "),
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                        }
-                                        Switch(
-                                            checked = school.active,
-                                            onCheckedChange = { checked ->
-                                                scope.launch {
-                                                    repo.toggleSchoolActive(school.id, checked)
-                                                        .onSuccess {
-                                                            reloadAll()
-                                                            snackbarHostState.showSnackbar(
-                                                                if (checked) "${school.name} diaktifkan." else "${school.name} dinonaktifkan."
-                                                            )
-                                                        }
-                                                        .onFailure {
-                                                            snackbarHostState.showSnackbar(it.message ?: "Gagal memperbarui status sekolah.")
-                                                        }
-                                                }
-                                            }
-                                        )
-                                    }
+                                val adminInfo = remember(school, profiles, registrations) {
+                                    MultiTenantRepository.resolveSchoolAdminInfo(school, profiles, registrations)
                                 }
+                                val schoolProfiles = remember(school.id, profiles) {
+                                    profiles.filter { it.schoolId == school.id }
+                                }
+                                val teacherCount = schoolProfiles.count {
+                                    PortalRole.fromRawOrNull(it.role) == PortalRole.TEACHER
+                                }
+                                val parentCount = schoolProfiles.count {
+                                    PortalRole.fromRawOrNull(it.role) == PortalRole.PARENT
+                                }
+                                val hasCred = recentCredsBySchoolId.containsKey(school.id) ||
+                                    (adminInfo.userId.isNotBlank() && recentCredsByUserId.containsKey(adminInfo.userId))
+
+                                SuperadminSchoolControlCard(
+                                    school = school,
+                                    adminInfo = adminInfo,
+                                    teacherCount = teacherCount,
+                                    parentCount = parentCount,
+                                    hasSessionCredential = hasCred,
+                                    onOpenAccountControl = { controlSchoolTarget = school },
+                                    onToggleSuspendClick = { suspendSchoolTarget = school },
+                                    onDeleteClick = { deleteSchoolTarget = school },
+                                    modifier = Modifier.padding(horizontal = 16.dp)
+                                )
                             }
                         }
                     }
@@ -503,12 +486,12 @@ fun SuperadminScreen(
                                     RegistrationStatus.REJECTED -> Triple("Ditolak", StatusAlpha, StatusAlphaBg)
                                 }
                                 Card(
-                                    shape = RoundedCornerShape(18.dp),
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    shape = RoundedCornerShape(20.dp),
+                                    colors = CardDefaults.cardColors(containerColor = Color.White),
                                     border = BorderStroke(
                                         1.dp,
-                                        if (statusEnum == RegistrationStatus.PENDING) StatusSakit.copy(alpha = 0.45f)
-                                        else MaterialTheme.colorScheme.outlineVariant
+                                        if (statusEnum == RegistrationStatus.PENDING) SuperadminNoticeBorder.copy(alpha = 0.6f)
+                                        else SuperadminCardBorder
                                     ),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -615,6 +598,19 @@ fun SuperadminScreen(
                                                             busyRegId = reg.id
                                                             repo.approveSchoolRegistration(session.userId, reg)
                                                                 .onSuccess { creds ->
+                                                                    val cachedCred = GeneratedAccountCredential(
+                                                                        role = PortalRole.SCHOOL_ADMIN,
+                                                                        displayName = creds.registration.adminName,
+                                                                        email = creds.loginEmail,
+                                                                        password = creds.generatedPassword,
+                                                                        phone = creds.registration.adminPhone,
+                                                                        className = "Admin Sekolah",
+                                                                        schoolCode = creds.schoolCode
+                                                                    )
+                                                                    recentCredsBySchoolId = recentCredsBySchoolId + (creds.schoolId to cachedCred)
+                                                                    if (creds.registration.approvedUserId.isNotBlank()) {
+                                                                        recentCredsByUserId = recentCredsByUserId + (creds.registration.approvedUserId to cachedCred)
+                                                                    }
                                                                     approvedCredentials = creds
                                                                     reloadAll()
                                                                     snackbarHostState.showSnackbar("Akun ${creds.schoolCode} disetujui & dibuat!")
@@ -689,9 +685,9 @@ fun SuperadminScreen(
                         } else {
                             items(banners, key = { "sa_banner_${it.id}" }) { banner ->
                                 Card(
-                                    shape = RoundedCornerShape(18.dp),
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    shape = RoundedCornerShape(20.dp),
+                                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                                    border = BorderStroke(1.dp, SuperadminCardBorder),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 16.dp)
@@ -754,58 +750,130 @@ fun SuperadminScreen(
 
                     SuperadminTab.ACCOUNTS -> {
                         item {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp)
                             ) {
-                                listOf(
-                                    null to "Semua",
-                                    PortalRole.SCHOOL_ADMIN.raw to "Admin",
-                                    PortalRole.TEACHER.raw to "Guru",
-                                    PortalRole.PARENT.raw to "Wali"
-                                ).forEach { (roleVal, label) ->
-                                    FilterChip(
-                                        selected = roleFilter == roleVal,
-                                        onClick = { roleFilter = roleVal },
-                                        label = { Text(label) }
-                                    )
+                                OutlinedTextField(
+                                    value = accountQuery,
+                                    onValueChange = { accountQuery = it },
+                                    label = { Text("Cari nama akun, username/email, atau sekolah...") },
+                                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(16.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    listOf(
+                                        null to "Semua",
+                                        PortalRole.SCHOOL_ADMIN.raw to "Admin",
+                                        PortalRole.TEACHER.raw to "Guru",
+                                        PortalRole.PARENT.raw to "Wali"
+                                    ).forEach { (roleVal, label) ->
+                                        FilterChip(
+                                            selected = roleFilter == roleVal,
+                                            onClick = { roleFilter = roleVal },
+                                            label = { Text(label) }
+                                        )
+                                    }
                                 }
                             }
                         }
-                        items(filteredProfiles, key = { "sa_prof_${it.id}" }) { prof ->
-                            val roleEnum = PortalRole.fromRaw(prof.role)
-                            Card(
-                                shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.padding(14.dp)
+                        if (filteredProfiles.isEmpty() && !isLoading) {
+                            item {
+                                EmptyStatePanel(
+                                    icon = Icons.Filled.Groups,
+                                    title = "Belum Ada Akun Cocok",
+                                    message = "Tidak ada akun yang cocok dengan filter atau kata kunci pencarian.",
+                                    modifier = Modifier.padding(horizontal = 16.dp)
+                                )
+                            }
+                        } else {
+                            items(filteredProfiles, key = { "sa_prof_${it.id}" }) { prof ->
+                                val roleEnum = PortalRole.fromRaw(prof.role)
+                                val hasSessionPwd = recentCredsByUserId.containsKey(prof.userId) ||
+                                    (roleEnum == PortalRole.SCHOOL_ADMIN && recentCredsBySchoolId.containsKey(prof.schoolId))
+                                Card(
+                                    shape = RoundedCornerShape(20.dp),
+                                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                                    border = BorderStroke(1.dp, SuperadminCardBorder),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp)
                                 ) {
-                                    Icon(Icons.Filled.VerifiedUser, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(prof.displayName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                        Text(
-                                            text = "${roleEnum.label} • ${prof.schoolName} (${prof.schoolCode})",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        prof.email?.let {
-                                            Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.padding(14.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = SaMintBg,
+                                                modifier = Modifier.size(42.dp)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(Icons.Filled.VerifiedUser, contentDescription = null, tint = SaMintAccent)
+                                                }
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(prof.displayName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                                Text(
+                                                    text = "${roleEnum.label} • ${prof.schoolName} (${prof.schoolCode})",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = Color(0xFF475569)
+                                                )
+                                                prof.email?.let {
+                                                    Text(
+                                                        text = it,
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                                                        color = SaMintAccent
+                                                    )
+                                                }
+                                            }
+                                            StatusPill(
+                                                text = if (prof.active) "Aktif" else "Nonaktif",
+                                                textColor = if (prof.active) SaMintAccent else SaRoseAccent,
+                                                backgroundColor = if (prof.active) SaMintPillBg else SaRosePillBg
+                                            )
+                                        }
+
+                                        Row(
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            StatusPill(
+                                                text = when {
+                                                    hasSessionPwd -> "Sandi Tercatat Sesi Ini"
+                                                    prof.mustChangePassword -> "Sandi Awal"
+                                                    else -> "Sandi Mandiri"
+                                                },
+                                                textColor = if (hasSessionPwd) SaMintAccent else SaCreamAccent,
+                                                backgroundColor = if (hasSessionPwd) SaMintPillBg else SaCreamPillBg
+                                            )
+                                            Button(
+                                                onClick = { controlProfileTarget = prof },
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = SaMintBg,
+                                                    contentColor = SaMintAccent
+                                                ),
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier.heightIn(min = 48.dp)
+                                            ) {
+                                                Icon(Icons.Filled.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text("Atur Sandi", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                            }
                                         }
                                     }
-                                    StatusPill(
-                                        text = if (prof.active) "Aktif" else "Nonaktif",
-                                        textColor = if (prof.active) StatusHadir else StatusAlpha,
-                                        backgroundColor = if (prof.active) StatusHadirBg else StatusAlphaBg
-                                    )
                                 }
                             }
                         }
@@ -819,8 +887,8 @@ fun SuperadminScreen(
                             ) {
                                 Card(
                                     shape = RoundedCornerShape(20.dp),
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                                    border = BorderStroke(1.dp, SuperadminCardBorder),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Column(
@@ -833,11 +901,11 @@ fun SuperadminScreen(
                                         ) {
                                             Surface(
                                                 shape = RoundedCornerShape(12.dp),
-                                                color = StatusHadirBg,
+                                                color = SaMintBg,
                                                 modifier = Modifier.size(44.dp)
                                             ) {
                                                 Box(contentAlignment = Alignment.Center) {
-                                                    Icon(Icons.Filled.CloudSync, contentDescription = null, tint = StatusHadir)
+                                                    Icon(Icons.Filled.CloudSync, contentDescription = null, tint = SaMintAccent)
                                                 }
                                             }
                                             Column(modifier = Modifier.weight(1f)) {
@@ -849,7 +917,7 @@ fun SuperadminScreen(
                                                 Text(
                                                     text = pbClient.baseUrl,
                                                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
-                                                    color = MaterialTheme.colorScheme.primary
+                                                    color = SaMintAccent
                                                 )
                                             }
                                         }
@@ -857,11 +925,12 @@ fun SuperadminScreen(
                                         Text(
                                             text = "Masuk menggunakan akun Superuser PocketBase Anda melalui pop-up di bawah untuk membuat atau memperbarui seluruh koleksi tabel multi-tenant secara otomatis.",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = Color(0xFF475569)
                                         )
 
                                         Button(
                                             onClick = { showDatabaseSyncSheet = true },
+                                            colors = ButtonDefaults.buttonColors(containerColor = SaMintAccent),
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .heightIn(min = 52.dp)
@@ -884,9 +953,9 @@ fun SuperadminScreen(
 
                         items(schemaCollections, key = { "cb_col_${it.first}" }) { (colName, fieldCount) ->
                             Card(
-                                shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                shape = RoundedCornerShape(18.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color.White),
+                                border = BorderStroke(1.dp, SuperadminCardBorder),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp)
@@ -900,7 +969,7 @@ fun SuperadminScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        Icon(Icons.Filled.Storage, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                        Icon(Icons.Filled.Storage, contentDescription = null, tint = SaMintAccent)
                                         Text(
                                             text = colName,
                                             style = MaterialTheme.typography.titleSmall.copy(fontFamily = JetBrainsMonoFamily),
@@ -909,8 +978,8 @@ fun SuperadminScreen(
                                     }
                                     StatusPill(
                                         text = "$fieldCount field",
-                                        textColor = StatusHadir,
-                                        backgroundColor = StatusHadirBg
+                                        textColor = SaMintAccent,
+                                        backgroundColor = SaMintPillBg
                                     )
                                 }
                             }
@@ -1032,33 +1101,227 @@ fun SuperadminScreen(
             onDismiss = { approvedCredentials = null }
         )
     }
-}
 
-@Composable
-private fun SuperadminMetricChip(label: String, value: String, modifier: Modifier = Modifier) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = Color.White.copy(alpha = 0.94f),
-        modifier = modifier
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp)
-        ) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMonoFamily),
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = Color(0xFF334155),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+    controlSchoolTarget?.let { targetSchool ->
+        val adminInfo = remember(targetSchool, profiles, registrations) {
+            MultiTenantRepository.resolveSchoolAdminInfo(targetSchool, profiles, registrations)
         }
+        val cachedCred = recentCredsBySchoolId[targetSchool.id]
+            ?: adminInfo.userId.takeIf { it.isNotBlank() }?.let { recentCredsByUserId[it] }
+
+        AccountCredentialControlSheet(
+            title = "Akun & Sandi Admin Sekolah",
+            subtitle = "${targetSchool.name} (${targetSchool.schoolCode})",
+            role = PortalRole.SCHOOL_ADMIN,
+            displayName = adminInfo.displayName,
+            email = adminInfo.email,
+            phone = adminInfo.phone,
+            schoolCode = targetSchool.schoolCode,
+            mustChangePassword = adminInfo.mustChangePassword,
+            sessionCredential = cachedCred,
+            isBusy = isAccountResetBusy,
+            onResetPassword = { customPwd ->
+                scope.launch {
+                    isAccountResetBusy = true
+                    repo.resetSchoolAdminPasswordBySuperadmin(
+                        school = targetSchool,
+                        adminProfile = adminInfo.profile,
+                        customPassword = customPwd,
+                        emailFallback = adminInfo.email,
+                        phoneFallback = adminInfo.phone,
+                        displayNameFallback = adminInfo.displayName
+                    ).onSuccess { newCred ->
+                        recentCredsBySchoolId = recentCredsBySchoolId + (targetSchool.id to newCred)
+                        if (adminInfo.userId.isNotBlank()) {
+                            recentCredsByUserId = recentCredsByUserId + (adminInfo.userId to newCred)
+                        }
+                        reloadAll()
+                        snackbarHostState.showSnackbar("Kata sandi Admin ${targetSchool.name} berhasil diperbarui!")
+                    }.onFailure { err ->
+                        snackbarHostState.showSnackbar(err.message ?: "Gagal memperbarui kata sandi Admin.")
+                    }
+                    isAccountResetBusy = false
+                }
+            },
+            onSendEmailReset = {
+                scope.launch {
+                    isAccountResetBusy = true
+                    repo.sendManagedUserPasswordResetEmail(adminInfo.email)
+                        .onSuccess {
+                            snackbarHostState.showSnackbar("Tautan reset sandi dikirim ke ${adminInfo.email}.")
+                        }
+                        .onFailure { err ->
+                            snackbarHostState.showSnackbar(err.message ?: "Gagal mengirim email reset sandi.")
+                        }
+                    isAccountResetBusy = false
+                }
+            },
+            onCopyCredential = { pwd ->
+                val text = buildString {
+                    appendLine("Akun Admin Sekolah - ${targetSchool.name}")
+                    appendLine("Kode Sekolah: ${targetSchool.schoolCode}")
+                    if (adminInfo.email.isNotBlank()) appendLine("Username / Email: ${adminInfo.email}")
+                    if (pwd.isNotBlank()) appendLine("Password Baru: $pwd")
+                }
+                clipboardManager.setText(AnnotatedString(text))
+                scope.launch { snackbarHostState.showSnackbar("Info akun disalin ke papan klip.") }
+            },
+            onSendWhatsApp = { pwd ->
+                val waMsg = buildString {
+                    appendLine("*INFO AKUN ADMIN PORTAL SEKOLAH*")
+                    appendLine("Sekolah: ${targetSchool.name} (${targetSchool.schoolCode})")
+                    if (adminInfo.email.isNotBlank()) appendLine("Username / Email: ${adminInfo.email}")
+                    if (pwd.isNotBlank()) appendLine("Password Baru: $pwd")
+                    appendLine("Silakan login melalui aplikasi Portal Sekolah, lalu segera ganti kata sandi Anda di menu Profil.")
+                }
+                val opened = openWhatsAppWithText(context, adminInfo.phone, waMsg)
+                if (!opened) {
+                    scope.launch { snackbarHostState.showSnackbar("WhatsApp tidak ditemukan. Silakan gunakan tombol Salin.") }
+                }
+            },
+            onDismiss = { controlSchoolTarget = null }
+        )
+    }
+
+    controlProfileTarget?.let { targetProf ->
+        val roleEnum = PortalRole.fromRaw(targetProf.role)
+        val matchedSchool = schools.firstOrNull { it.id == targetProf.schoolId }
+            ?: SchoolTenant(id = targetProf.schoolId, schoolCode = targetProf.schoolCode, name = targetProf.schoolName)
+        val cachedCred = recentCredsByUserId[targetProf.userId]
+            ?: if (roleEnum == PortalRole.SCHOOL_ADMIN) recentCredsBySchoolId[targetProf.schoolId] else null
+
+        AccountCredentialControlSheet(
+            title = "Atur Sandi ${roleEnum.label}",
+            subtitle = "${targetProf.schoolName} (${targetProf.schoolCode})",
+            role = roleEnum,
+            displayName = targetProf.displayName,
+            email = targetProf.email.orEmpty(),
+            phone = targetProf.phone,
+            schoolCode = targetProf.schoolCode,
+            mustChangePassword = targetProf.mustChangePassword,
+            sessionCredential = cachedCred,
+            isBusy = isAccountResetBusy,
+            onResetPassword = { customPwd ->
+                scope.launch {
+                    isAccountResetBusy = true
+                    repo.resetManagedUserPassword(
+                        school = matchedSchool,
+                        targetProfile = targetProf,
+                        customPassword = customPwd
+                    ).onSuccess { newCred ->
+                        if (targetProf.userId.isNotBlank()) {
+                            recentCredsByUserId = recentCredsByUserId + (targetProf.userId to newCred)
+                        }
+                        if (roleEnum == PortalRole.SCHOOL_ADMIN && targetProf.schoolId.isNotBlank()) {
+                            recentCredsBySchoolId = recentCredsBySchoolId + (targetProf.schoolId to newCred)
+                        }
+                        reloadAll()
+                        snackbarHostState.showSnackbar("Kata sandi ${targetProf.displayName} berhasil diperbarui!")
+                    }.onFailure { err ->
+                        snackbarHostState.showSnackbar(err.message ?: "Gagal memperbarui kata sandi akun.")
+                    }
+                    isAccountResetBusy = false
+                }
+            },
+            onSendEmailReset = {
+                val targetEmail = targetProf.email.orEmpty()
+                if (targetEmail.isNotBlank()) {
+                    scope.launch {
+                        isAccountResetBusy = true
+                        repo.sendManagedUserPasswordResetEmail(targetEmail)
+                            .onSuccess {
+                                snackbarHostState.showSnackbar("Tautan reset dikirim ke $targetEmail.")
+                            }
+                            .onFailure { err ->
+                                snackbarHostState.showSnackbar(err.message ?: "Gagal mengirim email reset.")
+                            }
+                        isAccountResetBusy = false
+                    }
+                }
+            },
+            onCopyCredential = { pwd ->
+                val text = buildString {
+                    appendLine("Akun ${roleEnum.label} - ${targetProf.schoolName}")
+                    appendLine("Nama: ${targetProf.displayName}")
+                    if (!targetProf.email.isNullOrBlank()) appendLine("Username / Email: ${targetProf.email}")
+                    if (pwd.isNotBlank()) appendLine("Password Baru: $pwd")
+                }
+                clipboardManager.setText(AnnotatedString(text))
+                scope.launch { snackbarHostState.showSnackbar("Info akun disalin ke papan klip.") }
+            },
+            onSendWhatsApp = { pwd ->
+                val waMsg = buildString {
+                    appendLine("*INFO AKUN PORTAL SEKOLAH*")
+                    appendLine("Peran: ${roleEnum.label}")
+                    appendLine("Sekolah: ${targetProf.schoolName} (${targetProf.schoolCode})")
+                    if (!targetProf.email.isNullOrBlank()) appendLine("Username / Email: ${targetProf.email}")
+                    if (pwd.isNotBlank()) appendLine("Password Baru: $pwd")
+                    appendLine("Silakan login melalui aplikasi Portal Sekolah.")
+                }
+                val opened = openWhatsAppWithText(context, targetProf.phone, waMsg)
+                if (!opened) {
+                    scope.launch { snackbarHostState.showSnackbar("WhatsApp tidak ditemukan. Silakan gunakan tombol Salin.") }
+                }
+            },
+            onDismiss = { controlProfileTarget = null }
+        )
+    }
+
+    suspendSchoolTarget?.let { targetSchool ->
+        ConfirmSuspendSchoolSheet(
+            school = targetSchool,
+            isBusy = isSchoolActionBusy,
+            onDismiss = { if (!isSchoolActionBusy) suspendSchoolTarget = null },
+            onConfirm = { nextActive ->
+                scope.launch {
+                    isSchoolActionBusy = true
+                    repo.toggleSchoolActive(targetSchool.id, nextActive)
+                        .onSuccess {
+                            suspendSchoolTarget = null
+                            reloadAll()
+                            snackbarHostState.showSnackbar(
+                                if (nextActive) "${targetSchool.name} diaktifkan kembali."
+                                else "${targetSchool.name} disuspend sementara."
+                            )
+                        }
+                        .onFailure { err ->
+                            snackbarHostState.showSnackbar(err.message ?: "Gagal memperbarui status sekolah.")
+                        }
+                    isSchoolActionBusy = false
+                }
+            }
+        )
+    }
+
+    deleteSchoolTarget?.let { targetSchool ->
+        val schoolProfiles = remember(targetSchool.id, profiles) {
+            profiles.filter { it.schoolId == targetSchool.id }
+        }
+        ConfirmDeleteSchoolSheet(
+            school = targetSchool,
+            teacherCount = schoolProfiles.count { PortalRole.fromRawOrNull(it.role) == PortalRole.TEACHER },
+            parentCount = schoolProfiles.count { PortalRole.fromRawOrNull(it.role) == PortalRole.PARENT },
+            isBusy = isSchoolActionBusy,
+            onDismiss = { if (!isSchoolActionBusy) deleteSchoolTarget = null },
+            onConfirmDelete = {
+                scope.launch {
+                    isSchoolActionBusy = true
+                    repo.deleteSchoolCompletely(targetSchool)
+                        .onSuccess { report ->
+                            recentCredsBySchoolId = recentCredsBySchoolId - targetSchool.id
+                            deleteSchoolTarget = null
+                            reloadAll()
+                            snackbarHostState.showSnackbar(
+                                "${report.schoolName} dihapus permanen (${report.deletedRecordsCount} data dibersihkan)."
+                            )
+                        }
+                        .onFailure { err ->
+                            snackbarHostState.showSnackbar(err.message ?: "Gagal menghapus sekolah.")
+                        }
+                    isSchoolActionBusy = false
+                }
+            }
+        )
     }
 }
 

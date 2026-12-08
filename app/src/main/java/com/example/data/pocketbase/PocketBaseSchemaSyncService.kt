@@ -279,7 +279,20 @@ class PocketBaseSchemaSyncService {
             }
         }
 
-        val criticalNames = setOf("app_superadmins", "schools", "teacher_profiles", "school_subjects")
+        val criticalNames = setOf(
+            "app_superadmins",
+            "schools",
+            "teacher_profiles",
+            "school_subjects",
+            "students",
+            "attendance",
+            "grades",
+            "savings",
+            "liaison_notes",
+            "calendar_notes",
+            "chat_threads",
+            "chat_messages"
+        )
         val ruleKeys = listOf("listRule", "viewRule", "createRule", "updateRule", "deleteRule")
         var patchedCount = 0
 

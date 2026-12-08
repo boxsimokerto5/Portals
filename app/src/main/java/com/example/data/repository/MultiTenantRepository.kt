@@ -21,9 +21,11 @@ import com.example.data.model.LiaisonCategory
 import com.example.data.model.LiaisonNote
 import com.example.data.model.PortalRole
 import com.example.data.model.RegistrationStatus
+import com.example.data.model.ResolvedSchoolAdminInfo
 import com.example.data.model.SavingsTransaction
 import com.example.data.model.SavingsTxType
 import com.example.data.model.SchoolClassRoom
+import com.example.data.model.SchoolDeleteReport
 import com.example.data.model.SchoolInfoBanner
 import com.example.data.model.SchoolMonitoringTotals
 import com.example.data.model.SchoolRegistration
@@ -67,7 +69,217 @@ class MultiTenantRepository(
     }.getOrDefault(0)
 
     suspend fun toggleSchoolActive(schoolId: String, active: Boolean): Result<Unit> = runCatching {
+        require(schoolId.isNotBlank()) { "ID sekolah tidak valid." }
         pb.updateRecord("schools", schoolId, JSONObject().put("active", active))
+    }
+
+    suspend fun resetSchoolAdminPasswordBySuperadmin(
+        school: SchoolTenant,
+        adminProfile: TeacherProfile?,
+        customPassword: String? = null,
+        emailFallback: String = "",
+        phoneFallback: String = "",
+        displayNameFallback: String = ""
+    ): Result<GeneratedAccountCredential> = runCatching {
+        val targetUserId = adminProfile?.userId?.trim()?.takeIf { it.isNotBlank() }
+            ?: school.ownerId.trim()
+        require(targetUserId.isNotBlank()) {
+            "Akun login Admin Sekolah untuk ${school.name} tidak ditemukan."
+        }
+
+        val validatedCustom = validateCustomResetPasswordOrNull(customPassword.orEmpty())
+        val nextPassword = validatedCustom ?: generateSystemPassword(10)
+
+        try {
+            pb.updateRecord(
+                "users",
+                targetUserId,
+                JSONObject()
+                    .put("password", nextPassword)
+                    .put("passwordConfirm", nextPassword)
+            )
+        } catch (e: PocketBaseException) {
+            if (e.statusCode == 400 || e.statusCode == 403) {
+                throw IllegalStateException(
+                    "Izin reset sandi Superadmin belum aktif (${e.statusCode}). Buka tab Codebase lalu jalankan Sinkronisasi Database satu kali terlebih dahulu."
+                )
+            }
+            throw e
+        }
+
+        if (adminProfile != null && adminProfile.id.isNotBlank()) {
+            runCatching {
+                pb.updateRecord(
+                    "teacher_profiles",
+                    adminProfile.id,
+                    JSONObject()
+                        .put("mustChangePassword", true)
+                        .put("active", true)
+                )
+            }
+        } else {
+            runCatching {
+                val profRes = pb.listRecords(
+                    collection = "teacher_profiles",
+                    filter = "userId='${escapeFilter(targetUserId)}'",
+                    perPage = 1
+                )
+                val profId = profRes.optJSONArray("items")?.optJSONObject(0)?.optString("id", "").orEmpty()
+                if (profId.isNotBlank()) {
+                    pb.updateRecord(
+                        "teacher_profiles",
+                        profId,
+                        JSONObject()
+                            .put("mustChangePassword", true)
+                            .put("active", true)
+                    )
+                }
+            }
+        }
+
+        val resolvedName = adminProfile?.displayName?.takeIf { it.isNotBlank() }
+            ?: displayNameFallback.takeIf { it.isNotBlank() }
+            ?: "Admin ${school.name}"
+        val resolvedEmail = adminProfile?.email?.takeIf { it.isNotBlank() }
+            ?: emailFallback.trim()
+        val resolvedPhone = adminProfile?.phone?.takeIf { it.isNotBlank() }
+            ?: phoneFallback.trim()
+
+        GeneratedAccountCredential(
+            role = PortalRole.SCHOOL_ADMIN,
+            displayName = resolvedName,
+            email = resolvedEmail,
+            password = nextPassword,
+            phone = resolvedPhone,
+            className = "Admin Sekolah",
+            schoolCode = school.schoolCode
+        )
+    }
+
+    suspend fun deleteSchoolCompletely(school: SchoolTenant): Result<SchoolDeleteReport> = runCatching {
+        require(school.id.isNotBlank()) { "ID sekolah tidak valid." }
+        val safeSchoolId = escapeFilter(school.id)
+        var deletedCount = 0
+
+        suspend fun deleteCollectionRecords(collection: String) {
+            val records = try {
+                pb.listAllRecords(
+                    collection = collection,
+                    filter = "schoolId='$safeSchoolId'"
+                )
+            } catch (e: PocketBaseException) {
+                when (e.statusCode) {
+                    404 -> emptyList()
+                    400, 403 -> throw IllegalStateException(
+                        "Izin hapus Superadmin pada tabel '$collection' belum aktif (HTTP ${e.statusCode}). Buka tab Codebase lalu jalankan Sinkronisasi Database satu kali terlebih dahulu."
+                    )
+                    else -> throw e
+                }
+            }
+            for (rec in records) {
+                val recId = rec.optString("id", "")
+                if (recId.isBlank()) continue
+                try {
+                    pb.deleteRecord(collection, recId)
+                    deletedCount++
+                } catch (e: PocketBaseException) {
+                    if (e.statusCode == 404) continue
+                    if (e.statusCode == 400 || e.statusCode == 403) {
+                        throw IllegalStateException(
+                            "Izin hapus Superadmin pada tabel '$collection' belum aktif (HTTP ${e.statusCode}). Buka tab Codebase lalu jalankan Sinkronisasi Database satu kali terlebih dahulu."
+                        )
+                    }
+                    throw e
+                }
+            }
+        }
+
+        // 1. Delete child records in dependency order before deleting students/profiles/school
+        val orderedChildCollections = listOf(
+            "chat_messages",
+            "chat_threads",
+            "liaison_notes",
+            "attendance",
+            "grades",
+            "savings",
+            "calendar_notes",
+            "school_subjects",
+            "school_classes",
+            "info_banners",
+            "students"
+        )
+        for (col in orderedChildCollections) {
+            deleteCollectionRecords(col)
+        }
+
+        // 2. Collect associated userIds, scramble passwords best-effort so deleted school accounts cannot login
+        val schoolProfiles = try {
+            pb.listAllRecords(
+                collection = "teacher_profiles",
+                filter = "schoolId='$safeSchoolId'"
+            )
+        } catch (e: PocketBaseException) {
+            if (e.statusCode == 404) emptyList() else throw e
+        }
+
+        val userIdsToLock = buildSet {
+            if (school.ownerId.isNotBlank()) add(school.ownerId)
+            schoolProfiles.forEach { prof ->
+                val uid = prof.optString("userId", "").trim()
+                if (uid.isNotBlank()) add(uid)
+            }
+        }
+        userIdsToLock.forEach { uid ->
+            runCatching {
+                val lockPassword = generateSystemPassword(18)
+                pb.updateRecord(
+                    "users",
+                    uid,
+                    JSONObject()
+                        .put("password", lockPassword)
+                        .put("passwordConfirm", lockPassword)
+                )
+            }
+        }
+
+        // 3. Delete teacher_profiles belonging to this school
+        for (prof in schoolProfiles) {
+            val pid = prof.optString("id", "")
+            if (pid.isNotBlank()) {
+                pb.deleteRecord("teacher_profiles", pid)
+                deletedCount++
+            }
+        }
+
+        // 4. Mark any approved registration audit records best-effort
+        runCatching {
+            val regs = pb.listAllRecords(
+                collection = "school_registrations",
+                filter = "approvedSchoolId='$safeSchoolId'"
+            )
+            regs.forEach { reg ->
+                val rid = reg.optString("id", "")
+                if (rid.isNotBlank()) {
+                    pb.updateRecord(
+                        "school_registrations",
+                        rid,
+                        JSONObject()
+                            .put("approvedSchoolId", "")
+                            .put("reviewNote", "Sekolah dihapus permanen oleh Superadmin")
+                    )
+                }
+            }
+        }
+
+        // 5. Delete the school tenant record itself
+        pb.deleteRecord("schools", school.id)
+        deletedCount++
+
+        SchoolDeleteReport(
+            schoolName = school.name,
+            schoolCode = school.schoolCode,
+            deletedRecordsCount = deletedCount
+        )
     }
 
     suspend fun fetchAllInfoBanners(schoolCodeFilter: String? = null): Result<List<SchoolInfoBanner>> = runCatching {
@@ -816,19 +1028,52 @@ class MultiTenantRepository(
         val cleanPhone = phone.trim().filter { it.isDigit() || it == '+' }.take(30)
         require(cleanName.isNotEmpty()) { "Nama lengkap guru wajib diisi." }
 
-        val resolvedEmail = email.trim().take(120).ifBlank {
-            generateAutoEmail(prefix = "guru", nameHint = cleanName, schoolCode = school.schoolCode)
-        }
         val resolvedPassword = customPassword?.takeIf { it.isNotBlank() }?.also {
             require(it.length >= 8) { "Kata sandi minimal 8 karakter." }
-        } ?: generateSystemPassword(10)
+        } ?: generateReadableTeacherPassword()
 
-        val newUserId = pb.createManagedUserAccount(
-            email = resolvedEmail,
-            password = resolvedPassword,
-            displayName = cleanName,
-            portalRole = PortalRole.TEACHER
-        )
+        val normalizedManualEmail = normalizeTeacherEmailInput(email)
+        val candidateEmails = if (normalizedManualEmail.isNotBlank()) {
+            listOf(normalizedManualEmail)
+        } else {
+            val schoolExistingEmails = runCatching {
+                pb.listAllRecords(
+                    collection = "teacher_profiles",
+                    filter = "schoolId='${escapeFilter(school.id)}'"
+                ).mapNotNull { obj -> obj.optString("email", "").trim().takeIf { it.isNotBlank() } }.toSet()
+            }.getOrDefault(emptySet())
+            buildTeacherCandidateEmails(
+                displayName = cleanName,
+                existingEmails = schoolExistingEmails
+            )
+        }
+
+        var resolvedEmail = ""
+        var newUserId = ""
+        var lastDuplicateError: PocketBaseException? = null
+        for (candidate in candidateEmails) {
+            try {
+                newUserId = pb.createManagedUserAccount(
+                    email = candidate,
+                    password = resolvedPassword,
+                    displayName = cleanName,
+                    portalRole = PortalRole.TEACHER
+                )
+                resolvedEmail = candidate
+                break
+            } catch (e: PocketBaseException) {
+                if (normalizedManualEmail.isBlank() && isDuplicateEmailError(e)) {
+                    lastDuplicateError = e
+                    continue
+                }
+                throw e
+            }
+        }
+        if (newUserId.isBlank() || resolvedEmail.isBlank()) {
+            throw lastDuplicateError ?: IllegalStateException(
+                "Username otomatis untuk $cleanName penuh. Silakan isi email atau username unik secara manual."
+            )
+        }
 
         val profileBody = JSONObject()
             .put("userId", newUserId)
@@ -1174,9 +1419,14 @@ class MultiTenantRepository(
         customPassword: String? = null
     ): Result<GeneratedAccountCredential> = runCatching {
         require(targetProfile.userId.isNotBlank()) { "Akun pengguna tidak memiliki ID login yang valid." }
+        val role = PortalRole.fromRaw(targetProfile.role)
         val tempPassword = customPassword?.trim()?.takeIf { it.isNotEmpty() }?.also {
             require(it.length >= 8) { "Kata sandi sementara minimal 8 karakter." }
-        } ?: generateSystemPassword(10)
+        } ?: if (role == PortalRole.TEACHER) {
+            generateReadableTeacherPassword()
+        } else {
+            generateSystemPassword(10)
+        }
 
         try {
             pb.updateRecord(
@@ -1203,9 +1453,8 @@ class MultiTenantRepository(
                 .put("active", true)
         )
 
-        val role = PortalRole.fromRaw(targetProfile.role)
         GeneratedAccountCredential(
-            role = if (role == PortalRole.PARENT) PortalRole.PARENT else PortalRole.TEACHER,
+            role = role,
             displayName = targetProfile.displayName,
             email = targetProfile.email.orEmpty(),
             password = tempPassword,
@@ -1229,7 +1478,7 @@ class MultiTenantRepository(
         val cleanName = displayName.trim().take(100)
         val cleanClass = className.trim().ifBlank { teacher.className.ifBlank { "Kelas Umum" } }.take(50)
         val cleanPhone = phone.trim().filter { it.isDigit() || it == '+' }.take(30)
-        val cleanEmail = email.trim().take(120)
+        val cleanEmail = normalizeTeacherEmailInput(email).take(120)
         require(cleanName.isNotEmpty()) { "Nama lengkap guru wajib diisi." }
         if (cleanEmail.isNotBlank()) {
             require(cleanEmail.contains("@") && cleanEmail.contains(".")) { "Format email tidak valid." }
@@ -2109,4 +2358,162 @@ class MultiTenantRepository(
         createdAt = parseTimestampMillis(optString("created")),
         updatedAt = parseTimestampMillis(optString("updated"))
     )
+
+    companion object {
+        const val SHORT_HANDLE_DOMAIN = "portalsekolah.id"
+
+        private val HONORIFIC_PREFIXES = setOf(
+            "ibu", "bapak", "pak", "bu", "ustadz", "ustadzah", "ust",
+            "dr", "drs", "dra", "ir", "h", "hj", "kh", "prof", "ny", "tn", "sdr", "sdri"
+        )
+
+        private val ACADEMIC_DEGREES = setOf(
+            "spd", "spdi", "mpd", "sag", "skom", "ssi", "se", "sh", "msi", "mm", "gr",
+            "ssos", "spsi", "skep", "ns", "st", "mt", "ma", "mhum", "mphil", "phd",
+            "sp", "mp", "si", "pd", "kom", "sos", "psi", "kep", "hum"
+        )
+
+        internal fun extractTeacherShortSlug(displayName: String): Pair<String, String?> {
+            // Drop everything after the first comma (e.g., ", S.Pd., M.Pd.")
+            val withoutDegrees = displayName.substringBefore(',').trim()
+            val rawTokens = withoutDegrees
+                .lowercase(Locale.US)
+                .split(Regex("[^a-z0-9]+"))
+                .filter { it.isNotBlank() }
+                .toMutableList()
+
+            while (rawTokens.isNotEmpty() && rawTokens.first() in HONORIFIC_PREFIXES) {
+                rawTokens.removeAt(0)
+            }
+            while (rawTokens.isNotEmpty() && rawTokens.last() in ACADEMIC_DEGREES) {
+                rawTokens.removeAt(rawTokens.lastIndex)
+            }
+            // Also drop trailing single-letter degree prefixes like "s" in "Ratna Wijaya S Pd"
+            while (rawTokens.size > 1 && rawTokens.last().length == 1) {
+                rawTokens.removeAt(rawTokens.lastIndex)
+            }
+
+            val meaningful = rawTokens.filter { it.length >= 2 }.ifEmpty { rawTokens }
+            val first = (meaningful.getOrNull(0) ?: "akun").take(12).ifBlank { "akun" }
+            val second = meaningful.getOrNull(1)?.take(10)?.takeIf { it.isNotBlank() && it != first }
+            return first to second
+        }
+
+        internal fun buildTeacherCandidateEmails(
+            displayName: String,
+            existingEmails: Set<String>
+        ): List<String> {
+            val (first, second) = extractTeacherShortSlug(displayName)
+            val takenHandles = HashSet<String>(existingEmails.size * 2)
+            existingEmails.forEach { raw ->
+                val clean = raw.trim().lowercase(Locale.US)
+                if (clean.isNotBlank()) {
+                    takenHandles.add(clean)
+                    if (clean.endsWith("@$SHORT_HANDLE_DOMAIN")) {
+                        takenHandles.add(clean.substringBefore("@"))
+                    }
+                }
+            }
+
+            val ordered = ArrayList<String>(40)
+            fun addIfFree(handle: String) {
+                val lowerHandle = handle.lowercase(Locale.US)
+                val fullEmail = "$lowerHandle@$SHORT_HANDLE_DOMAIN"
+                if (lowerHandle !in takenHandles && fullEmail !in takenHandles) {
+                    ordered.add(fullEmail)
+                }
+            }
+
+            // Priority 1: guru.<nama>.1 .. guru.<nama>.9
+            for (n in 1..9) {
+                addIfFree("guru.$first.$n")
+            }
+            // Priority 2: guru.<nama>.<kedua>.1 .. 9 if 1..9 are all taken across schools
+            if (!second.isNullOrBlank()) {
+                for (n in 1..9) {
+                    addIfFree("guru.$first.$second.$n")
+                }
+            }
+            // Priority 3: guru.<nama>.10 .. 99 safety fallback
+            for (n in 10..99) {
+                addIfFree("guru.$first.$n")
+            }
+            return ordered
+        }
+
+        internal fun generateReadableTeacherPassword(): String {
+            val digits = "23456789"
+            val rnd = SecureRandom()
+            return buildString(8) {
+                append("Guru")
+                repeat(4) { append(digits[rnd.nextInt(digits.length)]) }
+            }
+        }
+
+        internal fun normalizeTeacherEmailInput(rawEmail: String): String {
+            val clean = rawEmail.trim()
+            if (clean.isEmpty()) return ""
+            return if (!clean.contains("@") && clean.matches(Regex("^[a-zA-Z0-9][a-zA-Z0-9._-]{1,60}$"))) {
+                "${clean.lowercase(Locale.US)}@$SHORT_HANDLE_DOMAIN"
+            } else {
+                clean
+            }
+        }
+
+        internal fun isDuplicateEmailError(e: PocketBaseException): Boolean {
+            if (e.statusCode != 400) return false
+            val msg = e.message.lowercase(Locale.US)
+            return msg.contains("email:") ||
+                msg.contains("unique") ||
+                msg.contains("already") ||
+                msg.contains("sudah digunakan")
+        }
+
+        internal fun validateCustomResetPasswordOrNull(rawPassword: String): String? {
+            val trimmed = rawPassword.trim()
+            if (trimmed.isEmpty()) return null
+            require(trimmed.length >= 8) { "Kata sandi baru minimal 8 karakter." }
+            return trimmed
+        }
+
+        internal fun resolveSchoolAdminInfo(
+            school: SchoolTenant,
+            profiles: List<TeacherProfile>,
+            registrations: List<SchoolRegistration> = emptyList()
+        ): ResolvedSchoolAdminInfo {
+            val ownerProfile = school.ownerId.takeIf { it.isNotBlank() }?.let { ownerUid ->
+                profiles.firstOrNull { it.userId == ownerUid }
+            }
+            val adminRoleProfile = profiles.firstOrNull {
+                it.schoolId == school.id &&
+                    PortalRole.fromRawOrNull(it.role) == PortalRole.SCHOOL_ADMIN
+            }
+            val matchedProfile = ownerProfile ?: adminRoleProfile
+            val matchedReg = registrations.firstOrNull {
+                (it.approvedSchoolId.isNotBlank() && it.approvedSchoolId == school.id) ||
+                    (school.schoolCode.isNotBlank() && it.schoolCode.equals(school.schoolCode, ignoreCase = true))
+            }
+
+            val resolvedUserId = matchedProfile?.userId?.takeIf { it.isNotBlank() }
+                ?: school.ownerId.takeIf { it.isNotBlank() }
+                ?: matchedReg?.approvedUserId.orEmpty()
+            val resolvedName = matchedProfile?.displayName?.takeIf { it.isNotBlank() }
+                ?: matchedReg?.adminName?.takeIf { it.isNotBlank() }
+                ?: "Admin ${school.name}"
+            val resolvedEmail = matchedProfile?.email?.takeIf { it.isNotBlank() }
+                ?: matchedReg?.adminEmail.orEmpty()
+            val resolvedPhone = matchedProfile?.phone?.takeIf { it.isNotBlank() }
+                ?: matchedReg?.adminPhone.orEmpty()
+
+            return ResolvedSchoolAdminInfo(
+                profile = matchedProfile,
+                userId = resolvedUserId,
+                displayName = resolvedName,
+                email = resolvedEmail,
+                phone = resolvedPhone,
+                mustChangePassword = matchedProfile?.mustChangePassword
+            )
+        }
+    }
 }
+

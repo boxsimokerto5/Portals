@@ -223,7 +223,7 @@ object SchoolReportExportHelper {
                     (idx + 1).toString(),
                     q(t.displayName),
                     q(t.className),
-                    q(t.email.orEmpty()),
+                    q(SchoolCsvHelper.formatDisplayLoginHandle(t.email.orEmpty())),
                     q(t.phone),
                     q(if (t.active) "Aktif" else "Nonaktif")
                 ).joinToString(";")
@@ -249,7 +249,7 @@ object SchoolReportExportHelper {
                     q(c.studentName.ifBlank { "-" }),
                     q(c.nis.ifBlank { "-" }),
                     q(c.className.ifBlank { "-" }),
-                    q(c.email.ifBlank { "-" }),
+                    q(SchoolCsvHelper.formatDisplayLoginHandle(c.email).ifBlank { "-" }),
                     q(c.phone.ifBlank { "-" }),
                     q(c.password.ifBlank { "(Sesuai sandi terakhir / reset jika lupa)" })
                 ).joinToString(";")
@@ -456,7 +456,7 @@ object SchoolReportExportHelper {
                 (idx + 1).toString(),
                 t.displayName,
                 t.className.ifBlank { "-" },
-                t.email.orEmpty().ifBlank { "-" },
+                SchoolCsvHelper.formatDisplayLoginHandle(t.email.orEmpty()).ifBlank { "-" },
                 t.phone.ifBlank { "-" },
                 if (t.active) "Aktif" else "Nonaktif"
             )
@@ -675,9 +675,15 @@ object SchoolReportExportHelper {
 
                     val boxRect = RectF(innerL, cy, right - 9f, cy + 48f)
                     canvas.drawRoundRect(boxRect, 6f, 6f, credBoxPaint)
-                    canvas.drawText("Username / Email:", boxRect.left + 7f, boxRect.top + 11f, labelPaint)
+                    val cardLogin = SchoolCsvHelper.formatDisplayLoginHandle(card.email)
+                    val cardLoginLabel = if (cardLogin.isNotBlank() && cardLogin != card.email.trim()) {
+                        "Username Login:"
+                    } else {
+                        "Username / Email:"
+                    }
+                    canvas.drawText(cardLoginLabel, boxRect.left + 7f, boxRect.top + 11f, labelPaint)
                     canvas.drawText(
-                        ellipsizeToWidth(card.email.ifBlank { "Belum diatur" }, monoBoldPaint, boxRect.width() - 14f),
+                        ellipsizeToWidth(cardLogin.ifBlank { "Belum diatur" }, monoBoldPaint, boxRect.width() - 14f),
                         boxRect.left + 7f,
                         boxRect.top + 21.5f,
                         monoBoldPaint

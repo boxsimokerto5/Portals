@@ -72,6 +72,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.csv.SchoolCsvHelper
 import com.example.data.export.SchoolLetterheadStore
 import com.example.data.export.SchoolReportExportHelper
 import com.example.data.model.AttendanceRecord
@@ -249,7 +250,7 @@ fun SchoolAdminExportSheet(
                             roleLabel = "GURU",
                             displayName = t.displayName,
                             className = t.className,
-                            email = email,
+                            email = SchoolCsvHelper.formatDisplayLoginHandle(email),
                             phone = t.phone,
                             password = cached?.password.orEmpty(),
                             schoolCode = school.schoolCode

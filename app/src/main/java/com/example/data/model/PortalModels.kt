@@ -417,3 +417,19 @@ data class PrintableAccountCard(
     val password: String = "",
     val schoolCode: String = ""
 )
+
+data class SchoolDeleteReport(
+    val schoolName: String,
+    val schoolCode: String,
+    val deletedRecordsCount: Int
+)
+
+data class ResolvedSchoolAdminInfo(
+    val profile: TeacherProfile?,
+    val userId: String,
+    val displayName: String,
+    val email: String,
+    val phone: String,
+    val mustChangePassword: Boolean?
+)
+

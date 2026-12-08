@@ -126,7 +126,7 @@ fun CreateTeacherAutoSheet(
             ) {
                 Icon(Icons.Filled.Key, contentDescription = null, tint = StatusHadir, modifier = Modifier.size(18.dp))
                 Text(
-                    text = "Password dibuat otomatis. Email boleh dikosongkan jika ingin dibuatkan otomatis oleh sistem.",
+                    text = "Username pendek (contoh: guru.ratna.1) & password dibuat otomatis agar mudah dihafal. Kosongkan kolom email bila memakai username otomatis.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -180,8 +180,8 @@ fun CreateTeacherAutoSheet(
         OutlinedTextField(
             value = email,
             onValueChange = { email = it },
-            label = { Text("Email Login (Opsional = Otomatis)") },
-            placeholder = { Text("Kosongkan untuk email otomatis") },
+            label = { Text("Username / Email Login (Opsional = Otomatis)") },
+            placeholder = { Text("Kosongkan = otomatis guru.nama.1") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
             singleLine = true,
             enabled = !isBusy,
@@ -1329,7 +1329,7 @@ fun GeneratedCredentialsBatchSheet(
                             displayName = c.displayName,
                             studentName = c.studentName,
                             className = c.className,
-                            email = c.email,
+                            email = SchoolCsvHelper.formatDisplayLoginHandle(c.email),
                             phone = c.phone,
                             password = c.password,
                             schoolCode = c.schoolCode.ifBlank { school.schoolCode }
@@ -1425,9 +1425,11 @@ fun GeneratedCredentialsBatchSheet(
                     HorizontalDivider()
 
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Username / Email:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val loginDisplay = SchoolCsvHelper.formatDisplayLoginHandle(cred.email)
+                        val loginLabel = if (loginDisplay != cred.email.trim()) "Username Login:" else "Username / Email:"
+                        Text(loginLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(
-                            text = cred.email,
+                            text = loginDisplay,
                             style = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily),
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
@@ -1663,13 +1665,15 @@ fun EditTeacherSheet(
     var name by remember(teacher.id) { mutableStateOf(teacher.displayName) }
     var className by remember(teacher.id) { mutableStateOf(teacher.className) }
     var phone by remember(teacher.id) { mutableStateOf(teacher.phone) }
-    var email by remember(teacher.id) { mutableStateOf(teacher.email.orEmpty()) }
+    var email by remember(teacher.id) {
+        mutableStateOf(SchoolCsvHelper.formatDisplayLoginHandle(teacher.email.orEmpty()))
+    }
     val valid = name.trim().isNotEmpty() && className.trim().isNotEmpty()
 
     PortalModalBottomSheet(
         onDismiss = { if (!isBusy) onDismiss() },
         title = "Edit Data Guru",
-        subtitle = "Perbarui nama, kelas ampuan, WhatsApp, atau email login guru"
+        subtitle = "Perbarui nama, kelas ampuan, WhatsApp, atau username/email login guru"
     ) {
         OutlinedTextField(
             value = name,
@@ -1727,7 +1731,7 @@ fun EditTeacherSheet(
         OutlinedTextField(
             value = email,
             onValueChange = { email = it },
-            label = { Text("Email Login Guru") },
+            label = { Text("Username / Email Login Guru") },
             singleLine = true,
             enabled = !isBusy,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),

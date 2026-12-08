@@ -151,6 +151,17 @@ object SchoolCsvHelper {
         return out
     }
 
+    fun formatDisplayLoginHandle(email: String): String {
+        val clean = email.trim()
+        return if (clean.startsWith("guru.", ignoreCase = true) &&
+            clean.endsWith("@portalsekolah.id", ignoreCase = true)
+        ) {
+            clean.substringBefore("@").lowercase(java.util.Locale.US)
+        } else {
+            clean
+        }
+    }
+
     fun formatCredentialsForShare(
         schoolName: String,
         credentials: List<GeneratedAccountCredential>
@@ -160,6 +171,8 @@ object SchoolCsvHelper {
         appendLine("--------------------------------")
         credentials.forEachIndexed { idx, cred ->
             val roleName = if (cred.role == PortalRole.TEACHER) "Guru" else "Wali Murid"
+            val loginDisplay = formatDisplayLoginHandle(cred.email)
+            val loginLabel = if (loginDisplay != cred.email.trim()) "Username Login" else "Username/Email"
             appendLine("${idx + 1}. [$roleName] ${cred.displayName}")
             if (cred.studentName.isNotBlank()) {
                 appendLine("   Siswa: ${cred.studentName} (${cred.className})")
@@ -169,7 +182,7 @@ object SchoolCsvHelper {
             if (cred.schoolCode.isNotBlank()) {
                 appendLine("   Kode Sekolah: ${cred.schoolCode}")
             }
-            appendLine("   Username/Email: ${cred.email}")
+            appendLine("   $loginLabel: $loginDisplay")
             appendLine("   Password: ${cred.password}")
             if (cred.phone.isNotBlank()) {
                 appendLine("   WA: ${cred.phone}")
@@ -183,6 +196,8 @@ object SchoolCsvHelper {
         cred: GeneratedAccountCredential
     ): String = buildString {
         val roleTitle = if (cred.role == PortalRole.TEACHER) "GURU / WALI KELAS" else "ORANG TUA / WALI MURID"
+        val loginDisplay = formatDisplayLoginHandle(cred.email)
+        val loginLabel = if (loginDisplay != cred.email.trim()) "Username Login" else "Username / Email"
         appendLine("*AKUN PORTAL SEKOLAH ($roleTitle)*")
         appendLine("Sekolah: $schoolName")
         if (cred.schoolCode.isNotBlank()) appendLine("Kode Sekolah: ${cred.schoolCode}")
@@ -190,7 +205,7 @@ object SchoolCsvHelper {
         if (cred.studentName.isNotBlank()) appendLine("Siswa: ${cred.studentName}")
         if (cred.className.isNotBlank()) appendLine("Kelas: ${cred.className}")
         appendLine("--------------------------------")
-        appendLine("Username / Email: ${cred.email}")
+        appendLine("$loginLabel: $loginDisplay")
         appendLine("Password: ${cred.password}")
         appendLine("--------------------------------")
         appendLine("Silakan login melalui aplikasi Portal Sekolah Indonesia.")
