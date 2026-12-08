@@ -36,6 +36,27 @@ object SchoolCsvHelper {
             "2026001;Ahmad Fauzan;Kelas 5A;Bapak Hendra;;081298765432;50000\n" +
             "2026002;Siti Aisyah;Kelas 5A;Ibu Dewi;dewi.wali@mail.com;085712345678;25000"
 
+    const val TEACHER_TEMPLATE_FILENAME = "template_guru_portal_sekolah.csv"
+    const val STUDENT_TEMPLATE_FILENAME = "template_siswa_wali_portal_sekolah.csv"
+
+    fun buildExcelCsvBytes(rawCsv: String): ByteArray {
+        val normalized = rawCsv
+            .removePrefix("\uFEFF")
+            .replace("\r\n", "\n")
+            .replace("\r", "\n")
+            .replace("\n", "\r\n")
+        val bom = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
+        return bom + normalized.toByteArray(Charsets.UTF_8)
+    }
+
+    fun writeExcelCsvToUri(context: Context, uri: Uri, rawCsv: String): Result<Unit> = runCatching {
+        val bytes = buildExcelCsvBytes(rawCsv)
+        context.contentResolver.openOutputStream(uri)?.use { out ->
+            out.write(bytes)
+            out.flush()
+        } ?: error("Tidak dapat menyimpan file CSV ke lokasi yang dipilih.")
+    }
+
     fun readTextFromUri(context: Context, uri: Uri): Result<String> = runCatching {
         context.contentResolver.openInputStream(uri)?.use { stream ->
             stream.bufferedReader(Charsets.UTF_8).readText()
@@ -62,10 +83,10 @@ object SchoolCsvHelper {
         for (i in dataStart until lines.size) {
             val cols = splitCsvLine(lines[i], delimiter)
             if (cols.all { it.isBlank() }) continue
-            val name = cols.getOrNull(idxName)?.trim().orEmpty()
-            val email = cols.getOrNull(idxEmail)?.trim().orEmpty()
-            val phone = cols.getOrNull(idxPhone)?.trim().orEmpty()
-            val cls = cols.getOrNull(idxClass)?.trim().orEmpty().ifBlank { "Kelas Umum" }
+            val name = cleanCell(cols.getOrNull(idxName).orEmpty())
+            val email = cleanCell(cols.getOrNull(idxEmail).orEmpty())
+            val phone = cleanCell(cols.getOrNull(idxPhone).orEmpty())
+            val cls = cleanCell(cols.getOrNull(idxClass).orEmpty()).ifBlank { "Kelas Umum" }
             if (name.isNotBlank()) {
                 out.add(
                     TeacherCsvRow(
@@ -104,13 +125,13 @@ object SchoolCsvHelper {
         for (i in dataStart until lines.size) {
             val cols = splitCsvLine(lines[i], delimiter)
             if (cols.all { it.isBlank() }) continue
-            val nis = cols.getOrNull(idxNis)?.trim().orEmpty()
-            val studentName = cols.getOrNull(idxStudent)?.trim().orEmpty()
-            val cls = cols.getOrNull(idxClass)?.trim().orEmpty().ifBlank { "Kelas 1A" }
-            val parentName = cols.getOrNull(idxParent)?.trim().orEmpty().ifBlank { "Wali $studentName" }
-            val parentEmail = cols.getOrNull(idxParentEmail)?.trim().orEmpty()
-            val parentPhone = cols.getOrNull(idxParentPhone)?.trim().orEmpty()
-            val savings = cols.getOrNull(idxSavings)?.filter { it.isDigit() }?.toLongOrNull() ?: 0L
+            val nis = cleanCell(cols.getOrNull(idxNis).orEmpty())
+            val studentName = cleanCell(cols.getOrNull(idxStudent).orEmpty())
+            val cls = cleanCell(cols.getOrNull(idxClass).orEmpty()).ifBlank { "Kelas 1A" }
+            val parentName = cleanCell(cols.getOrNull(idxParent).orEmpty()).ifBlank { "Wali $studentName" }
+            val parentEmail = cleanCell(cols.getOrNull(idxParentEmail).orEmpty())
+            val parentPhone = cleanCell(cols.getOrNull(idxParentPhone).orEmpty())
+            val savings = cleanCell(cols.getOrNull(idxSavings).orEmpty()).filter { it.isDigit() }.toLongOrNull() ?: 0L
 
             if (studentName.isNotBlank() && nis.isNotBlank()) {
                 out.add(
@@ -181,7 +202,17 @@ object SchoolCsvHelper {
             .replace("\r", "\n")
             .split('\n')
             .map { it.trim() }
-            .filter { it.isNotEmpty() }
+            .filter { it.isNotEmpty() && !it.matches(Regex("^sep=.$", RegexOption.IGNORE_CASE)) }
+
+    private fun cleanCell(raw: String): String {
+        val trimmed = raw.trim()
+        val unwrappedFormula = if (trimmed.startsWith("=\"") && trimmed.endsWith("\"") && trimmed.length >= 3) {
+            trimmed.substring(2, trimmed.length - 1)
+        } else {
+            trimmed
+        }
+        return unwrappedFormula.removePrefix("'").trim()
+    }
 
     private fun detectDelimiter(headerLine: String): Char {
         val semiCount = headerLine.count { it == ';' }

@@ -33,7 +33,8 @@ data class PocketBaseSession(
     val schoolCode: String = "",
     val schoolName: String = "",
     val className: String = "",
-    val linkedStudentId: String = ""
+    val linkedStudentId: String = "",
+    val mustChangePassword: Boolean = false
 )
 
 class PocketBaseException(
@@ -70,7 +71,8 @@ class PocketBaseClient(
             schoolCode = prefs.getString(KEY_SCHOOL_CODE, "") ?: "",
             schoolName = prefs.getString(KEY_SCHOOL_NAME, "") ?: "",
             className = prefs.getString(KEY_CLASS_NAME, "") ?: "",
-            linkedStudentId = prefs.getString(KEY_LINKED_STUDENT, "") ?: ""
+            linkedStudentId = prefs.getString(KEY_LINKED_STUDENT, "") ?: "",
+            mustChangePassword = prefs.getBoolean(KEY_MUST_CHANGE_PASSWORD, false)
         )
     }
 
@@ -89,6 +91,7 @@ class PocketBaseClient(
                 .putString(KEY_SCHOOL_NAME, session.schoolName)
                 .putString(KEY_CLASS_NAME, session.className)
                 .putString(KEY_LINKED_STUDENT, session.linkedStudentId)
+                .putBoolean(KEY_MUST_CHANGE_PASSWORD, session.mustChangePassword)
                 .apply()
         }
         _session.value = session
@@ -207,6 +210,7 @@ class PocketBaseClient(
             val className = profileObj.optString("className", "").trim()
             val displayName = profileObj.optString("displayName", base.displayName).ifBlank { base.displayName }
             val linkedStudentId = profileObj.optString("linkedStudentId", "").trim()
+            val mustChangePassword = profileObj.optBoolean("mustChangePassword", false)
 
             // Verify school active state & check if user is the registered school owner
             val schoolObj = if (schoolId.isNotBlank()) {
@@ -277,7 +281,8 @@ class PocketBaseClient(
                 schoolCode = effectiveSchoolCode,
                 schoolName = effectiveSchoolName,
                 className = effectiveClassName,
-                linkedStudentId = linkedStudentId
+                linkedStudentId = linkedStudentId,
+                mustChangePassword = mustChangePassword
             )
         }
 
@@ -408,6 +413,7 @@ class PocketBaseClient(
                 .put("email", cleanEmail)
                 .put("createdBy", userId)
                 .put("active", true)
+                .put("mustChangePassword", false)
             createRecord("teacher_profiles", profileBody)
 
             sessionObj
@@ -524,6 +530,81 @@ class PocketBaseClient(
             }
         } catch (_: Exception) {
             // Keep cached session when offline
+        }
+    }
+
+    suspend fun changeOwnPassword(
+        oldPassword: String,
+        newPassword: String
+    ): Result<PocketBaseSession> = withContext(Dispatchers.IO) {
+        runCatching {
+            val current = _session.value
+                ?: throw PocketBaseException(401, "Sesi login tidak ditemukan. Silakan masuk kembali.")
+            require(oldPassword.isNotEmpty()) { "Kata sandi awal wajib diisi." }
+            require(newPassword.length >= 8) { "Kata sandi baru minimal 8 karakter." }
+            require(newPassword != oldPassword) {
+                "Kata sandi baru tidak boleh sama dengan kata sandi awal."
+            }
+
+            // 1. Update password on PocketBase `users` collection (validates oldPassword server-side)
+            try {
+                updateRecord(
+                    collection = "users",
+                    id = current.userId,
+                    body = JSONObject()
+                        .put("oldPassword", oldPassword)
+                        .put("password", newPassword)
+                        .put("passwordConfirm", newPassword)
+                )
+            } catch (e: PocketBaseException) {
+                if (e.statusCode == 400 && e.message.contains("oldPassword", ignoreCase = true)) {
+                    throw PocketBaseException(400, "Kata sandi awal tidak sesuai. Periksa kembali kata sandi Anda.")
+                }
+                throw e
+            }
+
+            // 2. Re-authenticate immediately because PocketBase rotates tokenKey when password changes
+            val identity = current.email.ifBlank { current.userId }
+            val authRes = authenticateWithIdentityFallback(identity, newPassword)
+            val newToken = authRes.getString("token")
+            val updatedBase = current.copy(token = newToken)
+            saveSession(updatedBase)
+
+            // 3. Clear mustChangePassword flag on unified profile
+            val safeUid = escapeFilter(current.userId)
+            val profRes = listRecords(
+                collection = "teacher_profiles",
+                filter = "userId='$safeUid'",
+                perPage = 1
+            )
+            val profId = profRes.optJSONArray("items")?.optJSONObject(0)?.optString("id", "").orEmpty()
+            if (profId.isNotBlank()) {
+                updateRecord(
+                    collection = "teacher_profiles",
+                    id = profId,
+                    body = JSONObject().put("mustChangePassword", false)
+                )
+            }
+
+            val hydrated = hydrateRoleAndTenant(updatedBase).copy(mustChangePassword = false)
+            saveSession(hydrated)
+            hydrated
+        }
+    }
+
+    suspend fun requestPasswordReset(email: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanEmail = email.trim()
+            require(cleanEmail.contains("@") && cleanEmail.contains(".")) {
+                "Alamat email akun tidak valid."
+            }
+            requestJson(
+                method = "POST",
+                path = "/api/collections/users/request-password-reset",
+                body = JSONObject().put("email", cleanEmail),
+                includeAuth = false
+            )
+            Unit
         }
     }
 
@@ -793,6 +874,7 @@ class PocketBaseClient(
         private const val KEY_SCHOOL_NAME = "pb_school_name"
         private const val KEY_CLASS_NAME = "pb_class_name"
         private const val KEY_LINKED_STUDENT = "pb_linked_student"
+        private const val KEY_MUST_CHANGE_PASSWORD = "pb_must_change_password"
 
         fun escapeFilter(value: String): String =
             value.replace("\\", "\\\\").replace("'", "\\'")

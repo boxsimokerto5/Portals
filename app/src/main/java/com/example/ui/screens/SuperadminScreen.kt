@@ -1218,7 +1218,7 @@ private fun ApprovedCredentialsSheet(
     PortalModalBottomSheet(
         onDismiss = onDismiss,
         title = "Akun Sekolah Berhasil Dibuat",
-        subtitle = "Kirim user & password buatan sistem ke WhatsApp pendaftar"
+        subtitle = "Kirim user & password awal ke WhatsApp pendaftar (wajib ganti sandi saat login pertama)"
     ) {
         Surface(
             shape = RoundedCornerShape(16.dp),

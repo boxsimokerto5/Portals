@@ -94,6 +94,7 @@ fun CalendarScreen(
     todayDateKey: String,
     calendarNotesState: UiState<List<CalendarNote>>,
     isBusy: Boolean,
+    currentUserId: String = "",
     onBack: () -> Unit,
     onAddCalendarNote: (dateKey: String, category: CalendarNoteCategory, title: String, description: String?) -> Unit,
     onToggleCalendarNoteDone: (CalendarNote) -> Unit,
@@ -952,9 +953,12 @@ fun CalendarScreen(
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         monthNotes.forEach { note ->
+                            val isOfficialEvent = note.isOfficial ||
+                                (currentUserId.isNotBlank() && note.userId != currentUserId)
                             CalendarNoteCompactCard(
                                 note = note,
                                 dateSubtitle = formatShortDateId(note.dateKey),
+                                isOfficialEvent = isOfficialEvent,
                                 onToggleDone = { onToggleCalendarNoteDone(note) },
                                 onDelete = { onDeleteCalendarNote(note.id) }
                             )
@@ -973,6 +977,7 @@ fun CalendarScreen(
             holidays = holidaysByDate[selectedDateKey].orEmpty(),
             existingNotes = notesByDate[selectedDateKey].orEmpty(),
             isBusy = isBusy,
+            currentUserId = currentUserId,
             onDismiss = { showDateNoteSheet = false },
             onAddNote = { cat, title, desc ->
                 onAddCalendarNote(selectedDateKey, cat, title, desc)
@@ -987,6 +992,7 @@ fun CalendarScreen(
             monthTitle = monthTitleUppercase,
             monthNotes = monthNotes,
             formatDateShort = ::formatShortDateId,
+            currentUserId = currentUserId,
             onDismiss = { showAgendaOverviewSheet = false },
             onToggleDone = onToggleCalendarNoteDone,
             onDeleteNote = onDeleteCalendarNote,

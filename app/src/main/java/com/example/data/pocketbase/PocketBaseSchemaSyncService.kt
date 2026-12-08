@@ -207,6 +207,12 @@ class PocketBaseSchemaSyncService {
                 token = token
             )
 
+            val manageRuleNote = configureUsersManageRule(
+                serverUrl = serverUrl,
+                token = token,
+                usersId = existingUsersId
+            )
+
             val saNote = if (linkOrCreateAppSuperadmin) {
                 ensureAppSuperadminRecord(
                     serverUrl = serverUrl,
@@ -218,7 +224,10 @@ class PocketBaseSchemaSyncService {
                 "Sinkronisasi tabel selesai tanpa mengubah akun login aplikasi."
             }
 
-            val repairedNote = reconcileExistingProfiles(serverUrl = serverUrl, token = token)
+            val repairedNote = listOf(
+                reconcileExistingProfiles(serverUrl = serverUrl, token = token),
+                manageRuleNote
+            ).filter { it.isNotBlank() }.joinToString("\n")
 
             SchemaSyncReport(
                 serverUrl = serverUrl,
@@ -227,6 +236,30 @@ class PocketBaseSchemaSyncService {
                 superadminAccountNote = saNote,
                 repairedProfilesNote = repairedNote
             )
+        }
+    }
+
+    private fun configureUsersManageRule(
+        serverUrl: String,
+        token: String,
+        usersId: String
+    ): String {
+        if (usersId.isBlank()) return ""
+        val manageRule = "@request.auth.id != \"\" && (" +
+            "teacher_profiles_via_userId.schoolId.ownerId ?= @request.auth.id || " +
+            "@collection.app_superadmins.userId ?= @request.auth.id" +
+            ")"
+        return runCatching {
+            requestJson(
+                serverUrl = serverUrl,
+                method = "PATCH",
+                path = "/api/collections/$usersId",
+                body = JSONObject().put("manageRule", manageRule),
+                token = token
+            )
+            "Aturan reset sandi Admin Sekolah (users.manageRule) aktif."
+        }.getOrElse { err ->
+            "Peringatan users.manageRule: ${err.message}"
         }
     }
 

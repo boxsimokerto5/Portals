@@ -649,6 +649,10 @@ class TeacherPortalViewModel(
     }
 
     fun toggleCalendarNoteDone(note: CalendarNote) {
+        if (note.isOfficial || (isCloudMode && currentUserId != null && note.userId != currentUserId)) {
+            _feedbackMessage.tryEmit("Jadwal resmi sekolah hanya dapat diubah oleh Admin Sekolah.")
+            return
+        }
         if (isCloudMode && repository != null) {
             viewModelScope.launch {
                 repository.toggleCalendarNoteDone(note.id, note.done)
@@ -662,6 +666,11 @@ class TeacherPortalViewModel(
     }
 
     fun deleteCalendarNote(noteId: String) {
+        val target = (calendarNotes.value as? UiState.Success)?.data?.firstOrNull { it.id == noteId }
+        if (target != null && (target.isOfficial || (isCloudMode && currentUserId != null && target.userId != currentUserId))) {
+            _feedbackMessage.tryEmit("Jadwal resmi sekolah hanya dapat dihapus oleh Admin Sekolah.")
+            return
+        }
         if (isCloudMode && repository != null) {
             viewModelScope.launch {
                 repository.deleteCalendarNote(noteId)

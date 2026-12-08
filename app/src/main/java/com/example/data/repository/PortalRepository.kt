@@ -284,12 +284,19 @@ class PortalRepository(
 
     private suspend fun refreshCalendarNotes(uid: String) {
         val safeUid = escapeFilter(uid)
+        val sid = currentSchoolId()
+        val filter = if (sid.isNotBlank()) {
+            "schoolId='${escapeFilter(sid)}' || (userId='$safeUid' && schoolId='')"
+        } else {
+            "userId='$safeUid'"
+        }
         val items = pb.listAllRecords(
             collection = "calendar_notes",
-            filter = withSchoolScope("userId='$safeUid'"),
+            filter = filter,
             sort = "dateKey"
         )
         _calendarNotes.value = items.map { it.toCalendarNote() }
+            .sortedWith(compareBy<CalendarNote> { it.dateKey }.thenByDescending { it.isOfficial })
     }
 
     private suspend fun refreshChatThreads(uid: String) {
@@ -668,6 +675,7 @@ class PortalRepository(
             .put("category", category.name)
             .put("title", cleanTitle)
             .put("done", false)
+            .put("isOfficial", false)
         if (cleanDesc != null) payload.put("description", cleanDesc)
 
         pb.createRecord("calendar_notes", payload)
@@ -911,6 +919,7 @@ class PortalRepository(
         linkedStudentId = optString("linkedStudentId"),
         createdBy = optString("createdBy"),
         active = optBoolean("active", true),
+        mustChangePassword = optBoolean("mustChangePassword", false),
         createdAt = parseTimestampMillis(optString("created")),
         updatedAt = parseTimestampMillis(optString("updated"))
     )
@@ -985,11 +994,13 @@ class PortalRepository(
     private fun JSONObject.toCalendarNote(): CalendarNote = CalendarNote(
         id = optString("id"),
         userId = optString("userId"),
+        schoolId = optString("schoolId"),
         dateKey = optString("dateKey"),
         category = optString("category", CalendarNoteCategory.AGENDA.name),
         title = optString("title"),
         description = optString("description").takeIf { it.isNotBlank() },
         done = optBoolean("done", false),
+        isOfficial = optBoolean("isOfficial", false),
         createdAt = parseTimestampMillis(optString("created")),
         updatedAt = parseTimestampMillis(optString("updated"))
     )

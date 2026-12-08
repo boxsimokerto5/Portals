@@ -10,6 +10,9 @@ import com.example.data.model.CalendarNoteCategory
 import com.example.data.model.ChatMessage
 import com.example.data.model.ChatSenderRole
 import com.example.data.model.ChatThread
+import com.example.data.model.ClassAttendanceProgress
+import com.example.data.model.ClassDailyMonitoringSummary
+import com.example.data.model.ClassPromotionReport
 import com.example.data.model.CsvBatchImportReport
 import com.example.data.model.GeneratedAccountCredential
 import com.example.data.model.GradeRecord
@@ -21,13 +24,16 @@ import com.example.data.model.SavingsTransaction
 import com.example.data.model.SavingsTxType
 import com.example.data.model.SchoolClassRoom
 import com.example.data.model.SchoolInfoBanner
+import com.example.data.model.SchoolMonitoringTotals
 import com.example.data.model.SchoolRegistration
 import com.example.data.model.SchoolTenant
 import com.example.data.model.Student
+import com.example.data.model.StudentMonthlyAttendanceSummary
 import com.example.data.model.TeacherProfile
 import com.example.data.pocketbase.PocketBaseClient
 import com.example.data.pocketbase.PocketBaseClient.Companion.escapeFilter
 import com.example.data.pocketbase.PocketBaseClient.Companion.parseTimestampMillis
+import com.example.data.pocketbase.PocketBaseException
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.SecureRandom
@@ -221,6 +227,7 @@ class MultiTenantRepository(
             .put("email", reg.adminEmail.trim())
             .put("createdBy", superadminUserId)
             .put("active", true)
+            .put("mustChangePassword", true)
         pb.createRecord("teacher_profiles", profileBody)
 
         val updatedReg = pb.updateRecord(
@@ -308,19 +315,28 @@ class MultiTenantRepository(
         name: String,
         npsn: String,
         city: String,
-        province: String
+        province: String,
+        headerSubtitle: String = "",
+        address: String = "",
+        phone: String = "",
+        principalName: String = "",
+        principalNip: String = "",
+        logoBase64: String = ""
     ): Result<Unit> = runCatching {
         val cleanName = name.trim().take(120)
         require(cleanName.length >= 3) { "Nama sekolah minimal 3 karakter." }
-        pb.updateRecord(
-            "schools",
-            schoolId,
-            JSONObject()
-                .put("name", cleanName)
-                .put("npsn", npsn.trim().take(20))
-                .put("city", city.trim().take(80))
-                .put("province", province.trim().take(80))
-        )
+        val payload = JSONObject()
+            .put("name", cleanName)
+            .put("npsn", npsn.trim().take(20))
+            .put("city", city.trim().take(80))
+            .put("province", province.trim().take(80))
+            .put("headerSubtitle", headerSubtitle.trim().take(120))
+            .put("address", address.trim().take(240))
+            .put("phone", phone.trim().take(40))
+            .put("principalName", principalName.trim().take(120))
+            .put("principalNip", principalNip.trim().take(40))
+            .put("logoBase64", logoBase64.take(120_000))
+        pb.updateRecord("schools", schoolId, payload)
     }
 
     suspend fun fetchSchoolProfiles(schoolId: String): Result<List<TeacherProfile>> = runCatching {
@@ -348,6 +364,199 @@ class MultiTenantRepository(
             filter = "schoolId='${escapeFilter(schoolId)}'",
             sort = "className"
         ).map { it.toSchoolClassRoom() }
+    }
+
+    suspend fun fetchSchoolAttendanceByDate(
+        schoolId: String,
+        dateKey: String
+    ): Result<List<AttendanceRecord>> = runCatching {
+        if (schoolId.isBlank() || dateKey.isBlank()) return@runCatching emptyList()
+        pb.listAllRecords(
+            collection = "attendance",
+            filter = "schoolId='${escapeFilter(schoolId)}' && dateKey='${escapeFilter(dateKey)}'",
+            sort = "studentName"
+        ).map { it.toAttendanceRecord() }
+    }
+
+    suspend fun fetchSchoolAttendanceByMonth(
+        schoolId: String,
+        yearMonth: String
+    ): Result<List<AttendanceRecord>> = runCatching {
+        val cleanYm = yearMonth.trim()
+        if (schoolId.isBlank() || !Regex("^[0-9]{4}-[0-9]{2}$").matches(cleanYm)) {
+            return@runCatching emptyList()
+        }
+        val startKey = "$cleanYm-01"
+        val endKey = "$cleanYm-31"
+        pb.listAllRecords(
+            collection = "attendance",
+            filter = "schoolId='${escapeFilter(schoolId)}' && dateKey >= '${escapeFilter(startKey)}' && dateKey <= '${escapeFilter(endKey)}'",
+            sort = "dateKey"
+        ).map { it.toAttendanceRecord() }
+    }
+
+    fun buildMonthlyAttendanceReport(
+        students: List<Student>,
+        attendanceRecords: List<AttendanceRecord>,
+        classNameFilter: String = ""
+    ): List<StudentMonthlyAttendanceSummary> {
+        val activeStudents = students.filter {
+            !it.className.trim().startsWith("Alumni", ignoreCase = true)
+        }
+        val targetStudents = if (classNameFilter.isBlank()) {
+            activeStudents
+        } else {
+            activeStudents.filter { it.className.equals(classNameFilter.trim(), ignoreCase = true) }
+        }
+        val byStudent = attendanceRecords.groupBy { it.studentId }
+        return targetStudents
+            .sortedWith(compareBy<Student> { it.className.lowercase() }.thenBy { it.name.lowercase() })
+            .map { st ->
+                val recs = byStudent[st.id].orEmpty()
+                // Deduplicate same dateKey in case of multiple updates
+                val deduped = recs.associateBy { it.dateKey }.values
+                var h = 0
+                var s = 0
+                var i = 0
+                var a = 0
+                deduped.forEach { rec ->
+                    when (AttendanceStatus.fromRaw(rec.status)) {
+                        AttendanceStatus.HADIR -> h++
+                        AttendanceStatus.SAKIT -> s++
+                        AttendanceStatus.IZIN -> i++
+                        AttendanceStatus.ALPHA -> a++
+                        AttendanceStatus.BELUM -> Unit
+                    }
+                }
+                StudentMonthlyAttendanceSummary(
+                    student = st,
+                    hadirCount = h,
+                    sakitCount = s,
+                    izinCount = i,
+                    alphaCount = a
+                )
+            }
+    }
+
+    fun buildCrossClassMonitoringSummary(
+        dateKey: String,
+        classes: List<SchoolClassRoom>,
+        teachers: List<TeacherProfile>,
+        students: List<Student>,
+        attendanceRecords: List<AttendanceRecord>
+    ): Pair<SchoolMonitoringTotals, List<ClassDailyMonitoringSummary>> {
+        val activeStudents = students.filter {
+            !it.className.trim().startsWith("Alumni", ignoreCase = true)
+        }
+        val activeRegisteredClasses = classes.filter {
+            !it.className.trim().startsWith("Alumni", ignoreCase = true)
+        }
+        val attendanceMap = attendanceRecords.associateBy { it.studentId }
+        val teachersById = teachers.associateBy { it.userId }
+        val studentsByClassKey = activeStudents.groupBy { it.className.trim().lowercase() }
+
+        val registeredKeys = activeRegisteredClasses.map { it.className.trim().lowercase() }.toSet()
+        val extraClassEntries = activeStudents
+            .map { it.className.trim() }
+            .filter { it.isNotEmpty() && !registeredKeys.contains(it.lowercase()) }
+            .distinctBy { it.lowercase() }
+            .map { rawClass ->
+                val classStudents = studentsByClassKey[rawClass.lowercase()].orEmpty()
+                val inferredTeacher = classStudents
+                    .mapNotNull { teachersById[it.userId] }
+                    .firstOrNull()
+                    ?: teachers.firstOrNull { it.className.equals(rawClass, ignoreCase = true) }
+                SchoolClassRoom(
+                    id = "unregistered_${rawClass.lowercase()}",
+                    className = rawClass,
+                    academicYear = "",
+                    teacherUserId = inferredTeacher?.userId.orEmpty(),
+                    teacherName = inferredTeacher?.displayName.orEmpty(),
+                    active = true
+                )
+            }
+
+        val allClasses = (activeRegisteredClasses + extraClassEntries).sortedBy { it.className.lowercase() }
+        val summaries = allClasses.map { cls ->
+            val classKey = cls.className.trim().lowercase()
+            val classStudents = studentsByClassKey[classKey].orEmpty()
+                .sortedBy { it.name.lowercase() }
+            val resolvedTeacher = teachersById[cls.teacherUserId]
+                ?: teachers.firstOrNull { it.className.equals(cls.className, ignoreCase = true) }
+            val teacherName = cls.teacherName.ifBlank { resolvedTeacher?.displayName.orEmpty() }
+            val teacherPhone = resolvedTeacher?.phone.orEmpty()
+
+            var hadir = 0
+            var sakit = 0
+            var izin = 0
+            var alpha = 0
+            var belum = 0
+            val classAttMap = mutableMapOf<String, AttendanceRecord>()
+
+            classStudents.forEach { st ->
+                val rec = attendanceMap[st.id]
+                if (rec != null) {
+                    classAttMap[st.id] = rec
+                    when (AttendanceStatus.fromRaw(rec.status)) {
+                        AttendanceStatus.HADIR -> hadir++
+                        AttendanceStatus.SAKIT -> sakit++
+                        AttendanceStatus.IZIN -> izin++
+                        AttendanceStatus.ALPHA -> alpha++
+                        AttendanceStatus.BELUM -> belum++
+                    }
+                } else {
+                    belum++
+                }
+            }
+
+            val totalStudents = classStudents.size
+            val marked = hadir + sakit + izin + alpha
+            val progress = when {
+                totalStudents == 0 -> ClassAttendanceProgress.NO_STUDENTS
+                marked == 0 -> ClassAttendanceProgress.NOT_TAKEN
+                marked < totalStudents -> ClassAttendanceProgress.PARTIAL
+                else -> ClassAttendanceProgress.COMPLETE
+            }
+            val totalSavings = classStudents.sumOf { it.savingsBalance }
+            val avgSavings = if (totalStudents > 0) totalSavings / totalStudents else 0L
+
+            ClassDailyMonitoringSummary(
+                classId = cls.id,
+                className = cls.className,
+                academicYear = cls.academicYear,
+                teacherUserId = cls.teacherUserId.ifBlank { resolvedTeacher?.userId.orEmpty() },
+                teacherName = teacherName,
+                teacherPhone = teacherPhone,
+                totalStudents = totalStudents,
+                hadirCount = hadir,
+                sakitCount = sakit,
+                izinCount = izin,
+                alphaCount = alpha,
+                belumCount = belum,
+                totalSavings = totalSavings,
+                averageSavings = avgSavings,
+                progress = progress,
+                students = classStudents,
+                attendanceByStudentId = classAttMap
+            )
+        }
+
+        val totals = SchoolMonitoringTotals(
+            dateKey = dateKey,
+            totalClasses = summaries.count { it.totalStudents > 0 },
+            completeClasses = summaries.count { it.progress == ClassAttendanceProgress.COMPLETE },
+            partialClasses = summaries.count { it.progress == ClassAttendanceProgress.PARTIAL },
+            notTakenClasses = summaries.count { it.progress == ClassAttendanceProgress.NOT_TAKEN },
+            totalStudents = summaries.sumOf { it.totalStudents },
+            totalHadir = summaries.sumOf { it.hadirCount },
+            totalSakit = summaries.sumOf { it.sakitCount },
+            totalIzin = summaries.sumOf { it.izinCount },
+            totalAlpha = summaries.sumOf { it.alphaCount },
+            totalBelum = summaries.sumOf { it.belumCount },
+            totalSavings = summaries.sumOf { it.totalSavings }
+        )
+
+        return totals to summaries
     }
 
     suspend fun upsertSchoolClass(
@@ -433,6 +642,144 @@ class MultiTenantRepository(
         pb.deleteRecord("school_classes", classId)
     }
 
+    suspend fun promoteOrGraduateClassStudents(
+        school: SchoolTenant,
+        sourceClass: SchoolClassRoom?,
+        sourceClassName: String,
+        selectedStudentIds: Set<String>,
+        allClassStudents: List<Student>,
+        isGraduation: Boolean,
+        targetClassName: String,
+        newAcademicYear: String,
+        existingClasses: List<SchoolClassRoom>,
+        existingTeachers: List<TeacherProfile>,
+        fallbackAdminUid: String,
+        updateClassAcademicYear: Boolean = true
+    ): Result<ClassPromotionReport> = runCatching {
+        val cleanTarget = targetClassName.trim().take(50)
+        val cleanYear = newAcademicYear.trim().take(30)
+        require(cleanTarget.isNotEmpty()) {
+            if (isGraduation) "Label kelulusan/alumni wajib diisi." else "Nama kelas tujuan wajib diisi."
+        }
+        require(allClassStudents.isNotEmpty()) { "Tidak ada siswa di kelas $sourceClassName." }
+        if (!isGraduation) {
+            require(!cleanTarget.equals(sourceClassName.trim(), ignoreCase = true)) {
+                "Kelas tujuan harus berbeda dari kelas asal ($sourceClassName)."
+            }
+        }
+
+        val targetTeacherUid: String = if (isGraduation) {
+            fallbackAdminUid
+        } else {
+            val matchedTargetClass = existingClasses.firstOrNull {
+                it.className.equals(cleanTarget, ignoreCase = true)
+            }
+            val matchedTeacher = existingTeachers.firstOrNull {
+                it.userId == matchedTargetClass?.teacherUserId ||
+                    it.className.equals(cleanTarget, ignoreCase = true)
+            }
+            if (matchedTargetClass == null) {
+                runCatching {
+                    pb.createRecord(
+                        "school_classes",
+                        JSONObject()
+                            .put("schoolId", school.id)
+                            .put("schoolCode", school.schoolCode)
+                            .put("className", cleanTarget)
+                            .put("academicYear", cleanYear.ifBlank { "2026/2027" })
+                            .put("teacherUserId", matchedTeacher?.userId.orEmpty())
+                            .put("teacherName", matchedTeacher?.displayName.orEmpty().take(100))
+                            .put("active", true)
+                    )
+                }
+            } else if (updateClassAcademicYear && cleanYear.isNotBlank()) {
+                runCatching {
+                    pb.updateRecord(
+                        "school_classes",
+                        matchedTargetClass.id,
+                        JSONObject().put("academicYear", cleanYear)
+                    )
+                }
+            }
+            matchedTargetClass?.teacherUserId?.ifBlank { null }
+                ?: matchedTeacher?.userId
+                ?: fallbackAdminUid
+        }
+
+        var promotedCount = 0
+        var retainedCount = 0
+
+        allClassStudents.forEach { st ->
+            if (selectedStudentIds.contains(st.id)) {
+                val body = JSONObject()
+                    .put("className", cleanTarget)
+                    .put("attendanceToday", AttendanceStatus.BELUM.name)
+                if (targetTeacherUid.isNotBlank()) {
+                    body.put("userId", targetTeacherUid)
+                }
+                pb.updateRecord("students", st.id, body)
+
+                if (targetTeacherUid.isNotBlank() && targetTeacherUid != st.userId) {
+                    runCatching {
+                        val threads = pb.listAllRecords(
+                            collection = "chat_threads",
+                            filter = "schoolId='${escapeFilter(school.id)}' && studentId='${escapeFilter(st.id)}'"
+                        )
+                        threads.forEach { th ->
+                            pb.updateRecord(
+                                "chat_threads",
+                                th.getString("id"),
+                                JSONObject().put("userId", targetTeacherUid)
+                            )
+                        }
+                    }
+                }
+                promotedCount++
+            } else {
+                retainedCount++
+            }
+        }
+
+        if (updateClassAcademicYear &&
+            cleanYear.isNotBlank() &&
+            !isGraduation &&
+            sourceClass != null &&
+            !sourceClass.id.startsWith("unregistered_")
+        ) {
+            runCatching {
+                pb.updateRecord(
+                    "school_classes",
+                    sourceClass.id,
+                    JSONObject().put("academicYear", cleanYear)
+                )
+            }
+        }
+
+        ClassPromotionReport(
+            promotedCount = promotedCount,
+            retainedCount = retainedCount,
+            targetLabel = cleanTarget,
+            academicYear = cleanYear,
+            isGraduation = isGraduation
+        )
+    }
+
+    suspend fun rolloverSchoolAcademicYear(
+        classIds: List<String>,
+        newAcademicYear: String
+    ): Result<Int> = runCatching {
+        val cleanYear = newAcademicYear.trim().take(30)
+        require(cleanYear.isNotEmpty()) { "Tahun ajaran baru wajib diisi." }
+        var updated = 0
+        classIds.distinct()
+            .filter { it.isNotBlank() && !it.startsWith("unregistered_") }
+            .forEach { cid ->
+                pb.updateRecord("school_classes", cid, JSONObject().put("academicYear", cleanYear))
+                updated++
+            }
+        updated
+    }
+
     suspend fun createTeacherBySchoolAdmin(
         adminUid: String,
         school: SchoolTenant,
@@ -491,6 +838,7 @@ class MultiTenantRepository(
             .put("phone", cleanPhone)
             .put("createdBy", adminUid)
             .put("active", true)
+            .put("mustChangePassword", true)
         pb.createRecord("teacher_profiles", profileBody)
 
         // Ensure class exists in school_classes and link teacher if empty
@@ -644,6 +992,7 @@ class MultiTenantRepository(
             .put("linkedStudentId", targetStudent.id)
             .put("createdBy", adminUid)
             .put("active", true)
+            .put("mustChangePassword", true)
         pb.createRecord("teacher_profiles", profileBody)
 
         pb.updateRecord(
@@ -814,6 +1163,320 @@ class MultiTenantRepository(
         pb.updateRecord("teacher_profiles", profileId, JSONObject().put("active", active))
     }
 
+    suspend fun resetManagedUserPassword(
+        school: SchoolTenant,
+        targetProfile: TeacherProfile,
+        customPassword: String? = null
+    ): Result<GeneratedAccountCredential> = runCatching {
+        require(targetProfile.userId.isNotBlank()) { "Akun pengguna tidak memiliki ID login yang valid." }
+        val tempPassword = customPassword?.trim()?.takeIf { it.isNotEmpty() }?.also {
+            require(it.length >= 8) { "Kata sandi sementara minimal 8 karakter." }
+        } ?: generateSystemPassword(10)
+
+        try {
+            pb.updateRecord(
+                "users",
+                targetProfile.userId,
+                JSONObject()
+                    .put("password", tempPassword)
+                    .put("passwordConfirm", tempPassword)
+            )
+        } catch (e: PocketBaseException) {
+            if (e.statusCode == 400 || e.statusCode == 403) {
+                throw IllegalStateException(
+                    "Izin reset sandi server belum aktif (${e.statusCode}). Jalankan Sinkronisasi Database PocketBase dengan akun Superuser satu kali terlebih dahulu, atau gunakan Kirim Email Reset Sandi."
+                )
+            }
+            throw e
+        }
+
+        pb.updateRecord(
+            "teacher_profiles",
+            targetProfile.id,
+            JSONObject()
+                .put("mustChangePassword", true)
+                .put("active", true)
+        )
+
+        val role = PortalRole.fromRaw(targetProfile.role)
+        GeneratedAccountCredential(
+            role = if (role == PortalRole.PARENT) PortalRole.PARENT else PortalRole.TEACHER,
+            displayName = targetProfile.displayName,
+            email = targetProfile.email.orEmpty(),
+            password = tempPassword,
+            phone = targetProfile.phone,
+            className = targetProfile.className,
+            schoolCode = school.schoolCode
+        )
+    }
+
+    suspend fun sendManagedUserPasswordResetEmail(email: String): Result<Unit> =
+        pb.requestPasswordReset(email)
+
+    suspend fun updateTeacherProfile(
+        school: SchoolTenant,
+        teacher: TeacherProfile,
+        displayName: String,
+        className: String,
+        phone: String,
+        email: String
+    ): Result<Unit> = runCatching {
+        val cleanName = displayName.trim().take(100)
+        val cleanClass = className.trim().ifBlank { teacher.className.ifBlank { "Kelas Umum" } }.take(50)
+        val cleanPhone = phone.trim().filter { it.isDigit() || it == '+' }.take(30)
+        val cleanEmail = email.trim().take(120)
+        require(cleanName.isNotEmpty()) { "Nama lengkap guru wajib diisi." }
+        if (cleanEmail.isNotBlank()) {
+            require(cleanEmail.contains("@") && cleanEmail.contains(".")) { "Format email tidak valid." }
+        }
+
+        val profileBody = JSONObject()
+            .put("displayName", cleanName)
+            .put("className", cleanClass)
+            .put("phone", cleanPhone)
+        if (cleanEmail.isNotBlank()) {
+            profileBody.put("email", cleanEmail)
+        }
+        pb.updateRecord("teacher_profiles", teacher.id, profileBody)
+
+        if (teacher.userId.isNotBlank()) {
+            runCatching {
+                val teacherClasses = pb.listAllRecords(
+                    collection = "school_classes",
+                    filter = "schoolId='${escapeFilter(school.id)}' && teacherUserId='${escapeFilter(teacher.userId)}'"
+                )
+                teacherClasses.forEach { cls ->
+                    pb.updateRecord(
+                        "school_classes",
+                        cls.getString("id"),
+                        JSONObject().put("teacherName", cleanName)
+                    )
+                }
+            }
+            runCatching {
+                val userBody = JSONObject().put("name", cleanName)
+                if (cleanEmail.isNotBlank() && !cleanEmail.equals(teacher.email.orEmpty(), ignoreCase = true)) {
+                    userBody.put("email", cleanEmail)
+                }
+                pb.updateRecord("users", teacher.userId, userBody)
+            }
+        }
+    }
+
+    suspend fun deleteTeacherProfile(
+        school: SchoolTenant,
+        teacher: TeacherProfile,
+        fallbackAdminUid: String
+    ): Result<Unit> = runCatching {
+        if (teacher.userId.isNotBlank()) {
+            // Reassign students owned by this teacher to School Admin so students are never orphaned
+            if (fallbackAdminUid.isNotBlank() && teacher.userId != fallbackAdminUid) {
+                val ownedStudents = pb.listAllRecords(
+                    collection = "students",
+                    filter = "schoolId='${escapeFilter(school.id)}' && userId='${escapeFilter(teacher.userId)}'"
+                )
+                ownedStudents.forEach { st ->
+                    pb.updateRecord(
+                        "students",
+                        st.getString("id"),
+                        JSONObject().put("userId", fallbackAdminUid)
+                    )
+                }
+            }
+
+            // Clear homeroom assignment on classes for this teacher
+            runCatching {
+                val teacherClasses = pb.listAllRecords(
+                    collection = "school_classes",
+                    filter = "schoolId='${escapeFilter(school.id)}' && teacherUserId='${escapeFilter(teacher.userId)}'"
+                )
+                teacherClasses.forEach { cls ->
+                    pb.updateRecord(
+                        "school_classes",
+                        cls.getString("id"),
+                        JSONObject()
+                            .put("teacherUserId", "")
+                            .put("teacherName", "")
+                    )
+                }
+            }
+
+            // Best-effort scramble login password BEFORE deleting teacher_profiles (while manageRule still matches).
+            // Never delete users record directly because students.userId has cascadeDelete=true.
+            runCatching {
+                val lockPassword = generateSystemPassword(16)
+                pb.updateRecord(
+                    "users",
+                    teacher.userId,
+                    JSONObject()
+                        .put("password", lockPassword)
+                        .put("passwordConfirm", lockPassword)
+                )
+            }
+        }
+
+        pb.deleteRecord("teacher_profiles", teacher.id)
+    }
+
+    suspend fun updateStudentRecord(
+        school: SchoolTenant,
+        student: Student,
+        name: String,
+        nis: String,
+        className: String,
+        parentName: String,
+        classes: List<SchoolClassRoom>,
+        fallbackAdminUid: String
+    ): Result<Unit> = runCatching {
+        val cleanName = name.trim().take(100)
+        val cleanNis = nis.trim().take(30)
+        val cleanClass = className.trim().take(50)
+        val cleanParent = parentName.trim().take(100)
+        require(cleanName.isNotEmpty() && cleanNis.isNotEmpty() && cleanClass.isNotEmpty() && cleanParent.isNotEmpty()) {
+            "Nama siswa, NIS, kelas, dan nama orang tua wajib diisi."
+        }
+
+        val resolvedTeacherUid = if (!cleanClass.equals(student.className, ignoreCase = true)) {
+            classes.firstOrNull {
+                it.className.equals(cleanClass, ignoreCase = true) && it.teacherUserId.isNotBlank()
+            }?.teacherUserId ?: student.userId.ifBlank { fallbackAdminUid }
+        } else {
+            student.userId.ifBlank { fallbackAdminUid }
+        }
+
+        val body = JSONObject()
+            .put("name", cleanName)
+            .put("nis", cleanNis)
+            .put("className", cleanClass)
+            .put("parentName", cleanParent)
+        if (resolvedTeacherUid.isNotBlank()) {
+            body.put("userId", resolvedTeacherUid)
+        }
+        pb.updateRecord("students", student.id, body)
+
+        runCatching {
+            val threads = pb.listAllRecords(
+                collection = "chat_threads",
+                filter = "schoolId='${escapeFilter(school.id)}' && studentId='${escapeFilter(student.id)}'"
+            )
+            threads.forEach { thread ->
+                val threadUpdate = JSONObject()
+                    .put("studentName", cleanName)
+                    .put("parentName", cleanParent)
+                if (resolvedTeacherUid.isNotBlank()) {
+                    threadUpdate.put("userId", resolvedTeacherUid)
+                }
+                pb.updateRecord("chat_threads", thread.getString("id"), threadUpdate)
+            }
+        }
+    }
+
+    suspend fun deleteStudentRecord(student: Student): Result<Unit> = runCatching {
+        runCatching {
+            val notes = pb.listAllRecords(
+                collection = "liaison_notes",
+                filter = "studentId='${escapeFilter(student.id)}'"
+            )
+            notes.forEach { note ->
+                pb.deleteRecord("liaison_notes", note.getString("id"))
+            }
+        }
+        runCatching {
+            if (student.parentUserId.isNotBlank()) {
+                val parentProfiles = pb.listAllRecords(
+                    collection = "teacher_profiles",
+                    filter = "userId='${escapeFilter(student.parentUserId)}' && linkedStudentId='${escapeFilter(student.id)}'"
+                )
+                parentProfiles.forEach { prof ->
+                    pb.updateRecord("teacher_profiles", prof.getString("id"), JSONObject().put("linkedStudentId", ""))
+                }
+            }
+        }
+        pb.deleteRecord("students", student.id)
+    }
+
+    suspend fun updateParentProfile(
+        school: SchoolTenant,
+        parent: TeacherProfile,
+        displayName: String,
+        phone: String,
+        email: String
+    ): Result<Unit> = runCatching {
+        val cleanName = displayName.trim().take(100)
+        val cleanPhone = phone.trim().filter { it.isDigit() || it == '+' }.take(30)
+        val cleanEmail = email.trim().take(120)
+        require(cleanName.isNotEmpty()) { "Nama wali murid wajib diisi." }
+        if (cleanEmail.isNotBlank()) {
+            require(cleanEmail.contains("@") && cleanEmail.contains(".")) { "Format email tidak valid." }
+        }
+
+        val profileBody = JSONObject()
+            .put("displayName", cleanName)
+            .put("phone", cleanPhone)
+        if (cleanEmail.isNotBlank()) {
+            profileBody.put("email", cleanEmail)
+        }
+        pb.updateRecord("teacher_profiles", parent.id, profileBody)
+
+        if (parent.userId.isNotBlank()) {
+            runCatching {
+                val linkedStudents = pb.listAllRecords(
+                    collection = "students",
+                    filter = "schoolId='${escapeFilter(school.id)}' && parentUserId='${escapeFilter(parent.userId)}'"
+                )
+                linkedStudents.forEach { st ->
+                    val sid = st.getString("id")
+                    pb.updateRecord("students", sid, JSONObject().put("parentName", cleanName))
+                    val threads = pb.listAllRecords(
+                        collection = "chat_threads",
+                        filter = "schoolId='${escapeFilter(school.id)}' && studentId='${escapeFilter(sid)}'"
+                    )
+                    threads.forEach { th ->
+                        pb.updateRecord("chat_threads", th.getString("id"), JSONObject().put("parentName", cleanName))
+                    }
+                }
+            }
+            runCatching {
+                val userBody = JSONObject().put("name", cleanName)
+                if (cleanEmail.isNotBlank() && !cleanEmail.equals(parent.email.orEmpty(), ignoreCase = true)) {
+                    userBody.put("email", cleanEmail)
+                }
+                pb.updateRecord("users", parent.userId, userBody)
+            }
+        }
+    }
+
+    suspend fun deleteParentAccount(
+        school: SchoolTenant,
+        parent: TeacherProfile
+    ): Result<Unit> = runCatching {
+        if (parent.userId.isNotBlank()) {
+            val linkedStudents = pb.listAllRecords(
+                collection = "students",
+                filter = "schoolId='${escapeFilter(school.id)}' && parentUserId='${escapeFilter(parent.userId)}'"
+            )
+            linkedStudents.forEach { st ->
+                pb.updateRecord(
+                    "students",
+                    st.getString("id"),
+                    JSONObject().put("parentUserId", "")
+                )
+            }
+            // Best-effort scramble login password BEFORE deleting teacher_profiles
+            runCatching {
+                val lockPassword = generateSystemPassword(16)
+                pb.updateRecord(
+                    "users",
+                    parent.userId,
+                    JSONObject()
+                        .put("password", lockPassword)
+                        .put("passwordConfirm", lockPassword)
+                )
+            }
+        }
+        pb.deleteRecord("teacher_profiles", parent.id)
+    }
+
     // =========================================================================
     // PARENT / WALI MURID OPERATIONS
     // =========================================================================
@@ -889,17 +1552,73 @@ class MultiTenantRepository(
         if (schoolId.isBlank() && teacherUserId.isBlank()) return@runCatching emptyList()
         val filter = when {
             schoolId.isNotBlank() && teacherUserId.isNotBlank() ->
-                "schoolId='${escapeFilter(schoolId)}' && userId='${escapeFilter(teacherUserId)}'"
-            teacherUserId.isNotBlank() ->
-                "userId='${escapeFilter(teacherUserId)}'"
-            else ->
+                "schoolId='${escapeFilter(schoolId)}' || (schoolId='' && userId='${escapeFilter(teacherUserId)}')"
+            schoolId.isNotBlank() ->
                 "schoolId='${escapeFilter(schoolId)}'"
+            else ->
+                "userId='${escapeFilter(teacherUserId)}'"
         }
         pb.listAllRecords(
             collection = "calendar_notes",
             filter = filter,
             sort = "dateKey"
         ).map { it.toCalendarNote() }
+            .sortedWith(compareBy<CalendarNote> { it.dateKey }.thenByDescending { it.isOfficial })
+    }
+
+    suspend fun fetchSchoolOfficialCalendarNotes(
+        schoolId: String,
+        adminUid: String
+    ): Result<List<CalendarNote>> = runCatching {
+        if (schoolId.isBlank()) return@runCatching emptyList()
+        val filter = if (adminUid.isNotBlank()) {
+            "schoolId='${escapeFilter(schoolId)}' && (isOfficial=true || userId='${escapeFilter(adminUid)}')"
+        } else {
+            "schoolId='${escapeFilter(schoolId)}' && isOfficial=true"
+        }
+        pb.listAllRecords(
+            collection = "calendar_notes",
+            filter = filter,
+            sort = "dateKey"
+        ).map { it.toCalendarNote() }
+            .sortedBy { it.dateKey }
+    }
+
+    suspend fun createOfficialCalendarNote(
+        adminUid: String,
+        school: SchoolTenant,
+        dateKey: String,
+        category: CalendarNoteCategory,
+        title: String,
+        description: String?
+    ): Result<CalendarNote> = runCatching {
+        require(school.id.isNotBlank()) { "Data sekolah belum siap." }
+        require(Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$").matches(dateKey)) {
+            "Format tanggal harus YYYY-MM-DD."
+        }
+        val cleanTitle = title.trim().take(120)
+        require(cleanTitle.isNotEmpty()) { "Judul agenda kalender wajib diisi." }
+        val cleanDesc = description?.trim()?.take(500)?.takeIf { it.isNotEmpty() }
+
+        val effectiveOwner = adminUid.trim().ifBlank { school.ownerId }
+        require(effectiveOwner.isNotBlank()) { "Akun Admin tidak terdeteksi." }
+
+        val payload = JSONObject()
+            .put("userId", effectiveOwner)
+            .put("schoolId", school.id)
+            .put("dateKey", dateKey)
+            .put("category", category.name)
+            .put("title", cleanTitle)
+            .put("done", false)
+            .put("isOfficial", true)
+        if (cleanDesc != null) payload.put("description", cleanDesc)
+
+        pb.createRecord("calendar_notes", payload).toCalendarNote()
+    }
+
+    suspend fun deleteOfficialCalendarNote(noteId: String): Result<Unit> = runCatching {
+        require(noteId.isNotBlank()) { "ID agenda tidak valid." }
+        pb.deleteRecord("calendar_notes", noteId)
     }
 
     suspend fun ensureParentChatThread(student: Student): Result<ChatThread> = runCatching {
@@ -973,6 +1692,12 @@ class MultiTenantRepository(
         npsn = optString("npsn"),
         city = optString("city"),
         province = optString("province"),
+        headerSubtitle = optString("headerSubtitle"),
+        address = optString("address"),
+        phone = optString("phone"),
+        principalName = optString("principalName"),
+        principalNip = optString("principalNip"),
+        logoBase64 = optString("logoBase64"),
         active = optBoolean("active", true),
         createdAt = parseTimestampMillis(optString("created")),
         updatedAt = parseTimestampMillis(optString("updated"))
@@ -992,6 +1717,7 @@ class MultiTenantRepository(
         linkedStudentId = optString("linkedStudentId"),
         createdBy = optString("createdBy"),
         active = optBoolean("active", true),
+        mustChangePassword = optBoolean("mustChangePassword", false),
         createdAt = parseTimestampMillis(optString("created")),
         updatedAt = parseTimestampMillis(optString("updated"))
     )
@@ -1066,11 +1792,13 @@ class MultiTenantRepository(
     private fun JSONObject.toCalendarNote() = CalendarNote(
         id = optString("id"),
         userId = optString("userId"),
+        schoolId = optString("schoolId"),
         dateKey = optString("dateKey"),
         category = optString("category", CalendarNoteCategory.AGENDA.name),
         title = optString("title"),
         description = optString("description").takeIf { it.isNotBlank() },
         done = optBoolean("done", false),
+        isOfficial = optBoolean("isOfficial", false),
         createdAt = parseTimestampMillis(optString("created")),
         updatedAt = parseTimestampMillis(optString("updated"))
     )

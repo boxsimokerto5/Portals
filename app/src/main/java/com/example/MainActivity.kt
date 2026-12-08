@@ -17,6 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.auth.ForceChangePasswordScreen
 import com.example.auth.PortalAuthScreen
 import com.example.data.model.PortalRole
 import com.example.data.pocketbase.PocketBaseClient
@@ -67,6 +68,20 @@ fun AppContent() {
     } else {
         PortalRole.TEACHER
     }
+
+    if (activeSession != null && activeSession.mustChangePassword && role != PortalRole.SUPERADMIN) {
+        ForceChangePasswordScreen(
+            pbClient = pbClient,
+            session = activeSession,
+            onPasswordChanged = { useLocalTeacherPreview = false },
+            onSignedOut = {
+                pbClient.signOut()
+                useLocalTeacherPreview = false
+            }
+        )
+        return
+    }
+
     val sessionKey = "${activeSession?.userId ?: "local_preview"}_${role.raw}"
 
     when (role) {

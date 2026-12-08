@@ -76,9 +76,11 @@ enum class ChatSenderRole(val label: String) {
 
 enum class CalendarNoteCategory(val label: String) {
     AGENDA("Agenda Kelas"),
-    UJIAN("Ulangan / Ujian"),
+    UJIAN("PTS / PAS / Ujian"),
+    RAPAT("Rapat Wali Murid"),
+    RAPOR("Bagi Rapor"),
     PENGINGAT("Pengingat"),
-    LIBUR("Hari Libur");
+    LIBUR("Libur Khusus / Sekolah");
 
     companion object {
         fun fromRaw(raw: String): CalendarNoteCategory =
@@ -94,6 +96,12 @@ data class SchoolTenant(
     val npsn: String = "",
     val city: String = "",
     val province: String = "",
+    val headerSubtitle: String = "",
+    val address: String = "",
+    val phone: String = "",
+    val principalName: String = "",
+    val principalNip: String = "",
+    val logoBase64: String = "",
     val active: Boolean = true,
     val createdAt: Long? = null,
     val updatedAt: Long? = null
@@ -113,6 +121,7 @@ data class TeacherProfile(
     val linkedStudentId: String = "",
     val createdBy: String = "",
     val active: Boolean = true,
+    val mustChangePassword: Boolean = false,
     val createdAt: Long? = null,
     val updatedAt: Long? = null
 )
@@ -210,11 +219,13 @@ data class ChatMessage(
 data class CalendarNote(
     val id: String = "",
     val userId: String = "",
+    val schoolId: String = "",
     val dateKey: String = "",
     val category: String = CalendarNoteCategory.AGENDA.name,
     val title: String = "",
     val description: String? = null,
     val done: Boolean = false,
+    val isOfficial: Boolean = false,
     val createdAt: Long? = null,
     val updatedAt: Long? = null
 )
@@ -309,4 +320,87 @@ data class CsvBatchImportReport(
     val skippedCount: Int,
     val errors: List<String>,
     val createdCredentials: List<GeneratedAccountCredential>
+)
+
+enum class ClassAttendanceProgress(val label: String) {
+    COMPLETE("Sudah Diabsen"),
+    PARTIAL("Sebagian Diabsen"),
+    NOT_TAKEN("Belum Diabsen"),
+    NO_STUDENTS("Belum Ada Siswa")
+}
+
+data class ClassDailyMonitoringSummary(
+    val classId: String,
+    val className: String,
+    val academicYear: String,
+    val teacherUserId: String,
+    val teacherName: String,
+    val teacherPhone: String,
+    val totalStudents: Int,
+    val hadirCount: Int,
+    val sakitCount: Int,
+    val izinCount: Int,
+    val alphaCount: Int,
+    val belumCount: Int,
+    val totalSavings: Long,
+    val averageSavings: Long,
+    val progress: ClassAttendanceProgress,
+    val students: List<Student>,
+    val attendanceByStudentId: Map<String, AttendanceRecord>
+) {
+    val markedCount: Int get() = hadirCount + sakitCount + izinCount + alphaCount
+    val attendanceRatePercent: Int
+        get() = if (totalStudents <= 0) 0 else ((hadirCount * 100.0) / totalStudents).toInt()
+}
+
+data class SchoolMonitoringTotals(
+    val dateKey: String,
+    val totalClasses: Int,
+    val completeClasses: Int,
+    val partialClasses: Int,
+    val notTakenClasses: Int,
+    val totalStudents: Int,
+    val totalHadir: Int,
+    val totalSakit: Int,
+    val totalIzin: Int,
+    val totalAlpha: Int,
+    val totalBelum: Int,
+    val totalSavings: Long
+) {
+    val attendanceRatePercent: Int
+        get() = if (totalStudents <= 0) 0 else ((totalHadir * 100.0) / totalStudents).toInt()
+    val pendingClassesCount: Int
+        get() = notTakenClasses + partialClasses
+}
+
+data class ClassPromotionReport(
+    val promotedCount: Int,
+    val retainedCount: Int,
+    val targetLabel: String,
+    val academicYear: String,
+    val isGraduation: Boolean
+)
+
+data class StudentMonthlyAttendanceSummary(
+    val student: Student,
+    val hadirCount: Int,
+    val sakitCount: Int,
+    val izinCount: Int,
+    val alphaCount: Int
+) {
+    val recordedDays: Int get() = hadirCount + sakitCount + izinCount + alphaCount
+    val attendancePercent: Int
+        get() = if (recordedDays <= 0) 0 else ((hadirCount * 100.0) / recordedDays).toInt()
+}
+
+data class PrintableAccountCard(
+    val roleLabel: String,
+    val displayName: String,
+    val studentName: String = "",
+    val nis: String = "",
+    val className: String = "",
+    val email: String = "",
+    val phone: String = "",
+    val password: String = "",
+    val schoolCode: String = ""
 )

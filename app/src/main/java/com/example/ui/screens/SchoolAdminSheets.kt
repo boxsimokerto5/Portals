@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -14,16 +15,25 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.LockReset
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -34,6 +44,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -45,6 +56,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,9 +78,12 @@ import com.example.auth.openWhatsAppWithText
 import com.example.data.csv.SchoolCsvHelper
 import com.example.data.csv.StudentCsvRow
 import com.example.data.csv.TeacherCsvRow
+import com.example.data.export.SchoolReportExportHelper
 import com.example.data.model.GeneratedAccountCredential
 import com.example.data.model.PortalRole
+import com.example.data.model.PrintableAccountCard
 import com.example.data.model.SchoolClassRoom
+import com.example.data.model.SchoolTenant
 import com.example.data.model.Student
 import com.example.data.model.TeacherProfile
 import com.example.ui.components.PortalModalBottomSheet
@@ -775,16 +790,33 @@ fun CsvUploadTeachersSheet(
     val clipboardManager = LocalClipboardManager.current
     var csvText by remember { mutableStateOf("") }
     var fileNote by remember { mutableStateOf<String?>(null) }
+    var lastSavedUri by remember { mutableStateOf<Uri?>(null) }
 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             SchoolCsvHelper.readTextFromUri(context, uri)
                 .onSuccess { text ->
                     csvText = text
+                    lastSavedUri = null
                     fileNote = "File CSV berhasil dimuat."
                 }
                 .onFailure { err ->
                     fileNote = err.message ?: "Gagal membaca file CSV."
+                }
+        }
+    }
+
+    val downloadTemplateLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null) {
+            SchoolCsvHelper.writeExcelCsvToUri(context, uri, SchoolCsvHelper.TEACHER_CSV_TEMPLATE)
+                .onSuccess {
+                    lastSavedUri = uri
+                    fileNote = "Template Excel CSV guru berhasil disimpan (${SchoolCsvHelper.TEACHER_TEMPLATE_FILENAME})."
+                }
+                .onFailure { err ->
+                    fileNote = err.message ?: "Gagal menyimpan file template CSV."
                 }
         }
     }
@@ -797,7 +829,7 @@ fun CsvUploadTeachersSheet(
         subtitle = "Impor banyak guru sekaligus & buat akun + password otomatis"
     ) {
         Text(
-            text = "Format kolom: Nama Guru ; Email (opsional) ; No WA ; Kelas. Pemisah boleh koma (,) atau titik koma (;).",
+            text = "Format kolom: Nama Guru ; Email (opsional) ; No WA ; Kelas. File unduhan sudah memakai format Excel CSV (UTF-8 BOM).",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -805,15 +837,47 @@ fun CsvUploadTeachersSheet(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             Button(
                 onClick = {
-                    launcher.launch(arrayOf("text/*", "text/csv", "application/csv", "application/vnd.ms-excel"))
+                    launcher.launch(
+                        arrayOf(
+                            "text/*",
+                            "text/csv",
+                            "text/comma-separated-values",
+                            "application/csv",
+                            "application/vnd.ms-excel"
+                        )
+                    )
                 },
                 enabled = !isBusy,
-                modifier = Modifier.weight(1.2f).heightIn(min = 48.dp)
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("adm_csv_teachers_pick")
             ) {
                 Icon(Icons.Filled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Pilih File CSV")
+                Text("Pilih CSV", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            FilledTonalButton(
+                onClick = {
+                    runCatching {
+                        downloadTemplateLauncher.launch(SchoolCsvHelper.TEACHER_TEMPLATE_FILENAME)
+                    }.onFailure {
+                        fileNote = "Tidak dapat membuka pemilih penyimpanan file."
+                    }
+                },
+                enabled = !isBusy,
+                modifier = Modifier
+                    .weight(1.15f)
+                    .heightIn(min = 48.dp)
+                    .testTag("adm_csv_teachers_download")
+            ) {
+                Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Download CSV", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             OutlinedButton(
                 onClick = {
                     csvText = SchoolCsvHelper.TEACHER_CSV_TEMPLATE
@@ -822,24 +886,64 @@ fun CsvUploadTeachersSheet(
                 enabled = !isBusy,
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp)
             ) {
-                Text("Contoh CSV")
+                Text("Contoh CSV", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-        }
-
-        OutlinedButton(
-            onClick = {
-                clipboardManager.setText(AnnotatedString(SchoolCsvHelper.TEACHER_CSV_TEMPLATE))
-                fileNote = "Template header CSV guru disalin ke papan klip."
-            },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
-        ) {
-            Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Salin Template Format CSV")
+            OutlinedButton(
+                onClick = {
+                    clipboardManager.setText(AnnotatedString(SchoolCsvHelper.TEACHER_CSV_TEMPLATE))
+                    fileNote = "Template format CSV guru disalin ke papan klip."
+                },
+                enabled = !isBusy,
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+            ) {
+                Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Salin Format", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
 
         fileNote?.let { note ->
             Text(note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        }
+
+        lastSavedUri?.let { savedUri ->
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = StatusHadirBg.copy(alpha = 0.65f),
+                border = BorderStroke(1.dp, StatusHadir.copy(alpha = 0.25f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "Siap dibuka di Microsoft Excel / Sheets",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = StatusHadir,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = {
+                            val openIntent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(savedUri, "text/csv")
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            runCatching { context.startActivity(openIntent) }
+                                .onFailure {
+                                    fileNote = "File tersimpan. Silakan buka dari aplikasi Microsoft Excel, WPS, atau File Manager."
+                                }
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Buka Excel")
+                    }
+                }
+            }
         }
 
         OutlinedTextField(
@@ -922,16 +1026,33 @@ fun CsvUploadStudentsSheet(
     var csvText by remember { mutableStateOf("") }
     var autoCreateParents by remember { mutableStateOf(true) }
     var fileNote by remember { mutableStateOf<String?>(null) }
+    var lastSavedUri by remember { mutableStateOf<Uri?>(null) }
 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             SchoolCsvHelper.readTextFromUri(context, uri)
                 .onSuccess { text ->
                     csvText = text
+                    lastSavedUri = null
                     fileNote = "File CSV siswa berhasil dimuat."
                 }
                 .onFailure { err ->
                     fileNote = err.message ?: "Gagal membaca file CSV."
+                }
+        }
+    }
+
+    val downloadTemplateLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null) {
+            SchoolCsvHelper.writeExcelCsvToUri(context, uri, SchoolCsvHelper.STUDENT_CSV_TEMPLATE)
+                .onSuccess {
+                    lastSavedUri = uri
+                    fileNote = "Template Excel CSV siswa & wali berhasil disimpan (${SchoolCsvHelper.STUDENT_TEMPLATE_FILENAME})."
+                }
+                .onFailure { err ->
+                    fileNote = err.message ?: "Gagal menyimpan file template CSV."
                 }
         }
     }
@@ -944,7 +1065,7 @@ fun CsvUploadStudentsSheet(
         subtitle = "Impor banyak siswa & otomatis buatkan akun Wali Murid"
     ) {
         Text(
-            text = "Format kolom: NIS ; Nama Siswa ; Kelas ; Nama Wali ; Email Wali (opsional) ; No WA Wali ; Tabungan Awal.",
+            text = "Format kolom: NIS ; Nama Siswa ; Kelas ; Nama Wali ; Email Wali (opsional) ; No WA Wali ; Tabungan Awal. File unduhan memakai format Excel CSV (UTF-8 BOM).",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -952,15 +1073,47 @@ fun CsvUploadStudentsSheet(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             Button(
                 onClick = {
-                    launcher.launch(arrayOf("text/*", "text/csv", "application/csv", "application/vnd.ms-excel"))
+                    launcher.launch(
+                        arrayOf(
+                            "text/*",
+                            "text/csv",
+                            "text/comma-separated-values",
+                            "application/csv",
+                            "application/vnd.ms-excel"
+                        )
+                    )
                 },
                 enabled = !isBusy,
-                modifier = Modifier.weight(1.2f).heightIn(min = 48.dp)
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("adm_csv_students_pick")
             ) {
                 Icon(Icons.Filled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Pilih File CSV")
+                Text("Pilih CSV", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            FilledTonalButton(
+                onClick = {
+                    runCatching {
+                        downloadTemplateLauncher.launch(SchoolCsvHelper.STUDENT_TEMPLATE_FILENAME)
+                    }.onFailure {
+                        fileNote = "Tidak dapat membuka pemilih penyimpanan file."
+                    }
+                },
+                enabled = !isBusy,
+                modifier = Modifier
+                    .weight(1.15f)
+                    .heightIn(min = 48.dp)
+                    .testTag("adm_csv_students_download")
+            ) {
+                Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Download CSV", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             OutlinedButton(
                 onClick = {
                     csvText = SchoolCsvHelper.STUDENT_CSV_TEMPLATE
@@ -969,20 +1122,60 @@ fun CsvUploadStudentsSheet(
                 enabled = !isBusy,
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp)
             ) {
-                Text("Contoh CSV")
+                Text("Contoh CSV", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            OutlinedButton(
+                onClick = {
+                    clipboardManager.setText(AnnotatedString(SchoolCsvHelper.STUDENT_CSV_TEMPLATE))
+                    fileNote = "Template format CSV siswa & wali disalin ke papan klip."
+                },
+                enabled = !isBusy,
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+            ) {
+                Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Salin Format", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
 
-        OutlinedButton(
-            onClick = {
-                clipboardManager.setText(AnnotatedString(SchoolCsvHelper.STUDENT_CSV_TEMPLATE))
-                fileNote = "Template header CSV siswa & wali disalin ke papan klip."
-            },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
-        ) {
-            Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Salin Template Format CSV")
+        lastSavedUri?.let { savedUri ->
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = StatusHadirBg.copy(alpha = 0.65f),
+                border = BorderStroke(1.dp, StatusHadir.copy(alpha = 0.25f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "Siap dibuka di Microsoft Excel / Sheets",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = StatusHadir,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = {
+                            val openIntent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(savedUri, "text/csv")
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            runCatching { context.startActivity(openIntent) }
+                                .onFailure {
+                                    fileNote = "File tersimpan. Silakan buka dari aplikasi Microsoft Excel, WPS, atau File Manager."
+                                }
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Buka Excel")
+                    }
+                }
+            }
         }
 
         Surface(
@@ -1081,12 +1274,13 @@ fun CsvUploadStudentsSheet(
 
 @Composable
 fun GeneratedCredentialsBatchSheet(
-    schoolName: String,
+    school: SchoolTenant,
     credentials: List<GeneratedAccountCredential>,
     errors: List<String>,
     onShowFeedback: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val schoolName = school.name
     val context = LocalContext.current
     @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
@@ -1119,10 +1313,47 @@ fun GeneratedCredentialsBatchSheet(
             ) {
                 Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = StatusHadir)
                 Text(
-                    text = "Password buatan sistem hanya ditampilkan sekarang. Segera bagikan ke WA atau salin daftar akun di bawah.",
+                    text = "Password awal hanya ditampilkan sekarang. Bagikan ke WA/salin di bawah; pengguna wajib mengganti kata sandi saat login pertama kali.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
+            }
+        }
+
+        if (credentials.isNotEmpty()) {
+            OutlinedButton(
+                onClick = {
+                    val cards = credentials.map { c ->
+                        PrintableAccountCard(
+                            roleLabel = if (c.role == PortalRole.TEACHER) "GURU" else "WALI MURID",
+                            displayName = c.displayName,
+                            studentName = c.studentName,
+                            className = c.className,
+                            email = c.email,
+                            phone = c.phone,
+                            password = c.password,
+                            schoolCode = c.schoolCode.ifBlank { school.schoolCode }
+                        )
+                    }
+                    SchoolReportExportHelper.generateAccountCardsPdf(
+                        context = context,
+                        school = school,
+                        titleLabel = "KARTU AKUN PORTAL SEKOLAH SIAP CETAK",
+                        cards = cards
+                    ).onSuccess { pdfFile ->
+                        SchoolReportExportHelper.printPdfFile(context, pdfFile, "Kartu Akun - ${school.name}")
+                    }.onFailure { err ->
+                        onShowFeedback(err.message ?: "Gagal membuat PDF kartu akun.")
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("adm_batch_print_cards_btn")
+            ) {
+                Icon(Icons.Filled.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Cetak / PDF Kartu Akun (${credentials.size})")
             }
         }
 
@@ -1274,3 +1505,573 @@ fun GeneratedCredentialsBatchSheet(
         }
     }
 }
+
+@Composable
+fun ResetUserPasswordSheet(
+    profile: TeacherProfile,
+    isBusy: Boolean,
+    onDismiss: () -> Unit,
+    onResetWithTempPassword: (customPassword: String?) -> Unit,
+    onSendResetEmail: () -> Unit
+) {
+    val roleLabel = if (PortalRole.fromRaw(profile.role) == PortalRole.PARENT) "Wali Murid" else "Guru"
+    var useCustomPassword by remember { mutableStateOf(false) }
+    var customPassword by remember { mutableStateOf("") }
+    val customError = useCustomPassword && customPassword.trim().length < 8
+
+    PortalModalBottomSheet(
+        onDismiss = { if (!isBusy) onDismiss() },
+        title = "Reset Kata Sandi $roleLabel",
+        subtitle = "${profile.displayName}${profile.email?.let { " • $it" }.orEmpty()}"
+    ) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = StatusIzinBg,
+            border = BorderStroke(1.dp, StatusIzin.copy(alpha = 0.3f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(12.dp)
+            ) {
+                Icon(Icons.Filled.LockReset, contentDescription = null, tint = StatusIzin)
+                Text(
+                    text = "Pengguna akan menerima sandi sementara baru dan otomatis dipaksa mengganti kata sandi saat login berikutnya.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            FilterChip(
+                selected = !useCustomPassword,
+                onClick = { if (!isBusy) useCustomPassword = false },
+                label = { Text("Acak Otomatis") },
+                modifier = Modifier.weight(1f)
+            )
+            FilterChip(
+                selected = useCustomPassword,
+                onClick = { if (!isBusy) useCustomPassword = true },
+                label = { Text("Tentukan Sandi") },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        if (useCustomPassword) {
+            OutlinedTextField(
+                value = customPassword,
+                onValueChange = { customPassword = it },
+                label = { Text("Kata Sandi Sementara (min. 8 karakter)") },
+                placeholder = { Text("Contoh: SandiBaru2025") },
+                singleLine = true,
+                isError = customPassword.isNotEmpty() && customError,
+                supportingText = if (customPassword.isNotEmpty() && customError) {
+                    { Text("Minimal 8 karakter.") }
+                } else null,
+                enabled = !isBusy,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Done
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("adm_reset_custom_pw_input")
+            )
+        } else {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(12.dp)
+                ) {
+                    Icon(Icons.Filled.Key, contentDescription = null, tint = StatusHadir, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = "Sistem akan membuat kata sandi acak 10 karakter yang langsung bisa disalin atau dikirim ke WhatsApp.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        Button(
+            onClick = {
+                onResetWithTempPassword(if (useCustomPassword) customPassword.trim() else null)
+            },
+            enabled = !isBusy && !customError,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("adm_reset_pw_confirm_btn")
+        ) {
+            if (isBusy) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Memproses Reset...")
+            } else {
+                Icon(Icons.Filled.LockReset, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Reset ke Sandi Sementara")
+            }
+        }
+
+        if (!profile.email.isNullOrBlank()) {
+            OutlinedButton(
+                onClick = onSendResetEmail,
+                enabled = !isBusy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("adm_reset_pw_email_btn")
+            ) {
+                Icon(Icons.Filled.Email, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Kirim Tautan Reset ke Email")
+            }
+        }
+
+        TextButton(
+            onClick = onDismiss,
+            enabled = !isBusy,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+        ) {
+            Text("Batal")
+        }
+    }
+}
+
+@Composable
+fun EditTeacherSheet(
+    teacher: TeacherProfile,
+    classes: List<SchoolClassRoom>,
+    isBusy: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (name: String, className: String, phone: String, email: String) -> Unit,
+    onDeleteRequest: () -> Unit
+) {
+    var name by remember(teacher.id) { mutableStateOf(teacher.displayName) }
+    var className by remember(teacher.id) { mutableStateOf(teacher.className) }
+    var phone by remember(teacher.id) { mutableStateOf(teacher.phone) }
+    var email by remember(teacher.id) { mutableStateOf(teacher.email.orEmpty()) }
+    val valid = name.trim().isNotEmpty() && className.trim().isNotEmpty()
+
+    PortalModalBottomSheet(
+        onDismiss = { if (!isBusy) onDismiss() },
+        title = "Edit Data Guru",
+        subtitle = "Perbarui nama, kelas ampuan, WhatsApp, atau email login guru"
+    ) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text("Nama Lengkap Guru *") },
+            singleLine = true,
+            enabled = !isBusy,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("adm_edit_teacher_name_input")
+        )
+
+        if (classes.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Pilih dari Kelas Terdaftar",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(classes, key = { "edit_t_cls_${it.id}" }) { cls ->
+                        FilterChip(
+                            selected = className.equals(cls.className, ignoreCase = true),
+                            onClick = { if (!isBusy) className = cls.className },
+                            label = { Text(cls.className) }
+                        )
+                    }
+                }
+            }
+        }
+
+        OutlinedTextField(
+            value = className,
+            onValueChange = { className = it },
+            label = { Text("Kelas Ampuan *") },
+            singleLine = true,
+            enabled = !isBusy,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("adm_edit_teacher_class_input")
+        )
+
+        OutlinedTextField(
+            value = phone,
+            onValueChange = { phone = it },
+            label = { Text("Nomor WhatsApp / Telepon") },
+            singleLine = true,
+            enabled = !isBusy,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("adm_edit_teacher_phone_input")
+        )
+
+        OutlinedTextField(
+            value = email,
+            onValueChange = { email = it },
+            label = { Text("Email Login Guru") },
+            singleLine = true,
+            enabled = !isBusy,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("adm_edit_teacher_email_input")
+        )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                onClick = onDismiss,
+                enabled = !isBusy,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+            ) {
+                Text("Batal")
+            }
+            Button(
+                onClick = { onSave(name.trim(), className.trim(), phone.trim(), email.trim()) },
+                enabled = !isBusy && valid,
+                modifier = Modifier
+                    .weight(1.4f)
+                    .heightIn(min = 48.dp)
+                    .testTag("adm_edit_teacher_save")
+            ) {
+                if (isBusy) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Menyimpan...")
+                } else {
+                    Text("Simpan Perubahan")
+                }
+            }
+        }
+
+        OutlinedButton(
+            onClick = onDeleteRequest,
+            enabled = !isBusy,
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusAlpha),
+            border = BorderStroke(1.dp, StatusAlpha.copy(alpha = 0.45f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("adm_edit_teacher_delete_btn")
+        ) {
+            Icon(Icons.Filled.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Hapus Guru dari Sekolah")
+        }
+    }
+}
+
+@Composable
+fun EditStudentSheet(
+    student: Student,
+    classes: List<SchoolClassRoom>,
+    isBusy: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (name: String, nis: String, className: String, parentName: String) -> Unit,
+    onDeleteRequest: () -> Unit
+) {
+    var name by remember(student.id) { mutableStateOf(student.name) }
+    var nis by remember(student.id) { mutableStateOf(student.nis) }
+    var className by remember(student.id) { mutableStateOf(student.className) }
+    var parentName by remember(student.id) { mutableStateOf(student.parentName) }
+    val valid = name.trim().isNotEmpty() && nis.trim().isNotEmpty() &&
+        className.trim().isNotEmpty() && parentName.trim().isNotEmpty()
+
+    PortalModalBottomSheet(
+        onDismiss = { if (!isBusy) onDismiss() },
+        title = "Edit Data Siswa",
+        subtitle = "${student.name} • NIS ${student.nis}"
+    ) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text("Nama Lengkap Siswa *") },
+            singleLine = true,
+            enabled = !isBusy,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("adm_edit_student_name_input")
+        )
+
+        OutlinedTextField(
+            value = nis,
+            onValueChange = { nis = it },
+            label = { Text("NIS / NISN *") },
+            singleLine = true,
+            enabled = !isBusy,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("adm_edit_student_nis_input")
+        )
+
+        if (classes.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Pilih Kelas (otomatis menyesuaikan wali kelas)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(classes, key = { "edit_s_cls_${it.id}" }) { cls ->
+                        FilterChip(
+                            selected = className.equals(cls.className, ignoreCase = true),
+                            onClick = { if (!isBusy) className = cls.className },
+                            label = { Text(cls.className) }
+                        )
+                    }
+                }
+            }
+        }
+
+        OutlinedTextField(
+            value = className,
+            onValueChange = { className = it },
+            label = { Text("Kelas *") },
+            singleLine = true,
+            enabled = !isBusy,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("adm_edit_student_class_input")
+        )
+
+        OutlinedTextField(
+            value = parentName,
+            onValueChange = { parentName = it },
+            label = { Text("Nama Orang Tua / Wali *") },
+            singleLine = true,
+            enabled = !isBusy,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("adm_edit_student_parent_input")
+        )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                onClick = onDismiss,
+                enabled = !isBusy,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+            ) {
+                Text("Batal")
+            }
+            Button(
+                onClick = { onSave(name.trim(), nis.trim(), className.trim(), parentName.trim()) },
+                enabled = !isBusy && valid,
+                modifier = Modifier
+                    .weight(1.4f)
+                    .heightIn(min = 48.dp)
+                    .testTag("adm_edit_student_save")
+            ) {
+                if (isBusy) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Menyimpan...")
+                } else {
+                    Text("Simpan Data Siswa")
+                }
+            }
+        }
+
+        OutlinedButton(
+            onClick = onDeleteRequest,
+            enabled = !isBusy,
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusAlpha),
+            border = BorderStroke(1.dp, StatusAlpha.copy(alpha = 0.45f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("adm_edit_student_delete_btn")
+        ) {
+            Icon(Icons.Filled.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Hapus Data Siswa")
+        }
+    }
+}
+
+@Composable
+fun EditParentSheet(
+    parent: TeacherProfile,
+    isBusy: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (name: String, phone: String, email: String) -> Unit,
+    onDeleteRequest: () -> Unit
+) {
+    var name by remember(parent.id) { mutableStateOf(parent.displayName) }
+    var phone by remember(parent.id) { mutableStateOf(parent.phone) }
+    var email by remember(parent.id) { mutableStateOf(parent.email.orEmpty()) }
+    val valid = name.trim().isNotEmpty()
+
+    PortalModalBottomSheet(
+        onDismiss = { if (!isBusy) onDismiss() },
+        title = "Edit Akun Wali Murid",
+        subtitle = "Perbarui nama, nomor WhatsApp, atau email login wali murid"
+    ) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text("Nama Wali Murid *") },
+            singleLine = true,
+            enabled = !isBusy,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("adm_edit_parent_name_input")
+        )
+
+        OutlinedTextField(
+            value = phone,
+            onValueChange = { phone = it },
+            label = { Text("Nomor WhatsApp / Telepon") },
+            singleLine = true,
+            enabled = !isBusy,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("adm_edit_parent_phone_input")
+        )
+
+        OutlinedTextField(
+            value = email,
+            onValueChange = { email = it },
+            label = { Text("Email Login Wali") },
+            singleLine = true,
+            enabled = !isBusy,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("adm_edit_parent_email_input")
+        )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                onClick = onDismiss,
+                enabled = !isBusy,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+            ) {
+                Text("Batal")
+            }
+            Button(
+                onClick = { onSave(name.trim(), phone.trim(), email.trim()) },
+                enabled = !isBusy && valid,
+                modifier = Modifier
+                    .weight(1.4f)
+                    .heightIn(min = 48.dp)
+                    .testTag("adm_edit_parent_save")
+            ) {
+                if (isBusy) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Menyimpan...")
+                } else {
+                    Text("Simpan Akun Wali")
+                }
+            }
+        }
+
+        OutlinedButton(
+            onClick = onDeleteRequest,
+            enabled = !isBusy,
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusAlpha),
+            border = BorderStroke(1.dp, StatusAlpha.copy(alpha = 0.45f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("adm_edit_parent_delete_btn")
+        ) {
+            Icon(Icons.Filled.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Cabut & Hapus Akun Wali")
+        }
+    }
+}
+
+@Composable
+fun ConfirmDeleteBottomSheet(
+    title: String,
+    message: String,
+    confirmLabel: String,
+    isBusy: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    PortalModalBottomSheet(
+        onDismiss = { if (!isBusy) onDismiss() },
+        title = title,
+        subtitle = "Tindakan ini bersifat permanen"
+    ) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = StatusAlphaBg,
+            border = BorderStroke(1.dp, StatusAlpha.copy(alpha = 0.35f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(12.dp)
+            ) {
+                Icon(Icons.Filled.WarningAmber, contentDescription = null, tint = StatusAlpha)
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                onClick = onDismiss,
+                enabled = !isBusy,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+            ) {
+                Text("Batal")
+            }
+            Button(
+                onClick = onConfirm,
+                enabled = !isBusy,
+                colors = ButtonDefaults.buttonColors(containerColor = StatusAlpha, contentColor = Color.White),
+                modifier = Modifier
+                    .weight(1.3f)
+                    .heightIn(min = 48.dp)
+                    .testTag("adm_confirm_delete_btn")
+            ) {
+                if (isBusy) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Menghapus...")
+                } else {
+                    Icon(Icons.Filled.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(confirmLabel)
+                }
+            }
+        }
+    }
+}
+

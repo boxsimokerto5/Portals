@@ -400,6 +400,7 @@ fun TeacherPortalApp(
                                     todayDateKey = viewModel.todayDateKey,
                                     calendarNotesState = calendarState,
                                     isBusy = isBusy,
+                                    currentUserId = profile?.userId.orEmpty(),
                                     onBack = { navigateToTab(ROUTE_DASHBOARD) },
                                     onAddCalendarNote = { dateKey, cat, title, desc ->
                                         viewModel.addCalendarNote(dateKey, cat, title, desc)

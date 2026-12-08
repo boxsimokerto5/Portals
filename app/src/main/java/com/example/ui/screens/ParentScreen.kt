@@ -69,6 +69,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -77,6 +78,7 @@ import com.example.data.calendar.JavaneseCalendarHelper
 import com.example.data.model.AttendanceRecord
 import com.example.data.model.AttendanceStatus
 import com.example.data.model.CalendarNote
+import com.example.data.model.CalendarNoteCategory
 import com.example.data.model.ChatMessage
 import com.example.data.model.ChatSenderRole
 import com.example.data.model.ChatThread
@@ -146,6 +148,7 @@ fun ParentScreen(
     var chatDraft by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(true) }
     var showSignOutDialog by remember { mutableStateOf(false) }
+    var showAllCalendarSheet by remember { mutableStateOf(false) }
 
     val selectedChild = remember(children, selectedChildId) {
         children.firstOrNull { it.id == selectedChildId } ?: children.firstOrNull()
@@ -618,31 +621,35 @@ fun ParentScreen(
                                             }
                                         }
 
+                                        val sortedCalendar = remember(calendarNotes, todayInfo.second) {
+                                            val upcoming = calendarNotes.filter { it.dateKey >= todayInfo.second }
+                                            if (upcoming.isNotEmpty()) upcoming else calendarNotes
+                                        }
                                         if (calendarNotes.isNotEmpty()) {
-                                            Text("Agenda Kelas Mendatang", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                            calendarNotes.take(4).forEach { note ->
-                                                Card(
-                                                    shape = RoundedCornerShape(14.dp),
-                                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                                    modifier = Modifier.fillMaxWidth()
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Text(
+                                                    text = "Kalender Akademik & Agenda",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                OutlinedButton(
+                                                    onClick = { showAllCalendarSheet = true },
+                                                    modifier = Modifier
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag("parent_view_all_calendar_btn")
                                                 ) {
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                                        modifier = Modifier.padding(12.dp)
-                                                    ) {
-                                                        Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                                        Column(modifier = Modifier.weight(1f)) {
-                                                            Text(note.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                                            Text(
-                                                                text = "${note.dateKey} • ${note.description ?: note.category}",
-                                                                style = MaterialTheme.typography.bodySmall,
-                                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                            )
-                                                        }
-                                                    }
+                                                    Text("Lihat Semua (${calendarNotes.size})")
                                                 }
+                                            }
+                                            sortedCalendar.take(5).forEach { note ->
+                                                ParentCalendarNoteCard(
+                                                    note = note,
+                                                    childTeacherId = selectedChild.userId
+                                                )
                                             }
                                         }
                                     }
@@ -878,6 +885,39 @@ fun ParentScreen(
         }
     }
 
+    if (showAllCalendarSheet && selectedChild != null) {
+        PortalModalBottomSheet(
+            onDismiss = { showAllCalendarSheet = false },
+            title = "Kalender Akademik Sekolah (${calendarNotes.size})",
+            subtitle = "${selectedChild.name} • ${selectedChild.className}"
+        ) {
+            if (calendarNotes.isEmpty()) {
+                EmptyStatePanel(
+                    icon = Icons.Filled.CalendarMonth,
+                    title = "Belum Ada Jadwal Akademik",
+                    message = "Jadwal resmi sekolah dan agenda kelas akan tampil otomatis di sini."
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    calendarNotes.forEach { note ->
+                        ParentCalendarNoteCard(
+                            note = note,
+                            childTeacherId = selectedChild.userId
+                        )
+                    }
+                }
+            }
+            OutlinedButton(
+                onClick = { showAllCalendarSheet = false },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+            ) {
+                Text("Tutup")
+            }
+        }
+    }
+
     if (showSignOutDialog) {
         PortalModalBottomSheet(
             onDismiss = { showSignOutDialog = false },
@@ -893,6 +933,61 @@ fun ParentScreen(
                     onClick = { showSignOutDialog = false; onSignedOut() },
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                 ) { Text("Keluar") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ParentCalendarNoteCard(
+    note: CalendarNote,
+    childTeacherId: String
+) {
+    val category = CalendarNoteCategory.fromRaw(note.category)
+    val palette = calendarCategoryPalette(category)
+    val isOfficial = note.isOfficial || (childTeacherId.isNotBlank() && note.userId != childTeacherId)
+
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = palette.cardBg),
+        border = BorderStroke(1.dp, palette.cardBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("parent_cal_item_${note.id}")
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                StatusPill(category.label, palette.badgeText, palette.badgeBg)
+                if (isOfficial) {
+                    StatusPill("Resmi Sekolah", StarPillText, StarPillBg)
+                } else {
+                    StatusPill("Agenda Kelas", StatusHadir, StatusHadirBg)
+                }
+            }
+            Text(
+                text = note.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF0F172A)
+            )
+            Text(
+                text = formatOfficialDateLongId(note.dateKey),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.accent
+            )
+            if (!note.description.isNullOrBlank()) {
+                Text(
+                    text = note.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF475569)
+                )
             }
         }
     }

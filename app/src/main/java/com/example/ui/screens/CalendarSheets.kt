@@ -14,13 +14,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.BeachAccess
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.EventNote
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -80,6 +83,22 @@ fun calendarCategoryPalette(category: CalendarNoteCategory): CalendarCategoryPal
         badgeText = Color(0xFF1D4ED8),
         icon = Icons.Filled.Quiz
     )
+    CalendarNoteCategory.RAPAT -> CalendarCategoryPalette(
+        cardBg = Color(0xFFEEF2FF),
+        cardBorder = Color(0xFFC7D2FE),
+        accent = Color(0xFF4F46E5),
+        badgeBg = Color(0xFFE0E7FF),
+        badgeText = Color(0xFF3730A3),
+        icon = Icons.Filled.Groups
+    )
+    CalendarNoteCategory.RAPOR -> CalendarCategoryPalette(
+        cardBg = Color(0xFFFAF5FF),
+        cardBorder = Color(0xFFE9D5FF),
+        accent = Color(0xFF9333EA),
+        badgeBg = Color(0xFFF3E8FF),
+        badgeText = Color(0xFF6B21A8),
+        icon = Icons.AutoMirrored.Filled.MenuBook
+    )
     CalendarNoteCategory.PENGINGAT -> CalendarCategoryPalette(
         cardBg = Color(0xFFFFFBEB),
         cardBorder = Color(0xFFFDE68A),
@@ -106,6 +125,7 @@ fun CalendarDateNoteSheet(
     holidays: List<IndonesiaHoliday>,
     existingNotes: List<CalendarNote>,
     isBusy: Boolean,
+    currentUserId: String = "",
     onDismiss: () -> Unit,
     onAddNote: (category: CalendarNoteCategory, title: String, description: String?) -> Unit,
     onToggleDone: (CalendarNote) -> Unit,
@@ -192,8 +212,11 @@ fun CalendarDateNoteSheet(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 existingNotes.forEach { note ->
+                    val isOfficialEvent = note.isOfficial ||
+                        (currentUserId.isNotBlank() && note.userId != currentUserId)
                     CalendarNoteCompactCard(
                         note = note,
+                        isOfficialEvent = isOfficialEvent,
                         onToggleDone = { onToggleDone(note) },
                         onDelete = { onDeleteNote(note.id) }
                     )
@@ -310,7 +333,8 @@ fun CalendarNoteCompactCard(
     note: CalendarNote,
     onToggleDone: () -> Unit,
     onDelete: () -> Unit,
-    dateSubtitle: String? = null
+    dateSubtitle: String? = null,
+    isOfficialEvent: Boolean = note.isOfficial
 ) {
     val category = CalendarNoteCategory.fromRaw(note.category)
     val palette = calendarCategoryPalette(category)
@@ -329,18 +353,29 @@ fun CalendarNoteCompactCard(
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 10.dp)
         ) {
-            IconButton(
-                onClick = onToggleDone,
-                modifier = Modifier
-                    .size(40.dp)
-                    .testTag("calendar_toggle_done_${note.id}")
-            ) {
+            if (isOfficialEvent) {
                 Icon(
-                    imageVector = if (note.done) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
-                    contentDescription = if (note.done) "Tandai belum selesai" else "Tandai selesai",
-                    tint = if (note.done) Color(0xFF059669) else palette.accent,
-                    modifier = Modifier.size(22.dp)
+                    imageVector = Icons.Filled.Verified,
+                    contentDescription = "Jadwal resmi sekolah",
+                    tint = Color(0xFFB45309),
+                    modifier = Modifier
+                        .padding(8.dp)
+                        .size(22.dp)
                 )
+            } else {
+                IconButton(
+                    onClick = onToggleDone,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("calendar_toggle_done_${note.id}")
+                ) {
+                    Icon(
+                        imageVector = if (note.done) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                        contentDescription = if (note.done) "Tandai belum selesai" else "Tandai selesai",
+                        tint = if (note.done) Color(0xFF059669) else palette.accent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.width(6.dp))
@@ -365,6 +400,20 @@ fun CalendarNoteCompactCard(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         )
                     }
+                    if (isOfficialEvent) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color(0xFFFEF3C7)
+                        ) {
+                            Text(
+                                text = "Resmi Sekolah",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF92400E),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                     if (!dateSubtitle.isNullOrBlank()) {
                         Text(
                             text = dateSubtitle,
@@ -380,8 +429,8 @@ fun CalendarNoteCompactCard(
                     text = note.title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = if (note.done) Color(0xFF64748B) else Color(0xFF0F172A),
-                    textDecoration = if (note.done) TextDecoration.LineThrough else TextDecoration.None
+                    color = if (note.done && !isOfficialEvent) Color(0xFF64748B) else Color(0xFF0F172A),
+                    textDecoration = if (note.done && !isOfficialEvent) TextDecoration.LineThrough else TextDecoration.None
                 )
 
                 if (!note.description.isNullOrBlank()) {
@@ -393,18 +442,20 @@ fun CalendarNoteCompactCard(
                 }
             }
 
-            IconButton(
-                onClick = onDelete,
-                modifier = Modifier
-                    .size(40.dp)
-                    .testTag("calendar_delete_note_${note.id}")
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.DeleteOutline,
-                    contentDescription = "Hapus catatan kalender",
-                    tint = Color(0xFF64748B),
-                    modifier = Modifier.size(18.dp)
-                )
+            if (!isOfficialEvent) {
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("calendar_delete_note_${note.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.DeleteOutline,
+                        contentDescription = "Hapus catatan kalender",
+                        tint = Color(0xFF64748B),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
     }
@@ -415,6 +466,7 @@ fun CalendarAgendaOverviewSheet(
     monthTitle: String,
     monthNotes: List<CalendarNote>,
     formatDateShort: (String) -> String,
+    currentUserId: String = "",
     onDismiss: () -> Unit,
     onToggleDone: (CalendarNote) -> Unit,
     onDeleteNote: (String) -> Unit,
@@ -423,7 +475,7 @@ fun CalendarAgendaOverviewSheet(
     PortalModalBottomSheet(
         onDismiss = onDismiss,
         title = "Agenda $monthTitle (${monthNotes.size})",
-        subtitle = "Daftar seluruh catatan dan agenda sekolah pada bulan ini"
+        subtitle = "Daftar seluruh jadwal resmi sekolah dan agenda kelas pada bulan ini"
     ) {
         if (monthNotes.isEmpty()) {
             Surface(
@@ -442,9 +494,12 @@ fun CalendarAgendaOverviewSheet(
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 monthNotes.forEach { note ->
+                    val isOfficialEvent = note.isOfficial ||
+                        (currentUserId.isNotBlank() && note.userId != currentUserId)
                     CalendarNoteCompactCard(
                         note = note,
                         dateSubtitle = formatDateShort(note.dateKey),
+                        isOfficialEvent = isOfficialEvent,
                         onToggleDone = { onToggleDone(note) },
                         onDelete = { onDeleteNote(note.id) }
                     )
