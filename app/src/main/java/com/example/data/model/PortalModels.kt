@@ -98,6 +98,7 @@ data class TeacherProfile(
     val schoolName: String = "SDN Nusantara 01",
     val className: String = "Kelas 5A",
     val email: String? = null,
+    val phone: String = "",
     val linkedStudentId: String = "",
     val createdBy: String = "",
     val active: Boolean = true,
@@ -266,4 +267,35 @@ data class ApprovedSchoolCredentials(
     val generatedPassword: String,
     val schoolCode: String,
     val schoolId: String
+)
+
+data class SchoolClassRoom(
+    val id: String = "",
+    val schoolId: String = "",
+    val schoolCode: String = "",
+    val className: String = "",
+    val academicYear: String = "2025/2026",
+    val teacherUserId: String = "",
+    val teacherName: String = "",
+    val active: Boolean = true,
+    val createdAt: Long? = null
+)
+
+data class GeneratedAccountCredential(
+    val role: PortalRole,
+    val displayName: String,
+    val email: String,
+    val password: String,
+    val phone: String = "",
+    val className: String = "",
+    val studentName: String = "",
+    val schoolCode: String = ""
+)
+
+data class CsvBatchImportReport(
+    val totalRows: Int,
+    val successCount: Int,
+    val skippedCount: Int,
+    val errors: List<String>,
+    val createdCredentials: List<GeneratedAccountCredential>
 )

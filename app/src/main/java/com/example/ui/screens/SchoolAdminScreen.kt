@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,36 +23,31 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Class
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EscalatorWarning
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
@@ -73,15 +69,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.model.GeneratedAccountCredential
 import com.example.data.model.PortalRole
+import com.example.data.model.SchoolClassRoom
 import com.example.data.model.SchoolInfoBanner
 import com.example.data.model.SchoolTenant
 import com.example.data.model.Student
@@ -99,7 +95,6 @@ import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.StarPillBg
 import com.example.ui.theme.StarPillText
 import com.example.ui.theme.StatusAlpha
-import com.example.ui.theme.StatusAlphaBg
 import com.example.ui.theme.StatusHadir
 import com.example.ui.theme.StatusHadirBg
 import com.example.ui.theme.StatusIzin
@@ -109,11 +104,17 @@ import com.example.ui.theme.StatusSakitBg
 import kotlinx.coroutines.launch
 
 private enum class SchoolAdminTab(val label: String) {
-    OVERVIEW("Ringkasan"),
+    OVERVIEW("Beranda"),
+    CLASSES("Kelas"),
     TEACHERS("Guru"),
-    STUDENTS_PARENTS("Siswa & Wali"),
+    STUDENTS_PARENTS("Siswa"),
     BANNERS("Info")
 }
+
+private data class CredentialBatchResult(
+    val credentials: List<GeneratedAccountCredential>,
+    val errors: List<String> = emptyList()
+)
 
 @Composable
 fun SchoolAdminScreen(
@@ -121,6 +122,8 @@ fun SchoolAdminScreen(
     session: PocketBaseSession,
     onSignedOut: () -> Unit
 ) {
+    @Suppress("DEPRECATION")
+    val clipboardManager = LocalClipboardManager.current
     val repo = remember(pbClient) { MultiTenantRepository(pbClient) }
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -136,18 +139,26 @@ fun SchoolAdminScreen(
             )
         )
     }
+    var classes by remember { mutableStateOf<List<SchoolClassRoom>>(emptyList()) }
     var profiles by remember { mutableStateOf<List<TeacherProfile>>(emptyList()) }
     var students by remember { mutableStateOf<List<Student>>(emptyList()) }
     var banners by remember { mutableStateOf<List<SchoolInfoBanner>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
+    var isActionBusy by remember { mutableStateOf(false) }
     var studentQuery by remember { mutableStateOf("") }
 
     var showCreateTeacherSheet by remember { mutableStateOf(false) }
     var showCreateStudentSheet by remember { mutableStateOf(false) }
+    var showCsvTeachersSheet by remember { mutableStateOf(false) }
+    var showCsvStudentsSheet by remember { mutableStateOf(false) }
+    var showClassFormSheet by remember { mutableStateOf(false) }
+    var editingClass by remember { mutableStateOf<SchoolClassRoom?>(null) }
+    var managingRosterClass by remember { mutableStateOf<SchoolClassRoom?>(null) }
     var targetStudentForParent by remember { mutableStateOf<Student?>(null) }
     var showCreateBannerSheet by remember { mutableStateOf(false) }
     var showEditSchoolSheet by remember { mutableStateOf(false) }
     var showSignOutDialog by remember { mutableStateOf(false) }
+    var credentialBatchResult by remember { mutableStateOf<CredentialBatchResult?>(null) }
 
     val teachers = remember(profiles) {
         profiles.filter { it.role.equals(PortalRole.TEACHER.raw, ignoreCase = true) }
@@ -173,6 +184,7 @@ fun SchoolAdminScreen(
         }
         val activeSchoolId = school.id.ifBlank { session.schoolId }
         if (activeSchoolId.isNotBlank()) {
+            repo.fetchSchoolClasses(activeSchoolId).onSuccess { classes = it }
             repo.fetchSchoolProfiles(activeSchoolId).onSuccess { profiles = it }
             repo.fetchSchoolStudents(activeSchoolId).onSuccess { students = it }
         }
@@ -192,25 +204,30 @@ fun SchoolAdminScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             when (activeTab) {
+                SchoolAdminTab.CLASSES -> FloatingActionButton(
+                    onClick = {
+                        editingClass = null
+                        showClassFormSheet = true
+                    },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = Color.White,
+                    modifier = Modifier.testTag("adm_add_class_fab")
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = "Buat kelas baru")
+                }
                 SchoolAdminTab.TEACHERS -> FloatingActionButton(
                     onClick = { showCreateTeacherSheet = true },
                     containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = Color.White
+                    contentColor = Color.White,
+                    modifier = Modifier.testTag("adm_add_teacher_fab")
                 ) {
                     Icon(Icons.Filled.PersonAdd, contentDescription = "Buat akun guru")
                 }
                 SchoolAdminTab.STUDENTS_PARENTS -> FloatingActionButton(
-                    onClick = {
-                        if (teachers.isEmpty()) {
-                            scope.launch {
-                                snackbarHostState.showSnackbar("Buat minimal 1 akun Guru terlebih dahulu.")
-                            }
-                        } else {
-                            showCreateStudentSheet = true
-                        }
-                    },
+                    onClick = { showCreateStudentSheet = true },
                     containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = Color.White
+                    contentColor = Color.White,
+                    modifier = Modifier.testTag("adm_add_student_fab")
                 ) {
                     Icon(Icons.Filled.Add, contentDescription = "Tambah siswa")
                 }
@@ -229,26 +246,35 @@ fun SchoolAdminScreen(
                 NavigationBarItem(
                     selected = activeTab == SchoolAdminTab.OVERVIEW,
                     onClick = { activeTab = SchoolAdminTab.OVERVIEW },
-                    icon = { Icon(Icons.Filled.Home, contentDescription = "Ringkasan") },
-                    label = { Text("Beranda") }
+                    icon = { Icon(Icons.Filled.Home, contentDescription = "Beranda") },
+                    label = { Text(SchoolAdminTab.OVERVIEW.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                )
+                NavigationBarItem(
+                    selected = activeTab == SchoolAdminTab.CLASSES,
+                    onClick = { activeTab = SchoolAdminTab.CLASSES },
+                    icon = { Icon(Icons.Filled.Class, contentDescription = "Kelas") },
+                    label = { Text(SchoolAdminTab.CLASSES.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    modifier = Modifier.testTag("adm_nav_classes")
                 )
                 NavigationBarItem(
                     selected = activeTab == SchoolAdminTab.TEACHERS,
                     onClick = { activeTab = SchoolAdminTab.TEACHERS },
                     icon = { Icon(Icons.Filled.Groups, contentDescription = "Guru") },
-                    label = { Text("Guru (${teachers.size})") }
+                    label = { Text(SchoolAdminTab.TEACHERS.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    modifier = Modifier.testTag("adm_nav_teachers")
                 )
                 NavigationBarItem(
                     selected = activeTab == SchoolAdminTab.STUDENTS_PARENTS,
                     onClick = { activeTab = SchoolAdminTab.STUDENTS_PARENTS },
                     icon = { Icon(Icons.Filled.EscalatorWarning, contentDescription = "Siswa & Wali") },
-                    label = { Text("Siswa/Wali") }
+                    label = { Text(SchoolAdminTab.STUDENTS_PARENTS.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    modifier = Modifier.testTag("adm_nav_students")
                 )
                 NavigationBarItem(
                     selected = activeTab == SchoolAdminTab.BANNERS,
                     onClick = { activeTab = SchoolAdminTab.BANNERS },
                     icon = { Icon(Icons.Filled.Campaign, contentDescription = "Info Sekolah") },
-                    label = { Text("Info (${banners.size})") }
+                    label = { Text(SchoolAdminTab.BANNERS.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 )
             }
         }
@@ -327,14 +353,10 @@ fun SchoolAdminScreen(
                             }
 
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                SchoolMetricPill("Guru", "${teachers.size}", Modifier.weight(1f))
-                                SchoolMetricPill("Siswa", "${students.size}", Modifier.weight(1f))
-                                SchoolMetricPill("Wali Murid", "${parents.size}", Modifier.weight(1f))
-                                SchoolMetricPill(
-                                    "Tertaut",
-                                    "${students.count { it.parentUserId.isNotBlank() }}",
-                                    Modifier.weight(1f)
-                                )
+                                SchoolMetricPill("Kelas", "${classes.size}", Modifier.weight(1f).clickable { activeTab = SchoolAdminTab.CLASSES })
+                                SchoolMetricPill("Guru", "${teachers.size}", Modifier.weight(1f).clickable { activeTab = SchoolAdminTab.TEACHERS })
+                                SchoolMetricPill("Siswa", "${students.size}", Modifier.weight(1f).clickable { activeTab = SchoolAdminTab.STUDENTS_PARENTS })
+                                SchoolMetricPill("Wali", "${parents.size}", Modifier.weight(1f).clickable { activeTab = SchoolAdminTab.STUDENTS_PARENTS })
                             }
                         }
                     }
@@ -358,27 +380,41 @@ fun SchoolAdminScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                                     Button(
                                         onClick = { showCreateTeacherSheet = true },
-                                        modifier = Modifier.weight(1f).heightIn(min = 52.dp)
+                                        modifier = Modifier.weight(1f).heightIn(min = 50.dp)
                                     ) {
                                         Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("+ Akun Guru")
+                                        Text("+ Akun Guru", maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                     OutlinedButton(
                                         onClick = {
-                                            if (teachers.isEmpty()) {
-                                                scope.launch {
-                                                    snackbarHostState.showSnackbar("Buat minimal 1 akun Guru terlebih dahulu.")
-                                                }
-                                            } else {
-                                                showCreateStudentSheet = true
-                                            }
+                                            editingClass = null
+                                            showClassFormSheet = true
                                         },
-                                        modifier = Modifier.weight(1f).heightIn(min = 52.dp)
+                                        modifier = Modifier.weight(1f).heightIn(min = 50.dp)
                                     ) {
-                                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Filled.Class, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("+ Data Siswa")
+                                        Text("+ Buat Kelas", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                    OutlinedButton(
+                                        onClick = { showCsvTeachersSheet = true },
+                                        modifier = Modifier.weight(1f).heightIn(min = 50.dp)
+                                    ) {
+                                        Icon(Icons.Filled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Upload CSV Guru", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { showCsvStudentsSheet = true },
+                                        modifier = Modifier.weight(1f).heightIn(min = 50.dp)
+                                    ) {
+                                        Icon(Icons.Filled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Upload CSV Siswa", maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
 
@@ -424,13 +460,13 @@ fun SchoolAdminScreen(
                                 ) {
                                     Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(14.dp)) {
                                         Text(
-                                            text = "Panduan Cepat Admin Sekolah",
+                                            text = "Alur Pengelolaan Admin Sekolah",
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.Bold,
                                             color = StatusHadir
                                         )
                                         Text(
-                                            text = "1. Buat akun Guru (Wali Kelas) di tab Guru.\n2. Tambahkan data siswa (atau guru menambahkannya sendiri di Halaman Guru).\n3. Buka tab Siswa & Wali untuk membuatkan akun Orang Tua & menautkannya langsung ke siswa agar wali murid bisa login memantau anaknya.",
+                                            text = "1. Tambah atau Upload CSV Guru — sistem otomatis membuat akun & password untuk langsung dikirim ke WA Guru.\n2. Upload CSV Siswa & Wali (atau tambah satuan) — otomatis membuat akun Wali Murid yang tertaut ke anak.\n3. Buka tab Kelas untuk mengatur Wali Kelas dan memasukkan daftar siswa ke masing-masing kelas.",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
@@ -440,13 +476,116 @@ fun SchoolAdminScreen(
                         }
                     }
 
+                    SchoolAdminTab.CLASSES -> {
+                        if (classes.isEmpty() && !isLoading) {
+                            item {
+                                EmptyStatePanel(
+                                    icon = Icons.Filled.Class,
+                                    title = "Belum Ada Kelas Terdaftar",
+                                    message = "Ketuk tombol + untuk membuat kelas baru, menetapkan wali kelas, dan memasukkan siswa ke dalamnya.",
+                                    modifier = Modifier.padding(horizontal = 16.dp)
+                                )
+                            }
+                        } else {
+                            items(classes, key = { "adm_cls_${it.id}" }) { cls ->
+                                val classStudentsCount = students.count { it.className.equals(cls.className, ignoreCase = true) }
+                                Card(
+                                    shape = RoundedCornerShape(18.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp)
+                                ) {
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.padding(14.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = cls.className,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Text(
+                                                    text = "T.A. ${cls.academicYear.ifBlank { "2025/2026" }} • $classStudentsCount siswa",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Text(
+                                                    text = if (cls.teacherName.isNotBlank()) "Wali Kelas: ${cls.teacherName}"
+                                                    else "Wali Kelas: Belum ditetapkan",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = if (cls.teacherName.isNotBlank()) MaterialTheme.colorScheme.primary else StatusSakit
+                                                )
+                                            }
+                                            Row {
+                                                IconButton(onClick = {
+                                                    editingClass = cls
+                                                    showClassFormSheet = true
+                                                }) {
+                                                    Icon(Icons.Filled.Edit, contentDescription = "Ubah kelas")
+                                                }
+                                                IconButton(onClick = {
+                                                    scope.launch {
+                                                        repo.deleteSchoolClass(cls.id)
+                                                            .onSuccess {
+                                                                reloadSchoolData()
+                                                                snackbarHostState.showSnackbar("${cls.className} dihapus.")
+                                                            }
+                                                            .onFailure {
+                                                                snackbarHostState.showSnackbar(it.message ?: "Gagal menghapus kelas.")
+                                                            }
+                                                    }
+                                                }) {
+                                                    Icon(Icons.Filled.DeleteOutline, contentDescription = "Hapus kelas", tint = StatusAlpha)
+                                                }
+                                            }
+                                        }
+
+                                        Button(
+                                            onClick = { managingRosterClass = cls },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 46.dp)
+                                                .testTag("adm_manage_roster_${cls.id}")
+                                        ) {
+                                            Icon(Icons.Filled.Groups, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Atur Guru & Siswa Kelas ($classStudentsCount)")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     SchoolAdminTab.TEACHERS -> {
+                        item {
+                            OutlinedButton(
+                                onClick = { showCsvTeachersSheet = true },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("adm_upload_csv_teachers_btn")
+                            ) {
+                                Icon(Icons.Filled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Upload Data Guru (CSV) • Otomatis Buat Akun")
+                            }
+                        }
                         if (teachers.isEmpty() && !isLoading) {
                             item {
                                 EmptyStatePanel(
                                     icon = Icons.Filled.Groups,
                                     title = "Belum Ada Akun Guru",
-                                    message = "Buatkan akun Guru agar wali kelas dapat login dan mengelola absensi, nilai, tabungan, serta chat wali murid.",
+                                    message = "Tambah guru satuan atau Upload CSV Guru agar sistem otomatis membuatkan akun & password siap share.",
                                     modifier = Modifier.padding(horizontal = 16.dp)
                                 )
                             }
@@ -473,8 +612,38 @@ fun SchoolAdminScreen(
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
-                                            teacher.email?.let {
-                                                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                            teacher.email?.let { mail ->
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Text(
+                                                        text = mail,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.weight(1f, fill = false),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Icon(
+                                                        imageVector = Icons.Filled.ContentCopy,
+                                                        contentDescription = "Salin email guru",
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier
+                                                            .size(14.dp)
+                                                            .clickable {
+                                                                clipboardManager.setText(AnnotatedString(mail))
+                                                                scope.launch { snackbarHostState.showSnackbar("Email guru disalin.") }
+                                                            }
+                                                    )
+                                                }
+                                            }
+                                            if (teacher.phone.isNotBlank()) {
+                                                Text(
+                                                    text = "WA: ${teacher.phone}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
                                             }
                                         }
                                         Switch(
@@ -494,23 +663,37 @@ fun SchoolAdminScreen(
 
                     SchoolAdminTab.STUDENTS_PARENTS -> {
                         item {
-                            OutlinedTextField(
-                                value = studentQuery,
-                                onValueChange = { studentQuery = it },
-                                label = { Text("Cari nama siswa, NIS, kelas, atau nama wali...") },
-                                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                                singleLine = true,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp)
-                            )
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { showCsvStudentsSheet = true },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("adm_upload_csv_students_btn")
+                                ) {
+                                    Icon(Icons.Filled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Upload Data Siswa & Wali (CSV)")
+                                }
+                                OutlinedTextField(
+                                    value = studentQuery,
+                                    onValueChange = { studentQuery = it },
+                                    label = { Text("Cari nama siswa, NIS, kelas, atau nama wali...") },
+                                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                         }
                         if (filteredStudents.isEmpty() && !isLoading) {
                             item {
                                 EmptyStatePanel(
                                     icon = Icons.Filled.School,
                                     title = "Belum Ada Siswa di Sekolah Ini",
-                                    message = "Tambahkan siswa lewat tombol + atau biarkan Guru menambahkan siswa dari akunnya, lalu buatkan akun Orang Tua dari sini.",
+                                    message = "Upload CSV Siswa atau ketuk tombol + untuk menambah siswa & otomatis membuat akun Wali Murid.",
                                     modifier = Modifier.padding(horizontal = 16.dp)
                                 )
                             }
@@ -563,21 +746,39 @@ fun SchoolAdminScreen(
                                             ) {
                                                 Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                                                 Spacer(modifier = Modifier.width(6.dp))
-                                                Text("Buatkan Akun Orang Tua")
+                                                Text("Buat Akun Wali Otomatis")
                                             }
                                         } else {
                                             val linkedParent = parents.firstOrNull { it.userId == student.parentUserId }
                                             if (linkedParent?.email != null) {
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    modifier = Modifier.fillMaxWidth()
                                                 ) {
-                                                    Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = StatusHadir, modifier = Modifier.size(16.dp))
-                                                    Text(
-                                                        text = "Login Wali: ${linkedParent.email}",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = StatusHadir
-                                                    )
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        modifier = Modifier.weight(1f)
+                                                    ) {
+                                                        Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = StatusHadir, modifier = Modifier.size(16.dp))
+                                                        Text(
+                                                            text = "Login Wali: ${linkedParent.email}",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = StatusHadir,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                    IconButton(
+                                                        onClick = {
+                                                            clipboardManager.setText(AnnotatedString(linkedParent.email))
+                                                            scope.launch { snackbarHostState.showSnackbar("Email wali disalin.") }
+                                                        },
+                                                        modifier = Modifier.size(32.dp)
+                                                    ) {
+                                                        Icon(Icons.Filled.ContentCopy, contentDescription = "Salin email wali", modifier = Modifier.size(16.dp))
+                                                    }
                                                 }
                                             }
                                         }
@@ -638,64 +839,219 @@ fun SchoolAdminScreen(
     }
 
     if (showCreateTeacherSheet) {
-        CreateTeacherAccountSheet(
+        CreateTeacherAutoSheet(
+            classes = classes,
+            isBusy = isActionBusy,
             onDismiss = { showCreateTeacherSheet = false },
-            onConfirm = { name, email, password, className ->
+            onConfirm = { name, email, phone, className ->
                 scope.launch {
-                    repo.createTeacherBySchoolAdmin(session.userId, school, name, email, password, className)
-                        .onSuccess {
+                    isActionBusy = true
+                    repo.createTeacherAutoAccount(session.userId, school, name, email, phone, className)
+                        .onSuccess { cred ->
                             showCreateTeacherSheet = false
                             reloadSchoolData()
-                            snackbarHostState.showSnackbar("Akun guru $name ($email) berhasil dibuat.")
+                            credentialBatchResult = CredentialBatchResult(listOf(cred))
                         }
                         .onFailure {
                             snackbarHostState.showSnackbar(it.message ?: "Gagal membuat akun guru.")
                         }
+                    isActionBusy = false
                 }
             }
         )
     }
 
     if (showCreateStudentSheet) {
-        AdminAddStudentSheet(
+        AdminAddStudentAutoSheet(
             teachers = teachers,
+            classes = classes,
+            isBusy = isActionBusy,
             onDismiss = { showCreateStudentSheet = false },
-            onConfirm = { teacher, name, nis, className, parentName, savings ->
+            onConfirm = { teacher, name, nis, className, parentName, savings, autoParent, parentEmail, parentPhone ->
                 scope.launch {
-                    repo.createStudentBySchoolAdmin(school, teacher.userId, name, nis, className, parentName, savings)
-                        .onSuccess {
-                            showCreateStudentSheet = false
-                            reloadSchoolData()
-                            snackbarHostState.showSnackbar("Siswa $name ditambahkan.")
+                    isActionBusy = true
+                    val teacherUid = teacher?.userId ?: session.userId
+                    repo.createStudentBySchoolAdmin(school, teacherUid, name, nis, className, parentName, savings)
+                        .onSuccess { createdStudent ->
+                            if (autoParent) {
+                                repo.createParentAutoAccountAndLinkStudent(
+                                    adminUid = session.userId,
+                                    school = school,
+                                    parentName = parentName,
+                                    email = parentEmail,
+                                    phone = parentPhone,
+                                    targetStudent = createdStudent
+                                ).onSuccess { parentCred ->
+                                    showCreateStudentSheet = false
+                                    reloadSchoolData()
+                                    credentialBatchResult = CredentialBatchResult(listOf(parentCred))
+                                }.onFailure { pErr ->
+                                    showCreateStudentSheet = false
+                                    reloadSchoolData()
+                                    snackbarHostState.showSnackbar("Siswa ditambah, namun akun wali gagal: ${pErr.message}")
+                                }
+                            } else {
+                                showCreateStudentSheet = false
+                                reloadSchoolData()
+                                snackbarHostState.showSnackbar("Siswa $name ditambahkan.")
+                            }
                         }
                         .onFailure {
                             snackbarHostState.showSnackbar(it.message ?: "Gagal menambahkan siswa.")
                         }
+                    isActionBusy = false
+                }
+            }
+        )
+    }
+
+    if (showCsvTeachersSheet) {
+        CsvUploadTeachersSheet(
+            isBusy = isActionBusy,
+            onDismiss = { showCsvTeachersSheet = false },
+            onImport = { rows ->
+                scope.launch {
+                    isActionBusy = true
+                    repo.importTeachersCsv(session.userId, school, rows)
+                        .onSuccess { report ->
+                            showCsvTeachersSheet = false
+                            reloadSchoolData()
+                            if (report.createdCredentials.isNotEmpty()) {
+                                credentialBatchResult = CredentialBatchResult(
+                                    credentials = report.createdCredentials,
+                                    errors = report.errors
+                                )
+                            } else {
+                                snackbarHostState.showSnackbar("Impor selesai: ${report.successCount} berhasil, ${report.skippedCount} dilewati.")
+                            }
+                        }
+                        .onFailure {
+                            snackbarHostState.showSnackbar(it.message ?: "Gagal mengimpor CSV guru.")
+                        }
+                    isActionBusy = false
+                }
+            }
+        )
+    }
+
+    if (showCsvStudentsSheet) {
+        CsvUploadStudentsSheet(
+            isBusy = isActionBusy,
+            onDismiss = { showCsvStudentsSheet = false },
+            onImport = { rows, autoParents ->
+                scope.launch {
+                    isActionBusy = true
+                    repo.importStudentsAndParentsCsv(
+                        adminUid = session.userId,
+                        school = school,
+                        rows = rows,
+                        existingTeachers = teachers,
+                        existingClasses = classes,
+                        autoCreateParents = autoParents
+                    ).onSuccess { report ->
+                        showCsvStudentsSheet = false
+                        reloadSchoolData()
+                        if (report.createdCredentials.isNotEmpty()) {
+                            credentialBatchResult = CredentialBatchResult(
+                                credentials = report.createdCredentials,
+                                errors = report.errors
+                            )
+                        } else {
+                            snackbarHostState.showSnackbar("Impor ${report.successCount} siswa selesai.")
+                        }
+                    }.onFailure {
+                        snackbarHostState.showSnackbar(it.message ?: "Gagal mengimpor CSV siswa.")
+                    }
+                    isActionBusy = false
+                }
+            }
+        )
+    }
+
+    if (showClassFormSheet) {
+        CreateOrEditClassSheet(
+            editingClass = editingClass,
+            teachers = teachers,
+            isBusy = isActionBusy,
+            onDismiss = { showClassFormSheet = false },
+            onConfirm = { className, academicYear, teacher ->
+                scope.launch {
+                    isActionBusy = true
+                    repo.upsertSchoolClass(school, className, academicYear, teacher, editingClass?.id)
+                        .onSuccess {
+                            showClassFormSheet = false
+                            editingClass = null
+                            reloadSchoolData()
+                            snackbarHostState.showSnackbar("Kelas $className disimpan.")
+                        }
+                        .onFailure {
+                            snackbarHostState.showSnackbar(it.message ?: "Gagal menyimpan kelas.")
+                        }
+                    isActionBusy = false
+                }
+            }
+        )
+    }
+
+    managingRosterClass?.let { cls ->
+        ManageClassRosterSheet(
+            classRoom = cls,
+            teachers = teachers,
+            allStudents = students,
+            isBusy = isActionBusy,
+            onDismiss = { managingRosterClass = null },
+            onSave = { selectedTeacher, selectedStudentIds ->
+                scope.launch {
+                    isActionBusy = true
+                    repo.upsertSchoolClass(
+                        school = school,
+                        className = cls.className,
+                        academicYear = cls.academicYear,
+                        teacher = selectedTeacher,
+                        existingClassId = cls.id
+                    ).onSuccess { savedClass ->
+                        repo.assignStudentsToClass(savedClass, selectedStudentIds)
+                            .onSuccess { count ->
+                                managingRosterClass = null
+                                reloadSchoolData()
+                                snackbarHostState.showSnackbar("Kelas ${savedClass.className} diperbarui ($count siswa).")
+                            }
+                            .onFailure {
+                                snackbarHostState.showSnackbar(it.message ?: "Sebagian siswa gagal dipindahkan.")
+                            }
+                    }.onFailure {
+                        snackbarHostState.showSnackbar(it.message ?: "Gagal memperbarui kelas.")
+                    }
+                    isActionBusy = false
                 }
             }
         )
     }
 
     targetStudentForParent?.let { student ->
-        CreateParentForStudentSheet(
+        CreateParentAutoSheet(
             student = student,
             existingParents = parents,
+            isBusy = isActionBusy,
             onDismiss = { targetStudentForParent = null },
-            onCreateNew = { parentName, email, password ->
+            onCreateAuto = { parentName, email, phone ->
                 scope.launch {
-                    repo.createParentAccountAndLinkStudent(session.userId, school, parentName, email, password, student)
-                        .onSuccess {
+                    isActionBusy = true
+                    repo.createParentAutoAccountAndLinkStudent(session.userId, school, parentName, email, phone, student)
+                        .onSuccess { cred ->
                             targetStudentForParent = null
                             reloadSchoolData()
-                            snackbarHostState.showSnackbar("Akun wali murid $parentName dibuat & ditautkan ke ${student.name}.")
+                            credentialBatchResult = CredentialBatchResult(listOf(cred))
                         }
                         .onFailure {
                             snackbarHostState.showSnackbar(it.message ?: "Gagal membuat akun orang tua.")
                         }
+                    isActionBusy = false
                 }
             },
             onLinkExisting = { existingParent ->
                 scope.launch {
+                    isActionBusy = true
                     repo.linkExistingParentToStudent(student.id, existingParent)
                         .onSuccess {
                             targetStudentForParent = null
@@ -705,8 +1061,19 @@ fun SchoolAdminScreen(
                         .onFailure {
                             snackbarHostState.showSnackbar(it.message ?: "Gagal menautkan akun wali.")
                         }
+                    isActionBusy = false
                 }
             }
+        )
+    }
+
+    credentialBatchResult?.let { batch ->
+        GeneratedCredentialsBatchSheet(
+            schoolName = school.name,
+            credentials = batch.credentials,
+            errors = batch.errors,
+            onShowFeedback = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+            onDismiss = { credentialBatchResult = null }
         )
     }
 
@@ -791,206 +1158,6 @@ private fun AdminInfoRow(label: String, value: String) {
     Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-@Composable
-private fun CreateTeacherAccountSheet(
-    onDismiss: () -> Unit,
-    onConfirm: (name: String, email: String, password: String, className: String) -> Unit
-) {
-    var name by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var className by remember { mutableStateOf("Kelas 5A") }
-    var showPwd by remember { mutableStateOf(false) }
-
-    PortalModalBottomSheet(
-        onDismiss = onDismiss,
-        title = "Buat Akun Guru Baru",
-        subtitle = "Guru dapat langsung login dengan email & kata sandi ini"
-    ) {
-        OutlinedTextField(
-            value = name,
-            onValueChange = { name = it },
-            label = { Text("Nama Lengkap & Gelar Guru") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
-            value = className,
-            onValueChange = { className = it },
-            label = { Text("Kelas Binaan") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
-            value = email,
-            onValueChange = { email = it },
-            label = { Text("Email Login Guru") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
-            value = password,
-            onValueChange = { password = it },
-            label = { Text("Kata Sandi Awal (min. 8 karakter)") },
-            trailingIcon = {
-                IconButton(onClick = { showPwd = !showPwd }) {
-                    Icon(if (showPwd) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, contentDescription = null)
-                }
-            },
-            visualTransformation = if (showPwd) VisualTransformation.None else PasswordVisualTransformation(),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Batal") }
-            Button(
-                onClick = { onConfirm(name, email, password, className) },
-                enabled = name.isNotBlank() && className.isNotBlank() && email.contains("@") && password.length >= 8,
-                modifier = Modifier.weight(1.3f).heightIn(min = 48.dp)
-            ) { Text("Buat Akun Guru") }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AdminAddStudentSheet(
-    teachers: List<TeacherProfile>,
-    onDismiss: () -> Unit,
-    onConfirm: (teacher: TeacherProfile, name: String, nis: String, className: String, parentName: String, savings: Long) -> Unit
-) {
-    val initialTeacher = teachers.firstOrNull() ?: return
-    var selectedTeacher by remember { mutableStateOf(initialTeacher) }
-    var expanded by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
-    var nis by remember { mutableStateOf("") }
-    var className by remember { mutableStateOf(initialTeacher.className) }
-    var parentName by remember { mutableStateOf("") }
-    var savingsText by remember { mutableStateOf("0") }
-
-    PortalModalBottomSheet(
-        onDismiss = onDismiss,
-        title = "Tambah Data Siswa",
-        subtitle = "Tentukan wali kelas dan data siswa"
-    ) {
-        ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
-            OutlinedTextField(
-                value = "${selectedTeacher.displayName} (${selectedTeacher.className})",
-                onValueChange = {},
-                readOnly = true,
-                label = { Text("Wali Kelas") },
-                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth()
-            )
-            ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                teachers.forEach { t ->
-                    DropdownMenuItem(
-                        text = { Text("${t.displayName} (${t.className})") },
-                        onClick = {
-                            selectedTeacher = t
-                            className = t.className
-                            expanded = false
-                        }
-                    )
-                }
-            }
-        }
-        OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nama Lengkap Siswa") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = nis, onValueChange = { nis = it }, label = { Text("NIS") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = className, onValueChange = { className = it }, label = { Text("Kelas") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = parentName, onValueChange = { parentName = it }, label = { Text("Nama Orang Tua / Wali") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(
-            value = savingsText,
-            onValueChange = { savingsText = it.filter { ch -> ch.isDigit() } },
-            label = { Text("Saldo Awal Tabungan (Rp)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Batal") }
-            Button(
-                onClick = { onConfirm(selectedTeacher, name, nis, className, parentName, savingsText.toLongOrNull() ?: 0L) },
-                enabled = name.isNotBlank() && nis.isNotBlank() && className.isNotBlank() && parentName.isNotBlank(),
-                modifier = Modifier.weight(1.3f).heightIn(min = 48.dp)
-            ) { Text("Simpan Siswa") }
-        }
-    }
-}
-
-@Composable
-private fun CreateParentForStudentSheet(
-    student: Student,
-    existingParents: List<TeacherProfile>,
-    onDismiss: () -> Unit,
-    onCreateNew: (parentName: String, email: String, password: String) -> Unit,
-    onLinkExisting: (TeacherProfile) -> Unit
-) {
-    var parentName by remember { mutableStateOf(student.parentName) }
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var showPwd by remember { mutableStateOf(false) }
-
-    PortalModalBottomSheet(
-        onDismiss = onDismiss,
-        title = "Akun Orang Tua / Wali Murid",
-        subtitle = "Untuk siswa: ${student.name} (${student.className})"
-    ) {
-        OutlinedTextField(
-            value = parentName,
-            onValueChange = { parentName = it },
-            label = { Text("Nama Orang Tua / Wali") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
-            value = email,
-            onValueChange = { email = it },
-            label = { Text("Email Login Orang Tua") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
-            value = password,
-            onValueChange = { password = it },
-            label = { Text("Kata Sandi Awal (min. 8 karakter)") },
-            trailingIcon = {
-                IconButton(onClick = { showPwd = !showPwd }) {
-                    Icon(if (showPwd) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, contentDescription = null)
-                }
-            },
-            visualTransformation = if (showPwd) VisualTransformation.None else PasswordVisualTransformation(),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Button(
-            onClick = { onCreateNew(parentName, email, password) },
-            enabled = parentName.isNotBlank() && email.contains("@") && password.length >= 8,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-        ) {
-            Text("Buat Akun Baru & Tautkan")
-        }
-
-        if (existingParents.isNotEmpty()) {
-            Text(
-                text = "Atau tautkan ke akun wali yang sudah ada (untuk adik/kakak):",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            existingParents.take(5).forEach { p ->
-                OutlinedButton(
-                    onClick = { onLinkExisting(p) },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
-                ) {
-                    Text("Tautkan ke ${p.displayName} (${p.email ?: ""})", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
     }
 }
 

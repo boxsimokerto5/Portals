@@ -387,6 +387,20 @@
         "type": "text"
       },
       {
+        "autogeneratePattern": "",
+        "hidden": false,
+        "id": "txt_tp_phone",
+        "max": 30,
+        "min": 0,
+        "name": "phone",
+        "pattern": "",
+        "presentable": false,
+        "primaryKey": false,
+        "required": false,
+        "system": false,
+        "type": "text"
+      },
+      {
         "hidden": false,
         "id": "bool_tp_active",
         "name": "active",
@@ -1998,6 +2012,147 @@
         "required": false,
         "system": false,
         "type": "text"
+      },
+      {
+        "hidden": false,
+        "id": "autodate2990389176",
+        "name": "created",
+        "onCreate": true,
+        "onUpdate": false,
+        "presentable": false,
+        "system": false,
+        "type": "autodate"
+      },
+      {
+        "hidden": false,
+        "id": "autodate3332085495",
+        "name": "updated",
+        "onCreate": true,
+        "onUpdate": true,
+        "presentable": false,
+        "system": false,
+        "type": "autodate"
+      }
+    ]
+  },
+  {
+    "id": "pbc_school_classes_01",
+    "name": "school_classes",
+    "type": "base",
+    "system": false,
+    "listRule": "@request.auth.id != \"\" && (schoolId.ownerId = @request.auth.id || teacherUserId = @request.auth.id || @collection.teacher_profiles.userId ?= @request.auth.id || @collection.app_superadmins.userId ?= @request.auth.id || @request.auth.email = \"superadmin@portalsekolah.id\")",
+    "viewRule": "@request.auth.id != \"\" && (schoolId.ownerId = @request.auth.id || teacherUserId = @request.auth.id || @collection.teacher_profiles.userId ?= @request.auth.id || @collection.app_superadmins.userId ?= @request.auth.id || @request.auth.email = \"superadmin@portalsekolah.id\")",
+    "createRule": "@request.auth.id != \"\" && (schoolId.ownerId = @request.auth.id || @collection.app_superadmins.userId ?= @request.auth.id || @request.auth.email = \"superadmin@portalsekolah.id\")",
+    "updateRule": "@request.auth.id != \"\" && (schoolId.ownerId = @request.auth.id || @collection.app_superadmins.userId ?= @request.auth.id || @request.auth.email = \"superadmin@portalsekolah.id\")",
+    "deleteRule": "@request.auth.id != \"\" && (schoolId.ownerId = @request.auth.id || @collection.app_superadmins.userId ?= @request.auth.id || @request.auth.email = \"superadmin@portalsekolah.id\")",
+    "indexes": [
+      "CREATE UNIQUE INDEX idx_school_classes_unique ON school_classes (schoolId, className)"
+    ],
+    "fields": [
+      {
+        "autogeneratePattern": "[a-z0-9]{15}",
+        "hidden": false,
+        "id": "text3208210256",
+        "max": 15,
+        "min": 15,
+        "name": "id",
+        "pattern": "^[a-z0-9]+$",
+        "presentable": false,
+        "primaryKey": true,
+        "required": true,
+        "system": true,
+        "type": "text"
+      },
+      {
+        "cascadeDelete": true,
+        "collectionId": "pbc_schools_01",
+        "hidden": false,
+        "id": "rel_cls_school",
+        "maxSelect": 1,
+        "minSelect": 0,
+        "name": "schoolId",
+        "presentable": false,
+        "required": true,
+        "system": false,
+        "type": "relation"
+      },
+      {
+        "autogeneratePattern": "",
+        "hidden": false,
+        "id": "txt_cls_school_code",
+        "max": 40,
+        "min": 0,
+        "name": "schoolCode",
+        "pattern": "",
+        "presentable": false,
+        "primaryKey": false,
+        "required": false,
+        "system": false,
+        "type": "text"
+      },
+      {
+        "autogeneratePattern": "",
+        "hidden": false,
+        "id": "txt_cls_name",
+        "max": 50,
+        "min": 1,
+        "name": "className",
+        "pattern": "",
+        "presentable": true,
+        "primaryKey": false,
+        "required": true,
+        "system": false,
+        "type": "text"
+      },
+      {
+        "autogeneratePattern": "",
+        "hidden": false,
+        "id": "txt_cls_year",
+        "max": 30,
+        "min": 0,
+        "name": "academicYear",
+        "pattern": "",
+        "presentable": false,
+        "primaryKey": false,
+        "required": false,
+        "system": false,
+        "type": "text"
+      },
+      {
+        "cascadeDelete": false,
+        "collectionId": "_pb_users_auth_",
+        "hidden": false,
+        "id": "rel_cls_teacher",
+        "maxSelect": 1,
+        "minSelect": 0,
+        "name": "teacherUserId",
+        "presentable": false,
+        "required": false,
+        "system": false,
+        "type": "relation"
+      },
+      {
+        "autogeneratePattern": "",
+        "hidden": false,
+        "id": "txt_cls_teacher_name",
+        "max": 100,
+        "min": 0,
+        "name": "teacherName",
+        "pattern": "",
+        "presentable": false,
+        "primaryKey": false,
+        "required": false,
+        "system": false,
+        "type": "text"
+      },
+      {
+        "hidden": false,
+        "id": "bool_cls_active",
+        "name": "active",
+        "presentable": false,
+        "required": false,
+        "system": false,
+        "type": "bool"
       },
       {
         "hidden": false,

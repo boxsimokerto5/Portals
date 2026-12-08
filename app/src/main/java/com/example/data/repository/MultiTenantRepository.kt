@@ -1,5 +1,7 @@
 package com.example.data.repository
 
+import com.example.data.csv.StudentCsvRow
+import com.example.data.csv.TeacherCsvRow
 import com.example.data.model.ApprovedSchoolCredentials
 import com.example.data.model.AttendanceRecord
 import com.example.data.model.AttendanceStatus
@@ -8,6 +10,8 @@ import com.example.data.model.CalendarNoteCategory
 import com.example.data.model.ChatMessage
 import com.example.data.model.ChatSenderRole
 import com.example.data.model.ChatThread
+import com.example.data.model.CsvBatchImportReport
+import com.example.data.model.GeneratedAccountCredential
 import com.example.data.model.GradeRecord
 import com.example.data.model.LiaisonCategory
 import com.example.data.model.LiaisonNote
@@ -15,6 +19,7 @@ import com.example.data.model.PortalRole
 import com.example.data.model.RegistrationStatus
 import com.example.data.model.SavingsTransaction
 import com.example.data.model.SavingsTxType
+import com.example.data.model.SchoolClassRoom
 import com.example.data.model.SchoolInfoBanner
 import com.example.data.model.SchoolRegistration
 import com.example.data.model.SchoolTenant
@@ -320,6 +325,100 @@ class MultiTenantRepository(
         res.optItems { it.toStudent() }
     }
 
+    suspend fun fetchSchoolClasses(schoolId: String): Result<List<SchoolClassRoom>> = runCatching {
+        val res = pb.listRecords(
+            collection = "school_classes",
+            filter = "schoolId='${escapeFilter(schoolId)}'",
+            sort = "className",
+            perPage = 200
+        )
+        res.optItems { it.toSchoolClassRoom() }
+    }
+
+    suspend fun upsertSchoolClass(
+        school: SchoolTenant,
+        className: String,
+        academicYear: String,
+        teacher: TeacherProfile?,
+        existingClassId: String? = null
+    ): Result<SchoolClassRoom> = runCatching {
+        val cleanClass = className.trim().take(50)
+        val cleanYear = academicYear.trim().ifBlank { "2025/2026" }.take(30)
+        require(cleanClass.isNotEmpty()) { "Nama kelas wajib diisi." }
+
+        val payload = JSONObject()
+            .put("schoolId", school.id)
+            .put("schoolCode", school.schoolCode)
+            .put("className", cleanClass)
+            .put("academicYear", cleanYear)
+            .put("teacherUserId", teacher?.userId.orEmpty())
+            .put("teacherName", teacher?.displayName.orEmpty().take(100))
+            .put("active", true)
+
+        val saved = if (!existingClassId.isNullOrBlank()) {
+            pb.updateRecord("school_classes", existingClassId, payload).toSchoolClassRoom()
+        } else {
+            val existingRes = runCatching {
+                pb.listRecords(
+                    collection = "school_classes",
+                    filter = "schoolId='${escapeFilter(school.id)}' && className='${escapeFilter(cleanClass)}'",
+                    perPage = 1
+                )
+            }.getOrNull()
+            val existingObj = existingRes?.optJSONArray("items")?.optJSONObject(0)
+            if (existingObj != null) {
+                pb.updateRecord("school_classes", existingObj.getString("id"), payload).toSchoolClassRoom()
+            } else {
+                pb.createRecord("school_classes", payload).toSchoolClassRoom()
+            }
+        }
+
+        if (teacher != null && teacher.id.isNotBlank()) {
+            runCatching {
+                pb.updateRecord(
+                    "teacher_profiles",
+                    teacher.id,
+                    JSONObject().put("className", cleanClass)
+                )
+            }
+            // Re-assign existing students of this class to the newly assigned homeroom teacher
+            runCatching {
+                val classStudents = pb.listRecords(
+                    collection = "students",
+                    filter = "schoolId='${escapeFilter(school.id)}' && className='${escapeFilter(cleanClass)}'",
+                    perPage = 200
+                ).optItems { it.toStudent() }
+                classStudents.forEach { st ->
+                    if (st.userId != teacher.userId) {
+                        pb.updateRecord("students", st.id, JSONObject().put("userId", teacher.userId))
+                    }
+                }
+            }
+        }
+
+        saved
+    }
+
+    suspend fun assignStudentsToClass(
+        classRoom: SchoolClassRoom,
+        studentIds: List<String>
+    ): Result<Int> = runCatching {
+        var updated = 0
+        studentIds.distinct().forEach { sid ->
+            val body = JSONObject().put("className", classRoom.className)
+            if (classRoom.teacherUserId.isNotBlank()) {
+                body.put("userId", classRoom.teacherUserId)
+            }
+            pb.updateRecord("students", sid, body)
+            updated++
+        }
+        updated
+    }
+
+    suspend fun deleteSchoolClass(classId: String): Result<Unit> = runCatching {
+        pb.deleteRecord("school_classes", classId)
+    }
+
     suspend fun createTeacherBySchoolAdmin(
         adminUid: String,
         school: SchoolTenant,
@@ -328,12 +427,43 @@ class MultiTenantRepository(
         password: String,
         className: String
     ): Result<Unit> = runCatching {
+        createTeacherAutoAccount(
+            adminUid = adminUid,
+            school = school,
+            displayName = displayName,
+            email = email,
+            phone = "",
+            className = className,
+            customPassword = password
+        ).getOrThrow()
+    }
+
+    suspend fun createTeacherAutoAccount(
+        adminUid: String,
+        school: SchoolTenant,
+        displayName: String,
+        email: String,
+        phone: String,
+        className: String,
+        customPassword: String? = null
+    ): Result<GeneratedAccountCredential> = runCatching {
         val cleanName = displayName.trim().take(100)
-        val cleanClass = className.trim().take(50)
-        require(cleanName.isNotEmpty() && cleanClass.isNotEmpty()) {
-            "Nama guru dan kelas binaan wajib diisi."
+        val cleanClass = className.trim().ifBlank { "Kelas Umum" }.take(50)
+        val cleanPhone = phone.trim().filter { it.isDigit() || it == '+' }.take(30)
+        require(cleanName.isNotEmpty()) { "Nama lengkap guru wajib diisi." }
+
+        val resolvedEmail = email.trim().take(120).ifBlank {
+            generateAutoEmail(prefix = "guru", nameHint = cleanName, schoolCode = school.schoolCode)
         }
-        val newUserId = pb.createManagedUserAccount(email = email, password = password, displayName = cleanName)
+        val resolvedPassword = customPassword?.takeIf { it.isNotBlank() }?.also {
+            require(it.length >= 8) { "Kata sandi minimal 8 karakter." }
+        } ?: generateSystemPassword(10)
+
+        val newUserId = pb.createManagedUserAccount(
+            email = resolvedEmail,
+            password = resolvedPassword,
+            displayName = cleanName
+        )
 
         val profileBody = JSONObject()
             .put("userId", newUserId)
@@ -343,10 +473,52 @@ class MultiTenantRepository(
             .put("displayName", cleanName)
             .put("schoolName", school.name)
             .put("className", cleanClass)
-            .put("email", email.trim())
+            .put("email", resolvedEmail)
+            .put("phone", cleanPhone)
             .put("createdBy", adminUid)
             .put("active", true)
         pb.createRecord("teacher_profiles", profileBody)
+
+        // Ensure class exists in school_classes and link teacher if empty
+        runCatching {
+            val existingRes = pb.listRecords(
+                collection = "school_classes",
+                filter = "schoolId='${escapeFilter(school.id)}' && className='${escapeFilter(cleanClass)}'",
+                perPage = 1
+            )
+            val existingObj = existingRes.optJSONArray("items")?.optJSONObject(0)
+            if (existingObj == null) {
+                pb.createRecord(
+                    "school_classes",
+                    JSONObject()
+                        .put("schoolId", school.id)
+                        .put("schoolCode", school.schoolCode)
+                        .put("className", cleanClass)
+                        .put("academicYear", "2025/2026")
+                        .put("teacherUserId", newUserId)
+                        .put("teacherName", cleanName)
+                        .put("active", true)
+                )
+            } else if (existingObj.optString("teacherUserId").isBlank()) {
+                pb.updateRecord(
+                    "school_classes",
+                    existingObj.getString("id"),
+                    JSONObject()
+                        .put("teacherUserId", newUserId)
+                        .put("teacherName", cleanName)
+                )
+            }
+        }
+
+        GeneratedAccountCredential(
+            role = PortalRole.TEACHER,
+            displayName = cleanName,
+            email = resolvedEmail,
+            password = resolvedPassword,
+            phone = cleanPhone,
+            className = cleanClass,
+            schoolCode = school.schoolCode
+        )
     }
 
     suspend fun createStudentBySchoolAdmin(
@@ -378,6 +550,26 @@ class MultiTenantRepository(
 
         val created = pb.createRecord("students", body).toStudent()
 
+        // Ensure school_classes entry exists for this class
+        runCatching {
+            val existingRes = pb.listRecords(
+                collection = "school_classes",
+                filter = "schoolId='${escapeFilter(school.id)}' && className='${escapeFilter(cleanClass)}'",
+                perPage = 1
+            )
+            if ((existingRes.optJSONArray("items")?.length() ?: 0) == 0) {
+                pb.createRecord(
+                    "school_classes",
+                    JSONObject()
+                        .put("schoolId", school.id)
+                        .put("schoolCode", school.schoolCode)
+                        .put("className", cleanClass)
+                        .put("academicYear", "2025/2026")
+                        .put("active", true)
+                )
+            }
+        }
+
         // Ensure chat thread for teacher & parent
         runCatching {
             pb.createRecord(
@@ -395,20 +587,33 @@ class MultiTenantRepository(
         created
     }
 
-    suspend fun createParentAccountAndLinkStudent(
+    suspend fun createParentAutoAccountAndLinkStudent(
         adminUid: String,
         school: SchoolTenant,
         parentName: String,
         email: String,
-        password: String,
-        targetStudent: Student
-    ): Result<Unit> = runCatching {
+        phone: String,
+        targetStudent: Student,
+        customPassword: String? = null
+    ): Result<GeneratedAccountCredential> = runCatching {
         val cleanParent = parentName.trim().take(100)
+        val cleanPhone = phone.trim().filter { it.isDigit() || it == '+' }.take(30)
         require(cleanParent.isNotEmpty()) { "Nama orang tua / wali wajib diisi." }
 
+        val resolvedEmail = email.trim().take(120).ifBlank {
+            generateAutoEmail(
+                prefix = "wali",
+                nameHint = targetStudent.nis.ifBlank { cleanParent },
+                schoolCode = school.schoolCode
+            )
+        }
+        val resolvedPassword = customPassword?.takeIf { it.isNotBlank() }?.also {
+            require(it.length >= 8) { "Kata sandi minimal 8 karakter." }
+        } ?: generateSystemPassword(10)
+
         val parentUserId = pb.createManagedUserAccount(
-            email = email,
-            password = password,
+            email = resolvedEmail,
+            password = resolvedPassword,
             displayName = cleanParent
         )
 
@@ -420,7 +625,8 @@ class MultiTenantRepository(
             .put("displayName", cleanParent)
             .put("schoolName", school.name)
             .put("className", targetStudent.className.ifBlank { "Wali Murid" })
-            .put("email", email.trim())
+            .put("email", resolvedEmail)
+            .put("phone", cleanPhone)
             .put("linkedStudentId", targetStudent.id)
             .put("createdBy", adminUid)
             .put("active", true)
@@ -433,6 +639,148 @@ class MultiTenantRepository(
                 .put("parentUserId", parentUserId)
                 .put("parentName", cleanParent)
         )
+
+        GeneratedAccountCredential(
+            role = PortalRole.PARENT,
+            displayName = cleanParent,
+            email = resolvedEmail,
+            password = resolvedPassword,
+            phone = cleanPhone,
+            className = targetStudent.className,
+            studentName = targetStudent.name,
+            schoolCode = school.schoolCode
+        )
+    }
+
+    suspend fun createParentAccountAndLinkStudent(
+        adminUid: String,
+        school: SchoolTenant,
+        parentName: String,
+        email: String,
+        password: String,
+        targetStudent: Student
+    ): Result<Unit> = runCatching {
+        createParentAutoAccountAndLinkStudent(
+            adminUid = adminUid,
+            school = school,
+            parentName = parentName,
+            email = email,
+            phone = "",
+            targetStudent = targetStudent,
+            customPassword = password
+        ).getOrThrow()
+    }
+
+    suspend fun importTeachersCsv(
+        adminUid: String,
+        school: SchoolTenant,
+        rows: List<TeacherCsvRow>
+    ): Result<CsvBatchImportReport> = runCatching {
+        require(rows.isNotEmpty()) { "Data CSV guru kosong." }
+        val credentials = mutableListOf<GeneratedAccountCredential>()
+        val errors = mutableListOf<String>()
+        var successCount = 0
+
+        for (row in rows) {
+            val res = createTeacherAutoAccount(
+                adminUid = adminUid,
+                school = school,
+                displayName = row.displayName,
+                email = row.email,
+                phone = row.phone,
+                className = row.className
+            )
+            res.onSuccess { cred ->
+                successCount++
+                credentials.add(cred)
+            }.onFailure { err ->
+                errors.add("Baris ${row.rowNumber} (${row.displayName}): ${err.message ?: "Gagal"}")
+            }
+        }
+
+        CsvBatchImportReport(
+            totalRows = rows.size,
+            successCount = successCount,
+            skippedCount = rows.size - successCount,
+            errors = errors,
+            createdCredentials = credentials
+        )
+    }
+
+    suspend fun importStudentsAndParentsCsv(
+        adminUid: String,
+        school: SchoolTenant,
+        rows: List<StudentCsvRow>,
+        existingTeachers: List<TeacherProfile>,
+        existingClasses: List<SchoolClassRoom>,
+        autoCreateParents: Boolean
+    ): Result<CsvBatchImportReport> = runCatching {
+        require(rows.isNotEmpty()) { "Data CSV siswa kosong." }
+        val credentials = mutableListOf<GeneratedAccountCredential>()
+        val errors = mutableListOf<String>()
+        var successCount = 0
+
+        for (row in rows) {
+            val classTeacherId = existingClasses
+                .firstOrNull { it.className.equals(row.className, ignoreCase = true) && it.teacherUserId.isNotBlank() }
+                ?.teacherUserId
+                ?: existingTeachers.firstOrNull { it.className.equals(row.className, ignoreCase = true) }?.userId
+                ?: existingTeachers.firstOrNull()?.userId
+                ?: adminUid
+
+            val studentRes = createStudentBySchoolAdmin(
+                school = school,
+                teacherUserId = classTeacherId,
+                studentName = row.studentName,
+                nis = row.nis,
+                className = row.className,
+                parentName = row.parentName,
+                initialSavings = row.initialSavings
+            )
+
+            studentRes.onSuccess { student ->
+                successCount++
+                if (autoCreateParents) {
+                    createParentAutoAccountAndLinkStudent(
+                        adminUid = adminUid,
+                        school = school,
+                        parentName = row.parentName,
+                        email = row.parentEmail,
+                        phone = row.parentPhone,
+                        targetStudent = student
+                    ).onSuccess { cred ->
+                        credentials.add(cred)
+                    }.onFailure { pErr ->
+                        errors.add("Baris ${row.rowNumber} akun wali (${row.studentName}): ${pErr.message ?: "Gagal"}")
+                    }
+                }
+            }.onFailure { err ->
+                errors.add("Baris ${row.rowNumber} (${row.studentName}): ${err.message ?: "Gagal"}")
+            }
+        }
+
+        CsvBatchImportReport(
+            totalRows = rows.size,
+            successCount = successCount,
+            skippedCount = rows.size - successCount,
+            errors = errors,
+            createdCredentials = credentials
+        )
+    }
+
+    private fun generateAutoEmail(prefix: String, nameHint: String, schoolCode: String): String {
+        val slug = nameHint.lowercase()
+            .replace(Regex("[^a-z0-9]+"), ".")
+            .trim('.')
+            .take(18)
+            .ifBlank { prefix }
+        val domainSlug = schoolCode.lowercase()
+            .replace(Regex("[^a-z0-9-]+"), "")
+            .trim('-')
+            .take(24)
+            .ifBlank { "portalsekolah" }
+        val suffix = generateRandomCodeSuffix(4).lowercase()
+        return "$prefix.$slug.$suffix@$domainSlug.sch.id"
     }
 
     suspend fun linkExistingParentToStudent(
@@ -623,6 +971,7 @@ class MultiTenantRepository(
         schoolName = optString("schoolName"),
         className = optString("className"),
         email = optString("email").takeIf { it.isNotBlank() },
+        phone = optString("phone"),
         linkedStudentId = optString("linkedStudentId"),
         createdBy = optString("createdBy"),
         active = optBoolean("active", true),
@@ -761,5 +1110,17 @@ class MultiTenantRepository(
         approvedUserId = optString("approvedUserId"),
         createdAt = parseTimestampMillis(optString("created")),
         updatedAt = parseTimestampMillis(optString("updated"))
+    )
+
+    private fun JSONObject.toSchoolClassRoom() = SchoolClassRoom(
+        id = optString("id"),
+        schoolId = optString("schoolId"),
+        schoolCode = optString("schoolCode"),
+        className = optString("className"),
+        academicYear = optString("academicYear", "2025/2026"),
+        teacherUserId = optString("teacherUserId"),
+        teacherName = optString("teacherName"),
+        active = optBoolean("active", true),
+        createdAt = parseTimestampMillis(optString("created"))
     )
 }
