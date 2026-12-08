@@ -232,7 +232,16 @@ class PocketBaseSchemaSyncService {
         appSuperadminPassword: String?
     ): String {
         val superadminEmail = "superadmin@portalsekolah.id"
-        val filter = java.net.URLEncoder.encode("email='${PocketBaseClient.escapeFilter(superadminEmail)}'", "UTF-8")
+        val hasUsernameField = usersCollection?.optJSONArray("fields")?.let { fields ->
+            (0 until fields.length()).any { fields.getJSONObject(it).optString("name") == "username" }
+        } == true
+
+        val filterQuery = if (hasUsernameField) {
+            "email='${PocketBaseClient.escapeFilter(superadminEmail)}' || username='superadmin'"
+        } else {
+            "email='${PocketBaseClient.escapeFilter(superadminEmail)}'"
+        }
+        val filter = java.net.URLEncoder.encode(filterQuery, "UTF-8")
         val foundRes = requestJson(
             serverUrl = serverUrl,
             method = "GET",
@@ -241,9 +250,29 @@ class PocketBaseSchemaSyncService {
             token = token
         )
         val existingUser = foundRes.optJSONArray("items")?.optJSONObject(0)
+        var passwordUpdated = false
 
         val userId = if (existingUser != null) {
-            existingUser.getString("id")
+            val existingId = existingUser.getString("id")
+            if (!appSuperadminPassword.isNullOrBlank() && appSuperadminPassword.length >= 8) {
+                val patchBody = JSONObject()
+                    .put("verified", true)
+                    .put("emailVisibility", true)
+                    .put("password", appSuperadminPassword)
+                    .put("passwordConfirm", appSuperadminPassword)
+                if (hasUsernameField) {
+                    patchBody.put("username", "superadmin")
+                }
+                requestJson(
+                    serverUrl = serverUrl,
+                    method = "PATCH",
+                    path = "/api/collections/users/records/$existingId",
+                    body = patchBody,
+                    token = token
+                )
+                passwordUpdated = true
+            }
+            existingId
         } else if (!appSuperadminPassword.isNullOrBlank() && appSuperadminPassword.length >= 8) {
             val payload = JSONObject()
                 .put("email", superadminEmail)
@@ -253,9 +282,6 @@ class PocketBaseSchemaSyncService {
                 .put("passwordConfirm", appSuperadminPassword)
                 .put("name", "Superadmin Nasional")
 
-            val hasUsernameField = usersCollection?.optJSONArray("fields")?.let { fields ->
-                (0 until fields.length()).any { fields.getJSONObject(it).optString("name") == "username" }
-            } == true
             if (hasUsernameField) {
                 payload.put("username", "superadmin")
             }
@@ -297,10 +323,13 @@ class PocketBaseSchemaSyncService {
             )
         }
 
-        return if (existingUser != null) {
-            "Akun '$superadminEmail' ditemukan & tertaut ke app_superadmins."
-        } else {
-            "Akun login '$superadminEmail' berhasil dibuat & ditautkan ke app_superadmins."
+        return when {
+            existingUser != null && passwordUpdated ->
+                "Sandi akun 'superadmin' ($superadminEmail) berhasil diperbarui & ditautkan ke app_superadmins."
+            existingUser != null ->
+                "Akun '$superadminEmail' ditemukan & tertaut ke app_superadmins."
+            else ->
+                "Akun login 'superadmin' ($superadminEmail) berhasil dibuat & ditautkan ke app_superadmins."
         }
     }
 

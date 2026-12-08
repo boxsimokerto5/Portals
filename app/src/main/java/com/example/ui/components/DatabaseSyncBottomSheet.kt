@@ -336,8 +336,8 @@ fun DatabaseSyncBottomSheet(
                             OutlinedTextField(
                                 value = appSuperadminPassword,
                                 onValueChange = { appSuperadminPassword = it; errorMessage = null },
-                                label = { Text("Sandi Akun Superadmin App (Opsional)") },
-                                placeholder = { Text("Isi jika users masih kosong (min. 8)") },
+                                label = { Text("Set / Ubah Sandi Akun 'superadmin' (Opsional)") },
+                                placeholder = { Text("Isi untuk buat/ubah sandi (min. 8 karakter)") },
                                 leadingIcon = { Icon(Icons.Filled.Key, contentDescription = null) },
                                 trailingIcon = {
                                     IconButton(onClick = { showAppPassword = !showAppPassword }) {
