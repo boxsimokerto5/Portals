@@ -1,9 +1,6 @@
 package com.example.data.repository
 
-import android.content.Context
-import com.example.R
-import com.example.data.firebase.OperationType
-import com.example.data.firebase.handleFirestoreError
+import android.util.Log
 import com.example.data.model.AttendanceRecord
 import com.example.data.model.AttendanceStatus
 import com.example.data.model.CalendarNote
@@ -16,157 +13,262 @@ import com.example.data.model.LiaisonCategory
 import com.example.data.model.LiaisonNote
 import com.example.data.model.SavingsTransaction
 import com.example.data.model.SavingsTxType
+import com.example.data.model.SchoolInfoBanner
 import com.example.data.model.Student
 import com.example.data.model.TeacherProfile
-import com.google.firebase.Firebase
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.FirebaseFirestoreException
-import com.google.firebase.firestore.Query
-import com.google.firebase.firestore.snapshots
+import com.example.data.pocketbase.PocketBaseClient
+import com.example.data.pocketbase.PocketBaseClient.Companion.escapeFilter
+import com.example.data.pocketbase.PocketBaseClient.Companion.parseTimestampMillis
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.tasks.await
+import org.json.JSONArray
+import org.json.JSONObject
 
 class PortalRepository(
-    private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth = Firebase.auth
+    val pb: PocketBaseClient
 ) {
-    constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
-    )
+    private val _profile = MutableStateFlow<TeacherProfile?>(null)
+    private val _students = MutableStateFlow<List<Student>>(emptyList())
+    private val _grades = MutableStateFlow<List<GradeRecord>>(emptyList())
+    private val _attendance = MutableStateFlow<List<AttendanceRecord>>(emptyList())
+    private val _savings = MutableStateFlow<List<SavingsTransaction>>(emptyList())
+    private val _liaisonNotes = MutableStateFlow<List<LiaisonNote>>(emptyList())
+    private val _calendarNotes = MutableStateFlow<List<CalendarNote>>(emptyList())
+    private val _chatThreads = MutableStateFlow<List<ChatThread>>(emptyList())
+    private val _messagesByThread = MutableStateFlow<Map<String, List<ChatMessage>>>(emptyMap())
+    private val _infoBanners = MutableStateFlow<List<SchoolInfoBanner>>(emptyList())
 
     private fun requireUserId(): String {
-        return auth.currentUser?.uid
-            ?: throw IllegalStateException("Guru harus masuk dengan akun Google terlebih dahulu.")
+        return pb.currentUserId?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("Silakan masuk ke akun PocketBase sekolah terlebih dahulu.")
     }
 
-    private fun userDoc(uid: String) = db.collection("users").document(uid)
+    private fun currentSchoolId(): String =
+        _profile.value?.schoolId?.takeIf { it.isNotBlank() }
+            ?: pb.session.value?.schoolId.orEmpty()
 
-    private fun <T> Flow<T>.logSnapshotErrors(op: OperationType, path: String, uid: String): Flow<T> =
-        this.catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val exceptionToLog = firestoreError ?: (error as? Exception)
-            if (exceptionToLog != null && auth.currentUser?.uid == uid) {
-                handleFirestoreError(exceptionToLog, op, path)
-            }
-            throw error
-        }
+    private fun currentSchoolCode(): String =
+        _profile.value?.schoolCode?.takeIf { it.isNotBlank() }
+            ?: pb.session.value?.schoolCode.orEmpty()
 
     // --- Real-time Observation Flows ---
 
-    fun observeTeacherProfile(uid: String): Flow<TeacherProfile?> = flow {
-        val path = "users/$uid"
-        emitAll(
-            userDoc(uid).snapshots()
-                .map { snap ->
-                    if (snap.exists()) {
-                        snap.toObject(TeacherProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                    } else null
+    fun observeTeacherProfile(@Suppress("UNUSED_PARAMETER") uid: String): Flow<TeacherProfile?> = _profile
+
+    fun observeStudents(@Suppress("UNUSED_PARAMETER") uid: String): Flow<List<Student>> = _students
+
+    fun observeGrades(@Suppress("UNUSED_PARAMETER") uid: String): Flow<List<GradeRecord>> = _grades
+
+    fun observeAttendance(@Suppress("UNUSED_PARAMETER") uid: String, @Suppress("UNUSED_PARAMETER") dateKey: String): Flow<List<AttendanceRecord>> =
+        _attendance
+
+    fun observeSavingsTransactions(@Suppress("UNUSED_PARAMETER") uid: String): Flow<List<SavingsTransaction>> = _savings
+
+    fun observeLiaisonNotes(@Suppress("UNUSED_PARAMETER") uid: String): Flow<List<LiaisonNote>> = _liaisonNotes
+
+    fun observeCalendarNotes(@Suppress("UNUSED_PARAMETER") uid: String): Flow<List<CalendarNote>> = _calendarNotes
+
+    fun observeChatThreads(@Suppress("UNUSED_PARAMETER") uid: String): Flow<List<ChatThread>> = _chatThreads
+
+    fun observeChatMessages(@Suppress("UNUSED_PARAMETER") uid: String, threadId: String): Flow<List<ChatMessage>> =
+        _messagesByThread.map { it[threadId].orEmpty() }
+
+    fun observeInfoBanners(): Flow<List<SchoolInfoBanner>> = _infoBanners
+
+    // --- Initial Sync & PocketBase Realtime Loop ---
+
+    suspend fun syncAll(uid: String, todayDateKey: String) {
+        refreshProfile(uid)
+        refreshStudents(uid)
+        refreshGrades(uid)
+        refreshAttendance(uid, todayDateKey)
+        refreshSavings(uid)
+        refreshLiaisonNotes(uid)
+        refreshCalendarNotes(uid)
+        refreshChatThreads(uid)
+        refreshInfoBanners()
+    }
+
+    suspend fun startRealtimeSync(
+        uid: String,
+        todayDateKey: String,
+        activeThreadIdProvider: () -> String?
+    ) {
+        val collections = listOf(
+            "teacher_profiles",
+            "students",
+            "grades",
+            "attendance",
+            "savings",
+            "liaison_notes",
+            "calendar_notes",
+            "chat_threads",
+            "chat_messages",
+            "info_banners"
+        )
+        pb.runRealtimeLoop(collections) { collection ->
+            try {
+                when (collection) {
+                    "teacher_profiles" -> refreshProfile(uid)
+                    "students" -> refreshStudents(uid)
+                    "grades" -> refreshGrades(uid)
+                    "attendance" -> refreshAttendance(uid, todayDateKey)
+                    "savings" -> refreshSavings(uid)
+                    "liaison_notes" -> refreshLiaisonNotes(uid)
+                    "calendar_notes" -> refreshCalendarNotes(uid)
+                    "chat_threads" -> refreshChatThreads(uid)
+                    "chat_messages" -> {
+                        activeThreadIdProvider()?.takeIf { it.isNotBlank() }?.let { tid ->
+                            refreshChatMessages(tid)
+                        }
+                        refreshChatThreads(uid)
+                    }
+                    "info_banners" -> refreshInfoBanners()
                 }
-                .logSnapshotErrors(OperationType.GET, path, uid)
-        )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Realtime refresh failed for $collection: ${e.message}")
+            }
+        }
     }
 
-    fun observeStudents(uid: String): Flow<List<Student>> = flow {
-        val path = "users/$uid/students"
-        emitAll(
-            userDoc(uid).collection("students")
-                .orderBy("name", Query.Direction.ASCENDING)
-                .snapshots()
-                .map { it.toObjects(Student::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
-                .logSnapshotErrors(OperationType.LIST, path, uid)
-        )
+    suspend fun refreshInfoBanners() {
+        runCatching {
+            val res = pb.listRecords(
+                collection = "info_banners",
+                filter = "isActive=true",
+                sort = "sortOrder",
+                perPage = 50,
+                includeAuth = false
+            )
+            val activeCode = currentSchoolCode()
+            val items = res.optJSONArray("items") ?: JSONArray()
+            val list = buildList {
+                for (i in 0 until items.length()) {
+                    val obj = items.optJSONObject(i) ?: continue
+                    val targetCode = obj.optString("schoolCode", "").trim()
+                    if (targetCode.isNotEmpty() && activeCode.isNotEmpty() && !targetCode.equals(activeCode, ignoreCase = true)) {
+                        continue
+                    }
+                    add(
+                        SchoolInfoBanner(
+                            id = obj.optString("id"),
+                            schoolCode = targetCode,
+                            badge = obj.optString("badge", "INFO SEKOLAH"),
+                            title = obj.optString("title", ""),
+                            subtitle = obj.optString("subtitle", ""),
+                            dateLabel = obj.optString("dateLabel", ""),
+                            themeStyle = obj.optString("themeStyle", "EMERALD"),
+                            isActive = obj.optBoolean("isActive", true),
+                            sortOrder = obj.optInt("sortOrder", i)
+                        )
+                    )
+                }
+            }
+            if (list.isNotEmpty()) {
+                _infoBanners.value = list
+            }
+        }
     }
 
-    fun observeGrades(uid: String): Flow<List<GradeRecord>> = flow {
-        val path = "users/$uid/grades"
-        emitAll(
-            userDoc(uid).collection("grades")
-                .orderBy("createdAt", Query.Direction.DESCENDING)
-                .snapshots()
-                .map { it.toObjects(GradeRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
-                .logSnapshotErrors(OperationType.LIST, path, uid)
+    private suspend fun refreshProfile(uid: String) {
+        val safeUid = escapeFilter(uid)
+        val res = pb.listRecords(
+            collection = "teacher_profiles",
+            filter = "userId='$safeUid'",
+            perPage = 1
         )
+        val obj = res.optJSONArray("items")?.optJSONObject(0)
+        _profile.value = obj?.toTeacherProfile()
+        _profile.value?.let {
+            if (it.schoolId.isNotBlank() || it.schoolCode.isNotBlank()) {
+                pb.updateSessionSchool(it.schoolId, it.schoolCode)
+            }
+        }
     }
 
-    fun observeAttendance(uid: String, dateKey: String): Flow<List<AttendanceRecord>> = flow {
-        val path = "users/$uid/attendance"
-        emitAll(
-            userDoc(uid).collection("attendance")
-                .whereEqualTo("dateKey", dateKey)
-                .snapshots()
-                .map { it.toObjects(AttendanceRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
-                .logSnapshotErrors(OperationType.LIST, path, uid)
+    private suspend fun refreshStudents(uid: String) {
+        val safeUid = escapeFilter(uid)
+        val res = pb.listRecords(
+            collection = "students",
+            filter = "userId='$safeUid' || parentUserId='$safeUid'",
+            sort = "name"
         )
+        _students.value = res.optItems { it.toStudent() }
     }
 
-    fun observeSavingsTransactions(uid: String): Flow<List<SavingsTransaction>> = flow {
-        val path = "users/$uid/savings"
-        emitAll(
-            userDoc(uid).collection("savings")
-                .orderBy("createdAt", Query.Direction.DESCENDING)
-                .snapshots()
-                .map { it.toObjects(SavingsTransaction::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
-                .logSnapshotErrors(OperationType.LIST, path, uid)
+    private suspend fun refreshGrades(uid: String) {
+        val safeUid = escapeFilter(uid)
+        val res = pb.listRecords(
+            collection = "grades",
+            filter = "userId='$safeUid'",
+            sort = "-created"
         )
+        _grades.value = res.optItems { it.toGradeRecord() }
     }
 
-    fun observeLiaisonNotes(uid: String): Flow<List<LiaisonNote>> = flow {
-        val path = "users/$uid/liaisonNotes"
-        emitAll(
-            userDoc(uid).collection("liaisonNotes")
-                .orderBy("createdAt", Query.Direction.DESCENDING)
-                .snapshots()
-                .map { it.toObjects(LiaisonNote::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
-                .logSnapshotErrors(OperationType.LIST, path, uid)
+    private suspend fun refreshAttendance(uid: String, dateKey: String) {
+        val safeUid = escapeFilter(uid)
+        val safeDate = escapeFilter(dateKey)
+        val res = pb.listRecords(
+            collection = "attendance",
+            filter = "userId='$safeUid' && dateKey='$safeDate'"
         )
+        _attendance.value = res.optItems { it.toAttendanceRecord() }
     }
 
-    fun observeCalendarNotes(uid: String): Flow<List<CalendarNote>> = flow {
-        val path = "users/$uid/calendarNotes"
-        emitAll(
-            userDoc(uid).collection("calendarNotes")
-                .orderBy("dateKey", Query.Direction.ASCENDING)
-                .snapshots()
-                .map { it.toObjects(CalendarNote::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
-                .logSnapshotErrors(OperationType.LIST, path, uid)
+    private suspend fun refreshSavings(uid: String) {
+        val safeUid = escapeFilter(uid)
+        val res = pb.listRecords(
+            collection = "savings",
+            filter = "userId='$safeUid'",
+            sort = "-created"
         )
+        _savings.value = res.optItems { it.toSavingsTransaction() }
     }
 
-    fun observeChatThreads(uid: String): Flow<List<ChatThread>> = flow {
-        val path = "users/$uid/chatThreads"
-        emitAll(
-            userDoc(uid).collection("chatThreads")
-                .orderBy("updatedAt", Query.Direction.DESCENDING)
-                .snapshots()
-                .map { it.toObjects(ChatThread::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
-                .logSnapshotErrors(OperationType.LIST, path, uid)
+    private suspend fun refreshLiaisonNotes(uid: String) {
+        val safeUid = escapeFilter(uid)
+        val res = pb.listRecords(
+            collection = "liaison_notes",
+            filter = "userId='$safeUid'",
+            sort = "-created"
         )
+        _liaisonNotes.value = res.optItems { it.toLiaisonNote() }
     }
 
-    fun observeChatMessages(uid: String, threadId: String): Flow<List<ChatMessage>> = flow {
-        val path = "users/$uid/chatThreads/$threadId/messages"
-        emitAll(
-            userDoc(uid).collection("chatThreads").document(threadId)
-                .collection("messages")
-                .orderBy("createdAt", Query.Direction.ASCENDING)
-                .snapshots()
-                .map { it.toObjects(ChatMessage::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
-                .logSnapshotErrors(OperationType.LIST, path, uid)
+    private suspend fun refreshCalendarNotes(uid: String) {
+        val safeUid = escapeFilter(uid)
+        val res = pb.listRecords(
+            collection = "calendar_notes",
+            filter = "userId='$safeUid'",
+            sort = "dateKey"
         )
+        _calendarNotes.value = res.optItems { it.toCalendarNote() }
+    }
+
+    private suspend fun refreshChatThreads(uid: String) {
+        val safeUid = escapeFilter(uid)
+        val res = pb.listRecords(
+            collection = "chat_threads",
+            filter = "userId='$safeUid'",
+            sort = "-updated"
+        )
+        _chatThreads.value = res.optItems { it.toChatThread() }
+    }
+
+    suspend fun refreshChatMessages(threadId: String) {
+        val safeThread = escapeFilter(threadId)
+        val res = pb.listRecords(
+            collection = "chat_messages",
+            filter = "threadId='$safeThread'",
+            sort = "created"
+        )
+        val messages = res.optItems { it.toChatMessage() }
+        _messagesByThread.value = _messagesByThread.value + (threadId to messages)
     }
 
     // --- Profile Management ---
@@ -176,64 +278,63 @@ class PortalRepository(
         email: String?,
         schoolName: String = "SDN Nusantara 01",
         className: String = "Kelas 5A"
-    ): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
-        return try {
-            val uid = requireUserId()
-            val ref = userDoc(uid)
-            docPath = ref.path
-            val snap = ref.get().await()
-            if (!snap.exists()) {
-                val safeName = displayName.trim().ifBlank { "Guru Pengajar" }.take(80)
-                val safeEmail = email?.trim()?.take(120)?.takeIf { it.isNotEmpty() }
-                val payload = mutableMapOf<String, Any>(
-                    "userId" to uid,
-                    "displayName" to safeName,
-                    "schoolName" to schoolName.trim().ifBlank { "SDN Nusantara 01" }.take(100),
-                    "className" to className.trim().ifBlank { "Kelas 5A" }.take(40),
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                if (safeEmail != null) {
-                    payload["email"] = safeEmail
-                }
-                ref.set(payload).await()
-            }
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, docPath)
-            Result.failure(e)
+    ): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        refreshProfile(uid)
+        if (_profile.value == null) {
+            val session = pb.session.value
+            val safeName = displayName.trim().ifBlank { "Guru Pengajar" }.take(100)
+            val safeSchool = session?.schoolName?.ifBlank { null } ?: schoolName.trim().ifBlank { "SDN Nusantara 01" }.take(120)
+            val safeClass = session?.className?.ifBlank { null } ?: className.trim().ifBlank { "Kelas 5A" }.take(50)
+            val safeEmail = email?.trim()?.take(120).orEmpty()
+            val schoolCode = session?.schoolCode?.ifBlank { null }
+                ?: PocketBaseClient.normalizeSchoolCode(safeSchool)
+            val schoolId = session?.schoolId?.ifBlank { null }
+                ?: pb.ensureSchoolRecord(uid, schoolCode, safeSchool)
+
+            val payload = JSONObject()
+                .put("userId", uid)
+                .put("schoolCode", schoolCode)
+                .put("role", session?.role?.ifBlank { null } ?: "teacher")
+                .put("displayName", safeName)
+                .put("schoolName", safeSchool)
+                .put("className", safeClass)
+                .put("active", true)
+            if (schoolId.isNotBlank()) payload.put("schoolId", schoolId)
+            if (safeEmail.isNotBlank()) payload.put("email", safeEmail)
+
+            val created = pb.createRecord("teacher_profiles", payload)
+            _profile.value = created.toTeacherProfile()
+            pb.updateSessionSchool(schoolId, schoolCode)
         }
     }
 
-    suspend fun updateClassInfo(displayName: String, schoolName: String, className: String): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
-        return try {
-            val uid = requireUserId()
-            val cleanName = displayName.trim().take(80)
-            val cleanSchool = schoolName.trim().take(100)
-            val cleanClass = className.trim().take(40)
-            require(cleanName.isNotEmpty() && cleanSchool.isNotEmpty() && cleanClass.isNotEmpty()) {
-                "Nama guru, sekolah, dan kelas wajib diisi."
+    suspend fun updateClassInfo(displayName: String, schoolName: String, className: String): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        val cleanName = displayName.trim().take(100)
+        val cleanSchool = schoolName.trim().take(120)
+        val cleanClass = className.trim().take(50)
+        require(cleanName.isNotEmpty() && cleanSchool.isNotEmpty() && cleanClass.isNotEmpty()) {
+            "Nama guru, sekolah, dan kelas wajib diisi."
+        }
+        val existing = _profile.value
+        if (existing != null && existing.id.isNotBlank()) {
+            val updated = pb.updateRecord(
+                "teacher_profiles",
+                existing.id,
+                JSONObject()
+                    .put("displayName", cleanName)
+                    .put("schoolName", cleanSchool)
+                    .put("className", cleanClass)
+            )
+            _profile.value = updated.toTeacherProfile()
+            if (existing.schoolId.isNotBlank()) {
+                runCatching {
+                    pb.updateRecord("schools", existing.schoolId, JSONObject().put("name", cleanSchool))
+                }
             }
-            val ref = userDoc(uid)
-            docPath = ref.path
-            ref.update(
-                mapOf(
-                    "displayName" to cleanName,
-                    "schoolName" to cleanSchool,
-                    "className" to cleanClass,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, docPath)
-            Result.failure(e)
+        } else {
+            ensureTeacherProfile(cleanName, pb.session.value?.email, cleanSchool, cleanClass).getOrThrow()
         }
     }
 
@@ -245,61 +346,46 @@ class PortalRepository(
         className: String,
         parentName: String,
         initialSavings: Long = 0L
-    ): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/students"
-        return try {
-            val uid = requireUserId()
-            val cleanName = name.trim().take(80)
-            val cleanNis = nis.trim().take(30)
-            val cleanClass = className.trim().take(40)
-            val cleanParent = parentName.trim().take(80)
-            require(cleanName.isNotEmpty() && cleanNis.isNotEmpty() && cleanClass.isNotEmpty() && cleanParent.isNotEmpty()) {
-                "Semua data siswa dan orang tua wajib diisi."
-            }
-            require(initialSavings in 0L..1_000_000_000L) {
-                "Saldo awal tidak valid."
-            }
-
-            val studentRef = userDoc(uid).collection("students").document()
-            docPath = studentRef.path
-            val threadRef = userDoc(uid).collection("chatThreads").document("thread_${studentRef.id}")
-
-            val batch = db.batch()
-            batch.set(
-                studentRef,
-                mapOf(
-                    "userId" to uid,
-                    "name" to cleanName,
-                    "nis" to cleanNis,
-                    "className" to cleanClass,
-                    "parentName" to cleanParent,
-                    "attendanceToday" to AttendanceStatus.BELUM.name,
-                    "savingsBalance" to initialSavings,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            batch.set(
-                threadRef,
-                mapOf(
-                    "userId" to uid,
-                    "studentId" to studentRef.id,
-                    "studentName" to cleanName,
-                    "parentName" to cleanParent,
-                    "lastMessage" to "Ruang komunikasi akademik dibuka.",
-                    "unreadCount" to 0L,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            batch.commit().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, docPath)
-            Result.failure(e)
+    ): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        val cleanName = name.trim().take(100)
+        val cleanNis = nis.trim().take(30)
+        val cleanClass = className.trim().take(50)
+        val cleanParent = parentName.trim().take(100)
+        require(cleanName.isNotEmpty() && cleanNis.isNotEmpty() && cleanClass.isNotEmpty() && cleanParent.isNotEmpty()) {
+            "Semua data siswa dan orang tua wajib diisi."
         }
+        require(initialSavings in 0L..1_000_000_000L) {
+            "Saldo awal tidak valid."
+        }
+
+        val schoolId = currentSchoolId()
+        val schoolCode = currentSchoolCode()
+        val studentPayload = JSONObject()
+            .put("userId", uid)
+            .put("schoolCode", schoolCode)
+            .put("name", cleanName)
+            .put("nis", cleanNis)
+            .put("className", cleanClass)
+            .put("parentName", cleanParent)
+            .put("attendanceToday", AttendanceStatus.BELUM.name)
+            .put("savingsBalance", initialSavings)
+        if (schoolId.isNotBlank()) studentPayload.put("schoolId", schoolId)
+
+        val createdStudent = pb.createRecord("students", studentPayload).toStudent()
+
+        val threadPayload = JSONObject()
+            .put("userId", uid)
+            .put("studentId", createdStudent.id)
+            .put("studentName", cleanName)
+            .put("parentName", cleanParent)
+            .put("lastMessage", "Ruang komunikasi akademik dibuka.")
+            .put("unreadCount", 0)
+        if (schoolId.isNotBlank()) threadPayload.put("schoolId", schoolId)
+        runCatching { pb.createRecord("chat_threads", threadPayload) }
+
+        refreshStudents(uid)
+        refreshChatThreads(uid)
     }
 
     // --- Attendance ---
@@ -309,115 +395,72 @@ class PortalRepository(
         dateKey: String,
         status: AttendanceStatus,
         note: String? = null
-    ): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/attendance"
-        return try {
-            val uid = requireUserId()
-            require(status != AttendanceStatus.BELUM) { "Pilih status kehadiran yang valid." }
-            require(Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$").matches(dateKey)) { "Format tanggal tidak valid." }
+    ): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        require(status != AttendanceStatus.BELUM) { "Pilih status kehadiran yang valid." }
+        require(Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$").matches(dateKey)) { "Format tanggal tidak valid." }
 
-            val attendanceId = "${dateKey}_${student.id}"
-            val attRef = userDoc(uid).collection("attendance").document(attendanceId)
-            val studentRef = userDoc(uid).collection("students").document(student.id)
-            docPath = attRef.path
-
-            val exists = attRef.get().await().exists()
-            val cleanNote = note?.trim()?.take(200)?.takeIf { it.isNotEmpty() }
-
-            val batch = db.batch()
-            if (exists) {
-                val updateMap = mutableMapOf<String, Any>(
-                    "status" to status.name,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                if (cleanNote != null) updateMap["note"] = cleanNote
-                batch.update(attRef, updateMap)
-            } else {
-                val createMap = mutableMapOf<String, Any>(
-                    "userId" to uid,
-                    "studentId" to student.id,
-                    "studentName" to student.name.take(80),
-                    "dateKey" to dateKey,
-                    "status" to status.name,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                if (cleanNote != null) createMap["note"] = cleanNote
-                batch.set(attRef, createMap)
-            }
-            batch.update(
-                studentRef,
-                mapOf(
-                    "attendanceToday" to status.name,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            batch.commit().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, docPath)
-            Result.failure(e)
+        val cleanNote = note?.trim()?.take(300)?.takeIf { it.isNotEmpty() }
+        val existingRes = pb.listRecords(
+            collection = "attendance",
+            filter = "userId='${escapeFilter(uid)}' && dateKey='${escapeFilter(dateKey)}' && studentId='${escapeFilter(student.id)}'",
+            perPage = 1
+        )
+        val existingObj = existingRes.optJSONArray("items")?.optJSONObject(0)
+        if (existingObj != null) {
+            val updateBody = JSONObject().put("status", status.name)
+            if (cleanNote != null) updateBody.put("note", cleanNote)
+            pb.updateRecord("attendance", existingObj.getString("id"), updateBody)
+        } else {
+            val createBody = JSONObject()
+                .put("userId", uid)
+                .put("studentId", student.id)
+                .put("studentName", student.name.take(100))
+                .put("dateKey", dateKey)
+                .put("status", status.name)
+            currentSchoolId().takeIf { it.isNotBlank() }?.let { createBody.put("schoolId", it) }
+            if (cleanNote != null) createBody.put("note", cleanNote)
+            pb.createRecord("attendance", createBody)
         }
+
+        pb.updateRecord("students", student.id, JSONObject().put("attendanceToday", status.name))
+        refreshStudents(uid)
+        refreshAttendance(uid, dateKey)
     }
 
-    suspend fun markAllStudentsPresent(students: List<Student>, dateKey: String): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/attendance"
-        return try {
-            val uid = requireUserId()
-            if (students.isEmpty()) return Result.success(Unit)
-            val existingDocs = userDoc(uid).collection("attendance")
-                .whereEqualTo("dateKey", dateKey)
-                .get()
-                .await()
-                .documents
-                .map { it.id }
-                .toSet()
-
-            val batch = db.batch()
-            for (student in students) {
-                val attId = "${dateKey}_${student.id}"
-                val attRef = userDoc(uid).collection("attendance").document(attId)
-                val studentRef = userDoc(uid).collection("students").document(student.id)
-                if (existingDocs.contains(attId)) {
-                    batch.update(
-                        attRef,
-                        mapOf(
-                            "status" to AttendanceStatus.HADIR.name,
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                } else {
-                    batch.set(
-                        attRef,
-                        mapOf(
-                            "userId" to uid,
-                            "studentId" to student.id,
-                            "studentName" to student.name.take(80),
-                            "dateKey" to dateKey,
-                            "status" to AttendanceStatus.HADIR.name,
-                            "createdAt" to FieldValue.serverTimestamp(),
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                }
-                batch.update(
-                    studentRef,
-                    mapOf(
-                        "attendanceToday" to AttendanceStatus.HADIR.name,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-            }
-            batch.commit().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, docPath)
-            Result.failure(e)
+    suspend fun markAllStudentsPresent(students: List<Student>, dateKey: String): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        if (students.isEmpty()) return@runCatching
+        val existingRes = pb.listRecords(
+            collection = "attendance",
+            filter = "userId='${escapeFilter(uid)}' && dateKey='${escapeFilter(dateKey)}'",
+            perPage = 200
+        )
+        val existingByStudent = mutableMapOf<String, String>()
+        val items = existingRes.optJSONArray("items") ?: JSONArray()
+        for (i in 0 until items.length()) {
+            val obj = items.optJSONObject(i) ?: continue
+            existingByStudent[obj.optString("studentId")] = obj.optString("id")
         }
+        val schoolId = currentSchoolId()
+        for (student in students) {
+            val attId = existingByStudent[student.id]
+            if (!attId.isNullOrBlank()) {
+                pb.updateRecord("attendance", attId, JSONObject().put("status", AttendanceStatus.HADIR.name))
+            } else {
+                val createBody = JSONObject()
+                    .put("userId", uid)
+                    .put("studentId", student.id)
+                    .put("studentName", student.name.take(100))
+                    .put("dateKey", dateKey)
+                    .put("status", AttendanceStatus.HADIR.name)
+                if (schoolId.isNotBlank()) createBody.put("schoolId", schoolId)
+                pb.createRecord("attendance", createBody)
+            }
+            pb.updateRecord("students", student.id, JSONObject().put("attendanceToday", AttendanceStatus.HADIR.name))
+        }
+        refreshStudents(uid)
+        refreshAttendance(uid, dateKey)
     }
 
     // --- Grades ---
@@ -429,57 +472,36 @@ class PortalRepository(
         score: Long,
         maxScore: Long = 100L,
         notes: String? = null
-    ): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/grades"
-        return try {
-            val uid = requireUserId()
-            val cleanSubject = subject.trim().take(60)
-            val cleanTitle = assessmentTitle.trim().take(80)
-            require(cleanSubject.isNotEmpty() && cleanTitle.isNotEmpty()) {
-                "Mata pelajaran dan judul penilaian wajib diisi."
-            }
-            require(score in 0L..100L && maxScore in 1L..100L) {
-                "Nilai harus berada pada rentang 0 sampai 100."
-            }
-            val ref = userDoc(uid).collection("grades").document()
-            docPath = ref.path
-            val cleanNotes = notes?.trim()?.take(300)?.takeIf { it.isNotEmpty() }
-            val payload = mutableMapOf<String, Any>(
-                "userId" to uid,
-                "studentId" to student.id,
-                "studentName" to student.name.take(80),
-                "subject" to cleanSubject,
-                "assessmentTitle" to cleanTitle,
-                "score" to score,
-                "maxScore" to maxScore,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            if (cleanNotes != null) payload["notes"] = cleanNotes
-            ref.set(payload).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, docPath)
-            Result.failure(e)
+    ): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        val cleanSubject = subject.trim().take(80)
+        val cleanTitle = assessmentTitle.trim().take(100)
+        require(cleanSubject.isNotEmpty() && cleanTitle.isNotEmpty()) {
+            "Mata pelajaran dan judul penilaian wajib diisi."
         }
+        require(score in 0L..100L && maxScore in 1L..100L) {
+            "Nilai harus berada pada rentang 0 sampai 100."
+        }
+        val cleanNotes = notes?.trim()?.take(400)?.takeIf { it.isNotEmpty() }
+        val payload = JSONObject()
+            .put("userId", uid)
+            .put("studentId", student.id)
+            .put("studentName", student.name.take(100))
+            .put("subject", cleanSubject)
+            .put("assessmentTitle", cleanTitle)
+            .put("score", score)
+            .put("maxScore", maxScore)
+        currentSchoolId().takeIf { it.isNotBlank() }?.let { payload.put("schoolId", it) }
+        if (cleanNotes != null) payload.put("notes", cleanNotes)
+
+        pb.createRecord("grades", payload)
+        refreshGrades(uid)
     }
 
-    suspend fun deleteGrade(gradeId: String): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/grades/$gradeId"
-        return try {
-            val uid = requireUserId()
-            val ref = userDoc(uid).collection("grades").document(gradeId)
-            docPath = ref.path
-            ref.delete().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, docPath)
-            Result.failure(e)
-        }
+    suspend fun deleteGrade(gradeId: String): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        pb.deleteRecord("grades", gradeId)
+        refreshGrades(uid)
     }
 
     // --- Savings ---
@@ -489,90 +511,53 @@ class PortalRepository(
         txType: SavingsTxType,
         amount: Long,
         note: String? = null
-    ): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/savings"
-        return try {
-            val uid = requireUserId()
-            require(amount in 100L..100_000_000L) {
-                "Nominal minimal Rp 100."
-            }
-            val delta = if (txType == SavingsTxType.DEPOSIT) amount else -amount
-            val projected = student.savingsBalance + delta
-            require(projected >= 0L) {
-                "Saldo tabungan tidak mencukupi untuk penarikan ini."
-            }
+    ): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        require(amount in 100L..100_000_000L) { "Nominal minimal Rp 100." }
+        val delta = if (txType == SavingsTxType.DEPOSIT) amount else -amount
+        val projected = student.savingsBalance + delta
+        require(projected >= 0L) { "Saldo tabungan tidak mencukupi untuk penarikan ini." }
 
-            val txRef = userDoc(uid).collection("savings").document()
-            val studentRef = userDoc(uid).collection("students").document(student.id)
-            docPath = txRef.path
+        val cleanNote = note?.trim()?.take(300)?.takeIf { it.isNotEmpty() }
+        val payload = JSONObject()
+            .put("userId", uid)
+            .put("studentId", student.id)
+            .put("studentName", student.name.take(100))
+            .put("txType", txType.name)
+            .put("amount", amount)
+        currentSchoolId().takeIf { it.isNotBlank() }?.let { payload.put("schoolId", it) }
+        if (cleanNote != null) payload.put("note", cleanNote)
 
-            val cleanNote = note?.trim()?.take(200)?.takeIf { it.isNotEmpty() }
-            val payload = mutableMapOf<String, Any>(
-                "userId" to uid,
-                "studentId" to student.id,
-                "studentName" to student.name.take(80),
-                "txType" to txType.name,
-                "amount" to amount,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            if (cleanNote != null) payload["note"] = cleanNote
-
-            val batch = db.batch()
-            batch.set(txRef, payload)
-            batch.update(
-                studentRef,
-                mapOf(
-                    "savingsBalance" to FieldValue.increment(delta),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            batch.commit().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
+        val createdTx = pb.createRecord("savings", payload)
+        try {
+            pb.updateRecord("students", student.id, JSONObject().put("savingsBalance", projected))
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, docPath)
-            Result.failure(e)
+            runCatching { pb.deleteRecord("savings", createdTx.getString("id")) }
+            throw e
         }
+        refreshStudents(uid)
+        refreshSavings(uid)
     }
 
     suspend fun deleteSavingsTransaction(
         tx: SavingsTransaction,
         currentStudentBalance: Long
-    ): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/savings/${tx.id}"
-        return try {
-            val uid = requireUserId()
-            val txRef = userDoc(uid).collection("savings").document(tx.id)
-            val studentRef = userDoc(uid).collection("students").document(tx.studentId)
-            docPath = txRef.path
-
-            val revertDelta = if (tx.txType == SavingsTxType.DEPOSIT.name) -tx.amount else tx.amount
-            val studentSnap = studentRef.get().await()
-            val batch = db.batch()
-            batch.delete(txRef)
-            if (studentSnap.exists()) {
-                val actualBalance = (studentSnap.getLong("savingsBalance") ?: currentStudentBalance)
-                require(actualBalance + revertDelta >= 0L) {
-                    "Saldo tabungan tidak mencukupi untuk membatalkan transaksi ini."
-                }
-                batch.update(
-                    studentRef,
-                    mapOf(
-                        "savingsBalance" to FieldValue.increment(revertDelta),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-            }
-            batch.commit().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, docPath)
-            Result.failure(e)
+    ): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        val revertDelta = if (tx.txType == SavingsTxType.DEPOSIT.name) -tx.amount else tx.amount
+        val latestStudent = _students.value.firstOrNull { it.id == tx.studentId }
+        val baseBalance = latestStudent?.savingsBalance ?: currentStudentBalance
+        val nextBalance = baseBalance + revertDelta
+        require(nextBalance >= 0L) {
+            "Saldo tabungan tidak mencukupi untuk membatalkan transaksi ini."
         }
+
+        pb.deleteRecord("savings", tx.id)
+        if (latestStudent != null) {
+            pb.updateRecord("students", tx.studentId, JSONObject().put("savingsBalance", nextBalance))
+        }
+        refreshStudents(uid)
+        refreshSavings(uid)
     }
 
     // --- Liaison Book (Buku Penghubung) ---
@@ -583,74 +568,37 @@ class PortalRepository(
         category: LiaisonCategory,
         title: String,
         content: String
-    ): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/liaisonNotes"
-        return try {
-            val uid = requireUserId()
-            val cleanTitle = title.trim().take(100)
-            val cleanContent = content.trim().take(600)
-            require(cleanTitle.isNotEmpty() && cleanContent.isNotEmpty()) {
-                "Judul dan isi buku penghubung wajib diisi."
-            }
-            val ref = userDoc(uid).collection("liaisonNotes").document()
-            docPath = ref.path
-            ref.set(
-                mapOf(
-                    "userId" to uid,
-                    "studentId" to studentId,
-                    "studentName" to studentName.take(80),
-                    "category" to category.name,
-                    "title" to cleanTitle,
-                    "content" to cleanContent,
-                    "parentAck" to false,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, docPath)
-            Result.failure(e)
+    ): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        val cleanTitle = title.trim().take(120)
+        val cleanContent = content.trim().take(800)
+        require(cleanTitle.isNotEmpty() && cleanContent.isNotEmpty()) {
+            "Judul dan isi buku penghubung wajib diisi."
         }
+        val payload = JSONObject()
+            .put("userId", uid)
+            .put("studentId", studentId)
+            .put("studentName", studentName.take(100))
+            .put("category", category.name)
+            .put("title", cleanTitle)
+            .put("content", cleanContent)
+            .put("parentAck", false)
+        currentSchoolId().takeIf { it.isNotBlank() }?.let { payload.put("schoolId", it) }
+
+        pb.createRecord("liaison_notes", payload)
+        refreshLiaisonNotes(uid)
     }
 
-    suspend fun toggleLiaisonAck(noteId: String, currentAck: Boolean): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/liaisonNotes/$noteId"
-        return try {
-            val uid = requireUserId()
-            val ref = userDoc(uid).collection("liaisonNotes").document(noteId)
-            docPath = ref.path
-            ref.update(
-                mapOf(
-                    "parentAck" to !currentAck,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, docPath)
-            Result.failure(e)
-        }
+    suspend fun toggleLiaisonAck(noteId: String, currentAck: Boolean): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        pb.updateRecord("liaison_notes", noteId, JSONObject().put("parentAck", !currentAck))
+        refreshLiaisonNotes(uid)
     }
 
-    suspend fun deleteLiaisonNote(noteId: String): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/liaisonNotes/$noteId"
-        return try {
-            val uid = requireUserId()
-            val ref = userDoc(uid).collection("liaisonNotes").document(noteId)
-            docPath = ref.path
-            ref.delete().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, docPath)
-            Result.failure(e)
-        }
+    suspend fun deleteLiaisonNote(noteId: String): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        pb.deleteRecord("liaison_notes", noteId)
+        refreshLiaisonNotes(uid)
     }
 
     // --- School Calendar Notes ---
@@ -660,129 +608,73 @@ class PortalRepository(
         category: CalendarNoteCategory,
         title: String,
         description: String?
-    ): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/calendarNotes"
-        return try {
-            val uid = requireUserId()
-            require(Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$").matches(dateKey)) {
-                "Format tanggal tidak valid."
-            }
-            val cleanTitle = title.trim().take(100)
-            require(cleanTitle.isNotEmpty()) {
-                "Judul catatan kalender wajib diisi."
-            }
-            val cleanDesc = description?.trim()?.take(400)?.takeIf { it.isNotEmpty() }
-            val ref = userDoc(uid).collection("calendarNotes").document()
-            docPath = ref.path
-            val payload = mutableMapOf<String, Any>(
-                "userId" to uid,
-                "dateKey" to dateKey,
-                "category" to category.name,
-                "title" to cleanTitle,
-                "done" to false,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            if (cleanDesc != null) payload["description"] = cleanDesc
-            ref.set(payload).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, docPath)
-            Result.failure(e)
+    ): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        require(Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$").matches(dateKey)) {
+            "Format tanggal tidak valid."
         }
+        val cleanTitle = title.trim().take(120)
+        require(cleanTitle.isNotEmpty()) { "Judul catatan kalender wajib diisi." }
+        val cleanDesc = description?.trim()?.take(500)?.takeIf { it.isNotEmpty() }
+
+        val payload = JSONObject()
+            .put("userId", uid)
+            .put("dateKey", dateKey)
+            .put("category", category.name)
+            .put("title", cleanTitle)
+            .put("done", false)
+        currentSchoolId().takeIf { it.isNotBlank() }?.let { payload.put("schoolId", it) }
+        if (cleanDesc != null) payload.put("description", cleanDesc)
+
+        pb.createRecord("calendar_notes", payload)
+        refreshCalendarNotes(uid)
     }
 
-    suspend fun toggleCalendarNoteDone(noteId: String, currentDone: Boolean): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/calendarNotes/$noteId"
-        return try {
-            val uid = requireUserId()
-            val ref = userDoc(uid).collection("calendarNotes").document(noteId)
-            docPath = ref.path
-            ref.update(
-                mapOf(
-                    "done" to !currentDone,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, docPath)
-            Result.failure(e)
-        }
+    suspend fun toggleCalendarNoteDone(noteId: String, currentDone: Boolean): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        pb.updateRecord("calendar_notes", noteId, JSONObject().put("done", !currentDone))
+        refreshCalendarNotes(uid)
     }
 
-    suspend fun deleteCalendarNote(noteId: String): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/calendarNotes/$noteId"
-        return try {
-            val uid = requireUserId()
-            val ref = userDoc(uid).collection("calendarNotes").document(noteId)
-            docPath = ref.path
-            ref.delete().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, docPath)
-            Result.failure(e)
-        }
+    suspend fun deleteCalendarNote(noteId: String): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        pb.deleteRecord("calendar_notes", noteId)
+        refreshCalendarNotes(uid)
     }
 
     // --- Real-Time Academic Chat ---
 
-    suspend fun ensureChatThreadForStudent(student: Student): Result<String> {
-        val threadId = "thread_${student.id}"
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/chatThreads/$threadId"
-        return try {
-            val uid = requireUserId()
-            val ref = userDoc(uid).collection("chatThreads").document(threadId)
-            docPath = ref.path
-            val snap = ref.get().await()
-            if (!snap.exists()) {
-                ref.set(
-                    mapOf(
-                        "userId" to uid,
-                        "studentId" to student.id,
-                        "studentName" to student.name.take(80),
-                        "parentName" to student.parentName.take(80),
-                        "lastMessage" to "Mulai percakapan akademik.",
-                        "unreadCount" to 0L,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            }
-            Result.success(threadId)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, docPath)
-            Result.failure(e)
+    suspend fun ensureChatThreadForStudent(student: Student): Result<String> = runCatching {
+        val uid = requireUserId()
+        val existingRes = pb.listRecords(
+            collection = "chat_threads",
+            filter = "userId='${escapeFilter(uid)}' && studentId='${escapeFilter(student.id)}'",
+            perPage = 1
+        )
+        val existingObj = existingRes.optJSONArray("items")?.optJSONObject(0)
+        val threadId = if (existingObj != null) {
+            existingObj.getString("id")
+        } else {
+            val payload = JSONObject()
+                .put("userId", uid)
+                .put("studentId", student.id)
+                .put("studentName", student.name.take(100))
+                .put("parentName", student.parentName.take(100))
+                .put("lastMessage", "Mulai percakapan akademik.")
+                .put("unreadCount", 0)
+            currentSchoolId().takeIf { it.isNotBlank() }?.let { payload.put("schoolId", it) }
+            pb.createRecord("chat_threads", payload).getString("id")
         }
+        refreshChatThreads(uid)
+        refreshChatMessages(threadId)
+        threadId
     }
 
-    suspend fun markThreadRead(threadId: String): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/chatThreads/$threadId"
-        return try {
-            val uid = requireUserId()
-            val ref = userDoc(uid).collection("chatThreads").document(threadId)
-            docPath = ref.path
-            ref.update(
-                mapOf(
-                    "unreadCount" to 0L,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, docPath)
-            Result.failure(e)
-        }
+    suspend fun markThreadRead(threadId: String): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        pb.updateRecord("chat_threads", threadId, JSONObject().put("unreadCount", 0))
+        refreshChatThreads(uid)
+        refreshChatMessages(threadId)
     }
 
     suspend fun sendChatMessage(
@@ -790,214 +682,306 @@ class PortalRepository(
         senderRole: ChatSenderRole,
         senderName: String,
         text: String
-    ): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/chatThreads/$threadId/messages"
-        return try {
-            val uid = requireUserId()
-            val cleanText = text.trim().take(1000)
-            require(cleanText.isNotEmpty()) { "Pesan tidak boleh kosong." }
+    ): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        val cleanText = text.trim().take(1200)
+        require(cleanText.isNotEmpty()) { "Pesan tidak boleh kosong." }
 
-            val threadRef = userDoc(uid).collection("chatThreads").document(threadId)
-            val msgRef = threadRef.collection("messages").document()
-            docPath = msgRef.path
+        val payload = JSONObject()
+            .put("userId", uid)
+            .put("threadId", threadId)
+            .put("senderRole", senderRole.name)
+            .put("senderName", senderName.trim().ifBlank { "Guru" }.take(100))
+            .put("text", cleanText)
+        currentSchoolId().takeIf { it.isNotBlank() }?.let { payload.put("schoolId", it) }
 
-            val batch = db.batch()
-            batch.set(
-                msgRef,
-                mapOf(
-                    "userId" to uid,
-                    "threadId" to threadId,
-                    "senderRole" to senderRole.name,
-                    "senderName" to senderName.trim().ifBlank { "Guru" }.take(80),
-                    "text" to cleanText,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            batch.update(
-                threadRef,
-                mapOf(
-                    "lastMessage" to cleanText.take(500),
-                    "unreadCount" to if (senderRole == ChatSenderRole.PARENT) FieldValue.increment(1L) else 0L,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            batch.commit().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, docPath)
-            Result.failure(e)
+        pb.createRecord("chat_messages", payload)
+
+        val currentUnread = _chatThreads.value.firstOrNull { it.id == threadId }?.unreadCount ?: 0L
+        val nextUnread = if (senderRole == ChatSenderRole.PARENT) currentUnread + 1L else 0L
+        pb.updateRecord(
+            "chat_threads",
+            threadId,
+            JSONObject()
+                .put("lastMessage", cleanText.take(500))
+                .put("unreadCount", nextUnread)
+        )
+        refreshChatMessages(threadId)
+        refreshChatThreads(uid)
+    }
+
+    // --- Initial Class Setup Helper (Populates realistic starter class into PocketBase) ---
+
+    suspend fun populateStarterClass(teacherName: String, className: String, todayDateKey: String): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        val existing = pb.listRecords(
+            collection = "students",
+            filter = "userId='${escapeFilter(uid)}'",
+            perPage = 1
+        ).optJSONArray("items")
+        if (existing != null && existing.length() > 0) return@runCatching
+
+        data class Starter(
+            val name: String,
+            val nis: String,
+            val parent: String,
+            val status: AttendanceStatus,
+            val savings: Long,
+            val subject: String,
+            val assessment: String,
+            val score: Long,
+            val lastChat: String
+        )
+
+        val starters = listOf(
+            Starter("Alya Putri Rahmawati", "2026001", "Ibu Dewi Rahma", AttendanceStatus.HADIR, 325000L, "Matematika", "UH 1 Pecahan", 92L, "Terima kasih informasinya Bu Guru."),
+            Starter("Budi Santoso", "2026002", "Ibu Sari Wulandari", AttendanceStatus.HADIR, 185000L, "IPA", "Praktikum Fotosintesis", 88L, "Baik Bu, nanti sore saya cek PR Budi."),
+            Starter("Citra Lestari", "2026003", "Bapak Hendra Wijaya", AttendanceStatus.IZIN, 410000L, "B. Indonesia", "Menulis Cerita Pendek", 95L, "Mohon izin Citra ada agenda keluarga hari ini."),
+            Starter("Dimas Pratama", "2026004", "Ibu Rina Kusuma", AttendanceStatus.HADIR, 140000L, "Matematika", "UH 1 Pecahan", 72L, "Apakah Dimas perlu latihan tambahan pecahan Bu?"),
+            Starter("Farah Nabila Azzahra", "2026005", "Bapak Agus Salim", AttendanceStatus.SAKIT, 275000L, "Pancasila", "Proyek Gotong Royong", 90L, "Farah masih demam ringan, mohon doanya Bu.")
+        )
+
+        val safeTeacher = teacherName.trim().ifBlank { "Guru Pengajar" }.take(100)
+        val safeClass = className.trim().ifBlank { "Kelas 5A" }.take(50)
+        val schoolId = currentSchoolId()
+        val schoolCode = currentSchoolCode()
+        var dimasStudentId = ""
+
+        for (s in starters) {
+            val stPayload = JSONObject()
+                .put("userId", uid)
+                .put("schoolCode", schoolCode)
+                .put("name", s.name)
+                .put("nis", s.nis)
+                .put("className", safeClass)
+                .put("parentName", s.parent)
+                .put("attendanceToday", s.status.name)
+                .put("savingsBalance", s.savings)
+            if (schoolId.isNotBlank()) stPayload.put("schoolId", schoolId)
+            val createdSt = pb.createRecord("students", stPayload)
+            val stId = createdSt.getString("id")
+            if (s.nis == "2026004") dimasStudentId = stId
+
+            val attPayload = JSONObject()
+                .put("userId", uid)
+                .put("studentId", stId)
+                .put("studentName", s.name)
+                .put("dateKey", todayDateKey)
+                .put("status", s.status.name)
+            if (schoolId.isNotBlank()) attPayload.put("schoolId", schoolId)
+            pb.createRecord("attendance", attPayload)
+
+            val gradePayload = JSONObject()
+                .put("userId", uid)
+                .put("studentId", stId)
+                .put("studentName", s.name)
+                .put("subject", s.subject)
+                .put("assessmentTitle", s.assessment)
+                .put("score", s.score)
+                .put("maxScore", 100L)
+            if (schoolId.isNotBlank()) gradePayload.put("schoolId", schoolId)
+            pb.createRecord("grades", gradePayload)
+
+            val savPayload = JSONObject()
+                .put("userId", uid)
+                .put("studentId", stId)
+                .put("studentName", s.name)
+                .put("txType", SavingsTxType.DEPOSIT.name)
+                .put("amount", 25000L)
+                .put("note", "Setoran tabungan mingguan")
+            if (schoolId.isNotBlank()) savPayload.put("schoolId", schoolId)
+            pb.createRecord("savings", savPayload)
+
+            val thrPayload = JSONObject()
+                .put("userId", uid)
+                .put("studentId", stId)
+                .put("studentName", s.name)
+                .put("parentName", s.parent)
+                .put("lastMessage", s.lastChat)
+                .put("unreadCount", if (s.nis == "2026004" || s.nis == "2026003") 1L else 0L)
+            if (schoolId.isNotBlank()) thrPayload.put("schoolId", schoolId)
+            val createdThr = pb.createRecord("chat_threads", thrPayload)
+            val threadId = createdThr.getString("id")
+
+            val msgPayload = JSONObject()
+                .put("userId", uid)
+                .put("threadId", threadId)
+                .put("senderRole", ChatSenderRole.TEACHER.name)
+                .put("senderName", safeTeacher)
+                .put("text", "Selamat pagi ${s.parent}, berikut pembaruan aktivitas belajar ${s.name} hari ini.")
+            if (schoolId.isNotBlank()) msgPayload.put("schoolId", schoolId)
+            pb.createRecord("chat_messages", msgPayload)
+        }
+
+        val note1 = JSONObject()
+            .put("userId", uid)
+            .put("studentId", "all_class")
+            .put("studentName", "Semua Siswa ($safeClass)")
+            .put("category", LiaisonCategory.TUGAS.name)
+            .put("title", "PR Matematika Halaman 42")
+            .put("content", "Mohon pendampingan orang tua untuk latihan soal pecahan nomor 1-5, dikumpulkan besok pagi.")
+            .put("parentAck", true)
+        if (schoolId.isNotBlank()) note1.put("schoolId", schoolId)
+        pb.createRecord("liaison_notes", note1)
+
+        if (dimasStudentId.isNotBlank()) {
+            val note2 = JSONObject()
+                .put("userId", uid)
+                .put("studentId", dimasStudentId)
+                .put("studentName", "Dimas Pratama")
+                .put("category", LiaisonCategory.PERHATIAN.name)
+                .put("title", "Pendampingan Materi Pecahan")
+                .put("content", "Dimas sangat aktif bertanya di kelas, namun perlu latihan tambahan pada penyederhanaan pecahan.")
+                .put("parentAck", false)
+            if (schoolId.isNotBlank()) note2.put("schoolId", schoolId)
+            pb.createRecord("liaison_notes", note2)
+        }
+
+        val calNote = JSONObject()
+            .put("userId", uid)
+            .put("dateKey", todayDateKey)
+            .put("category", CalendarNoteCategory.AGENDA.name)
+            .put("title", "Evaluasi Belajar Mingguan $safeClass")
+            .put("description", "Cek buku penghubung dan progres latihan siswa sebelum pulang.")
+            .put("done", false)
+        if (schoolId.isNotBlank()) calNote.put("schoolId", schoolId)
+        pb.createRecord("calendar_notes", calNote)
+
+        syncAll(uid, todayDateKey)
+    }
+
+    // --- JSON Mapping Helpers ---
+
+    private inline fun <T> JSONObject.optItems(mapper: (JSONObject) -> T): List<T> {
+        val arr = optJSONArray("items") ?: return emptyList()
+        return buildList(arr.length()) {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                add(mapper(obj))
+            }
         }
     }
 
-    // --- Initial Class Setup Helper (Populates realistic starter class into Firestore upon teacher action) ---
+    private fun JSONObject.toTeacherProfile(): TeacherProfile = TeacherProfile(
+        id = optString("id"),
+        userId = optString("userId"),
+        schoolId = optString("schoolId"),
+        schoolCode = optString("schoolCode", "SDN-NUSANTARA-01"),
+        role = optString("role", "teacher"),
+        displayName = optString("displayName"),
+        schoolName = optString("schoolName", "SDN Nusantara 01"),
+        className = optString("className", "Kelas 5A"),
+        email = optString("email").takeIf { it.isNotBlank() },
+        linkedStudentId = optString("linkedStudentId"),
+        createdBy = optString("createdBy"),
+        active = optBoolean("active", true),
+        createdAt = parseTimestampMillis(optString("created")),
+        updatedAt = parseTimestampMillis(optString("updated"))
+    )
 
-    suspend fun populateStarterClass(teacherName: String, className: String, todayDateKey: String): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/students"
-        return try {
-            val uid = requireUserId()
-            val studentsCol = userDoc(uid).collection("students")
-            val existing = studentsCol.limit(1).get().await()
-            if (!existing.isEmpty) return Result.success(Unit)
+    private fun JSONObject.toStudent(): Student = Student(
+        id = optString("id"),
+        userId = optString("userId"),
+        schoolId = optString("schoolId"),
+        schoolCode = optString("schoolCode"),
+        name = optString("name"),
+        nis = optString("nis"),
+        className = optString("className"),
+        parentName = optString("parentName"),
+        parentUserId = optString("parentUserId"),
+        attendanceToday = optString("attendanceToday", AttendanceStatus.BELUM.name),
+        savingsBalance = optLong("savingsBalance", 0L),
+        createdAt = parseTimestampMillis(optString("created")),
+        updatedAt = parseTimestampMillis(optString("updated"))
+    )
 
-            data class Starter(
-                val id: String,
-                val name: String,
-                val nis: String,
-                val parent: String,
-                val status: AttendanceStatus,
-                val savings: Long,
-                val subject: String,
-                val assessment: String,
-                val score: Long,
-                val lastChat: String
-            )
+    private fun JSONObject.toGradeRecord(): GradeRecord = GradeRecord(
+        id = optString("id"),
+        userId = optString("userId"),
+        studentId = optString("studentId"),
+        studentName = optString("studentName"),
+        subject = optString("subject"),
+        assessmentTitle = optString("assessmentTitle"),
+        score = optLong("score", 0L),
+        maxScore = optLong("maxScore", 100L),
+        notes = optString("notes").takeIf { it.isNotBlank() },
+        createdAt = parseTimestampMillis(optString("created")),
+        updatedAt = parseTimestampMillis(optString("updated"))
+    )
 
-            val starters = listOf(
-                Starter("st_alya", "Alya Putri Rahmawati", "2026001", "Ibu Dewi Rahma", AttendanceStatus.HADIR, 325000L, "Matematika", "UH 1 Pecahan", 92L, "Terima kasih informasinya Bu Guru."),
-                Starter("st_budi", "Budi Santoso", "2026002", "Ibu Sari Wulandari", AttendanceStatus.HADIR, 185000L, "IPA", "Praktikum Fotosintesis", 88L, "Baik Bu, nanti sore saya cek PR Budi."),
-                Starter("st_citra", "Citra Lestari", "2026003", "Bapak Hendra Wijaya", AttendanceStatus.IZIN, 410000L, "B. Indonesia", "Menulis Cerita Pendek", 95L, "Mohon izin Citra ada agenda keluarga hari ini."),
-                Starter("st_dimas", "Dimas Pratama", "2026004", "Ibu Rina Kusuma", AttendanceStatus.HADIR, 140000L, "Matematika", "UH 1 Pecahan", 72L, "Apakah Dimas perlu latihan tambahan pecahan Bu?"),
-                Starter("st_farah", "Farah Nabila Azzahra", "2026005", "Bapak Agus Salim", AttendanceStatus.SAKIT, 275000L, "Pancasila", "Proyek Gotong Royong", 90L, "Farah masih demam ringan, mohon doanya Bu.")
-            )
+    private fun JSONObject.toAttendanceRecord(): AttendanceRecord = AttendanceRecord(
+        id = optString("id"),
+        userId = optString("userId"),
+        studentId = optString("studentId"),
+        studentName = optString("studentName"),
+        dateKey = optString("dateKey"),
+        status = optString("status", AttendanceStatus.HADIR.name),
+        note = optString("note").takeIf { it.isNotBlank() },
+        createdAt = parseTimestampMillis(optString("created")),
+        updatedAt = parseTimestampMillis(optString("updated"))
+    )
 
-            val batch = db.batch()
-            val safeTeacher = teacherName.trim().ifBlank { "Guru Pengajar" }.take(80)
-            val safeClass = className.trim().ifBlank { "Kelas 5A" }.take(40)
+    private fun JSONObject.toSavingsTransaction(): SavingsTransaction = SavingsTransaction(
+        id = optString("id"),
+        userId = optString("userId"),
+        studentId = optString("studentId"),
+        studentName = optString("studentName"),
+        txType = optString("txType", SavingsTxType.DEPOSIT.name),
+        amount = optLong("amount", 0L),
+        note = optString("note").takeIf { it.isNotBlank() },
+        createdAt = parseTimestampMillis(optString("created")),
+        updatedAt = parseTimestampMillis(optString("updated"))
+    )
 
-            for (s in starters) {
-                val stRef = studentsCol.document(s.id)
-                batch.set(
-                    stRef,
-                    mapOf(
-                        "userId" to uid,
-                        "name" to s.name,
-                        "nis" to s.nis,
-                        "className" to safeClass,
-                        "parentName" to s.parent,
-                        "attendanceToday" to s.status.name,
-                        "savingsBalance" to s.savings,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
+    private fun JSONObject.toLiaisonNote(): LiaisonNote = LiaisonNote(
+        id = optString("id"),
+        userId = optString("userId"),
+        studentId = optString("studentId"),
+        studentName = optString("studentName"),
+        category = optString("category", LiaisonCategory.UMUM.name),
+        title = optString("title"),
+        content = optString("content"),
+        parentAck = optBoolean("parentAck", false),
+        createdAt = parseTimestampMillis(optString("created")),
+        updatedAt = parseTimestampMillis(optString("updated"))
+    )
 
-                val attRef = userDoc(uid).collection("attendance").document("${todayDateKey}_${s.id}")
-                batch.set(
-                    attRef,
-                    mapOf(
-                        "userId" to uid,
-                        "studentId" to s.id,
-                        "studentName" to s.name,
-                        "dateKey" to todayDateKey,
-                        "status" to s.status.name,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
+    private fun JSONObject.toCalendarNote(): CalendarNote = CalendarNote(
+        id = optString("id"),
+        userId = optString("userId"),
+        dateKey = optString("dateKey"),
+        category = optString("category", CalendarNoteCategory.AGENDA.name),
+        title = optString("title"),
+        description = optString("description").takeIf { it.isNotBlank() },
+        done = optBoolean("done", false),
+        createdAt = parseTimestampMillis(optString("created")),
+        updatedAt = parseTimestampMillis(optString("updated"))
+    )
 
-                val gradeRef = userDoc(uid).collection("grades").document("gr_${s.id}")
-                batch.set(
-                    gradeRef,
-                    mapOf(
-                        "userId" to uid,
-                        "studentId" to s.id,
-                        "studentName" to s.name,
-                        "subject" to s.subject,
-                        "assessmentTitle" to s.assessment,
-                        "score" to s.score,
-                        "maxScore" to 100L,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
+    private fun JSONObject.toChatThread(): ChatThread = ChatThread(
+        id = optString("id"),
+        userId = optString("userId"),
+        studentId = optString("studentId"),
+        studentName = optString("studentName"),
+        parentName = optString("parentName"),
+        lastMessage = optString("lastMessage"),
+        unreadCount = optLong("unreadCount", 0L),
+        createdAt = parseTimestampMillis(optString("created")),
+        updatedAt = parseTimestampMillis(optString("updated"))
+    )
 
-                val txRef = userDoc(uid).collection("savings").document("tx_${s.id}")
-                batch.set(
-                    txRef,
-                    mapOf(
-                        "userId" to uid,
-                        "studentId" to s.id,
-                        "studentName" to s.name,
-                        "txType" to SavingsTxType.DEPOSIT.name,
-                        "amount" to 25000L,
-                        "note" to "Setoran tabungan mingguan",
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
+    private fun JSONObject.toChatMessage(): ChatMessage = ChatMessage(
+        id = optString("id"),
+        userId = optString("userId"),
+        threadId = optString("threadId"),
+        senderRole = optString("senderRole", ChatSenderRole.TEACHER.name),
+        senderName = optString("senderName"),
+        text = optString("text"),
+        createdAt = parseTimestampMillis(optString("created")),
+        updatedAt = parseTimestampMillis(optString("updated"))
+    )
 
-                val threadId = "thread_${s.id}"
-                val threadRef = userDoc(uid).collection("chatThreads").document(threadId)
-                batch.set(
-                    threadRef,
-                    mapOf(
-                        "userId" to uid,
-                        "studentId" to s.id,
-                        "studentName" to s.name,
-                        "parentName" to s.parent,
-                        "lastMessage" to s.lastChat,
-                        "unreadCount" to if (s.id == "st_dimas" || s.id == "st_citra") 1L else 0L,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-
-                val msg1Ref = threadRef.collection("messages").document("m1_${s.id}")
-                batch.set(
-                    msg1Ref,
-                    mapOf(
-                        "userId" to uid,
-                        "threadId" to threadId,
-                        "senderRole" to ChatSenderRole.TEACHER.name,
-                        "senderName" to safeTeacher,
-                        "text" to "Selamat pagi ${s.parent}, berikut pembaruan aktivitas belajar ${s.name} hari ini.",
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-            }
-
-            val note1Ref = userDoc(uid).collection("liaisonNotes").document("ln_class_1")
-            batch.set(
-                note1Ref,
-                mapOf(
-                    "userId" to uid,
-                    "studentId" to "all_class",
-                    "studentName" to "Semua Siswa ($safeClass)",
-                    "category" to LiaisonCategory.TUGAS.name,
-                    "title" to "PR Matematika Halaman 42",
-                    "content" to "Mohon pendampingan orang tua untuk latihan soal pecahan nomor 1-5, dikumpulkan besok pagi.",
-                    "parentAck" to true,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            val note2Ref = userDoc(uid).collection("liaisonNotes").document("ln_dimas_1")
-            batch.set(
-                note2Ref,
-                mapOf(
-                    "userId" to uid,
-                    "studentId" to "st_dimas",
-                    "studentName" to "Dimas Pratama",
-                    "category" to LiaisonCategory.PERHATIAN.name,
-                    "title" to "Pendampingan Materi Pecahan",
-                    "content" to "Dimas sangat aktif bertanya di kelas, namun perlu latihan tambahan pada penyederhanaan pecahan.",
-                    "parentAck" to false,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-
-            batch.commit().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, docPath)
-            Result.failure(e)
-        }
+    companion object {
+        private const val TAG = "PortalRepository"
     }
 }

@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -132,6 +133,7 @@ fun ProfileScreen(
     onAddStudent: (name: String, nis: String, parentName: String, initialSavings: Long) -> Unit,
     onPopulateStarterClass: () -> Unit,
     onMarkAllPresent: () -> Unit,
+    onRefreshSync: () -> Unit,
     onCloudActionClick: () -> Unit,
     onShowFeedback: (String) -> Unit
 ) {
@@ -148,6 +150,7 @@ fun ProfileScreen(
 
     val teacherName = profile?.displayName?.ifBlank { null } ?: "Ibu Ratna Wijaya, S.Pd."
     val schoolName = profile?.schoolName?.ifBlank { null } ?: "SDN Nusantara 01"
+    val schoolCode = profile?.schoolCode?.ifBlank { null } ?: "SDN-NUSANTARA-01"
     val className = profile?.className?.ifBlank { null } ?: "Kelas 5A"
     val resolvedEmail = profile?.email?.ifBlank { null } ?: userEmail
 
@@ -488,8 +491,8 @@ fun ProfileScreen(
                     icon = Icons.Filled.School,
                     iconBg = StatusIzinBg,
                     iconTint = StatusIzin,
-                    title = "Sekolah",
-                    subtitle = schoolName,
+                    title = "Sekolah & Kode Multi-Tenant",
+                    subtitle = "$schoolName • Kode: $schoolCode",
                     onClick = { activeSheet = ProfileSheetState.EDIT_TEACHER }
                 )
                 ProfileDivider()
@@ -514,10 +517,10 @@ fun ProfileScreen(
             }
         }
 
-        // 4. Akun Google & Sinkronisasi Cloud
+        // 4. PocketBase Multi-Tenant & Sinkronisasi Cloud
         item {
             ProfileSectionCard(
-                title = "Akun Google & Sinkronisasi Cloud",
+                title = "PocketBase Multi-Tenant & Cloud",
                 modifier = Modifier.padding(horizontal = 16.dp)
             ) {
                 Column(
@@ -544,16 +547,16 @@ fun ProfileScreen(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (isAuthenticated) "Tersinkron ke Google Cloud" else "Belum Terhubung ke Cloud",
+                                text = if (isAuthenticated) "Tersinkron ke PocketBase" else "Belum Terhubung ke PocketBase",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = if (isAuthenticated) {
-                                    "Akun: ${resolvedEmail ?: "Google Terhubung"} • Pembaruan ${formatTimestampShort(profile?.updatedAt)}"
+                                    "Akun: ${resolvedEmail ?: "Aktif"} • Sekolah $schoolCode • Pembaruan ${formatTimestampShort(profile?.updatedAt)}"
                                 } else {
-                                    "Data tersimpan sementara di perangkat. Hubungkan akun Google agar data kelas aman di cloud."
+                                    "Data tersimpan sementara di perangkat. Masuk atau daftarkan sekolah ke server PocketBase agar data tersinkron real-time."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -577,7 +580,26 @@ fun ProfileScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(if (isAuthenticated) "Keluar dari Akun Cloud" else "Hubungkan Akun Google & Sinkronkan")
+                        Text(if (isAuthenticated) "Keluar dari PocketBase" else "Masuk / Daftar ke PocketBase")
+                    }
+
+                    if (isAuthenticated) {
+                        OutlinedButton(
+                            onClick = onRefreshSync,
+                            enabled = !isBusy,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("profile_refresh_sync_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Sync,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Sinkronkan Data Sekarang")
+                        }
                     }
 
                     if (isAuthenticated && students.isEmpty()) {
@@ -595,7 +617,7 @@ fun ProfileScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Muat 5 Data Siswa Contoh ke Cloud")
+                            Text("Muat 5 Data Siswa Contoh ke PocketBase")
                         }
                     }
                 }
@@ -823,6 +845,7 @@ fun ProfileScreen(
             ProfilePrivacySecuritySheet(
                 isAuthenticated = isAuthenticated,
                 email = resolvedEmail,
+                schoolCode = schoolCode,
                 onDismiss = { activeSheet = null }
             )
         }
@@ -830,6 +853,7 @@ fun ProfileScreen(
             ProfileAboutAppSheet(
                 activeBannersCount = activeBannersCount,
                 isAuthenticated = isAuthenticated,
+                schoolCode = schoolCode,
                 onDismiss = { activeSheet = null }
             )
         }

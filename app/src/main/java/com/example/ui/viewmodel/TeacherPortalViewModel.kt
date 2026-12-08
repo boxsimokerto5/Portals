@@ -21,8 +21,6 @@ import com.example.data.model.Student
 import com.example.data.model.TeacherProfile
 import com.example.data.model.UiState
 import com.example.data.repository.PortalRepository
-import com.google.firebase.Timestamp
-import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -80,7 +78,7 @@ class TeacherPortalViewModel(
 
     private val _activeThreadId = MutableStateFlow<String?>(null)
 
-    // --- Local Interactive State (used when not signed in to cloud) ---
+    // --- Local Interactive State (used before PocketBase sign-in) ---
     private val localProfile = MutableStateFlow(createInitialLocalProfile())
     private val localStudents = MutableStateFlow(createInitialLocalStudents())
     private val localGrades = MutableStateFlow(createInitialLocalGrades())
@@ -90,15 +88,44 @@ class TeacherPortalViewModel(
     private val localCalendarNotes = MutableStateFlow(createInitialLocalCalendarNotes())
     private val localChatThreads = MutableStateFlow(createInitialLocalChatThreads())
     private val localMessagesByThread = MutableStateFlow(createInitialLocalMessages())
-    private val _infoBanners = MutableStateFlow(createDefaultSchoolBanners())
-    val infoBanners: StateFlow<List<SchoolInfoBanner>> = _infoBanners.asStateFlow()
+    private val _defaultBanners = MutableStateFlow(createDefaultSchoolBanners())
+
+    val infoBanners: StateFlow<List<SchoolInfoBanner>> =
+        if (repository != null) {
+            combine(repository.observeInfoBanners(), _defaultBanners) { remote, defaults ->
+                if (remote.isNotEmpty()) remote else defaults
+            }.stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = createDefaultSchoolBanners()
+            )
+        } else {
+            _defaultBanners.asStateFlow()
+        }
 
     init {
-        if (isCloudMode && repository != null) {
+        if (repository != null) {
+            viewModelScope.launch {
+                repository.refreshInfoBanners()
+            }
+        }
+        if (isCloudMode && repository != null && currentUserId != null) {
             viewModelScope.launch {
                 repository.ensureTeacherProfile(
                     displayName = initialDisplayName,
                     email = initialEmail
+                ).onFailure { err ->
+                    Log.w(TAG, "ensureTeacherProfile warning: ${err.message}")
+                }
+                runCatching {
+                    repository.syncAll(currentUserId, todayDateKey)
+                }.onFailure { err ->
+                    _feedbackMessage.tryEmit(err.message ?: "Gagal menyinkronkan data dari PocketBase.")
+                }
+                repository.startRealtimeSync(
+                    uid = currentUserId,
+                    todayDateKey = todayDateKey,
+                    activeThreadIdProvider = { _activeThreadId.value }
                 )
             }
         }
@@ -107,13 +134,9 @@ class TeacherPortalViewModel(
     private fun <T> Flow<T>.toUiState(errorLabel: String): StateFlow<UiState<T>> =
         this.map<T, UiState<T>> { UiState.Success(it) }
             .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                val rootError = firestoreError ?: error
-                Log.w(TAG, errorLabel, rootError)
-                emit(UiState.Error(rootError.localizedMessage ?: errorLabel))
+                if (error is CancellationException) throw error
+                Log.w(TAG, errorLabel, error)
+                emit(UiState.Error(error.localizedMessage ?: errorLabel))
             }
             .stateIn(
                 scope = viewModelScope,
@@ -195,13 +218,9 @@ class TeacherPortalViewModel(
                     repository.observeChatMessages(currentUserId, threadId)
                         .map<List<ChatMessage>, UiState<List<ChatMessage>>> { UiState.Success(it) }
                         .catch { error ->
-                            val firestoreError = generateSequence(error) { it.cause }
-                                .filterIsInstance<FirebaseFirestoreException>()
-                                .firstOrNull()
-                            if (firestoreError == null && error is CancellationException) throw error
-                            val rootError = firestoreError ?: error
-                            Log.w(TAG, "Gagal memuat pesan chat", rootError)
-                            emit(UiState.Error(rootError.localizedMessage ?: "Gagal memuat pesan"))
+                            if (error is CancellationException) throw error
+                            Log.w(TAG, "Gagal memuat pesan chat", error)
+                            emit(UiState.Error(error.localizedMessage ?: "Gagal memuat pesan"))
                         }
                 }
             }.stateIn(
@@ -261,6 +280,18 @@ class TeacherPortalViewModel(
         initialValue = DashboardSummary()
     )
 
+    fun refreshNow() {
+        if (isCloudMode && repository != null && currentUserId != null) {
+            viewModelScope.launch {
+                _isBusy.value = true
+                runCatching { repository.syncAll(currentUserId, todayDateKey) }
+                    .onSuccess { _feedbackMessage.tryEmit("Data tersinkron dengan PocketBase.") }
+                    .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal menyinkronkan data.") }
+                _isBusy.value = false
+            }
+        }
+    }
+
     fun setActiveThread(threadId: String?) {
         _activeThreadId.value = threadId
         if (!threadId.isNullOrBlank()) {
@@ -288,7 +319,12 @@ class TeacherPortalViewModel(
             val cleanSchool = schoolName.trim().ifBlank { return }
             val cleanClass = className.trim().ifBlank { return }
             localProfile.update {
-                it.copy(displayName = cleanName, schoolName = cleanSchool, className = cleanClass, updatedAt = Timestamp.now())
+                it.copy(
+                    displayName = cleanName,
+                    schoolName = cleanSchool,
+                    className = cleanClass,
+                    updatedAt = System.currentTimeMillis()
+                )
             }
             _feedbackMessage.tryEmit("Profil kelas diperbarui.")
         }
@@ -302,7 +338,7 @@ class TeacherPortalViewModel(
             viewModelScope.launch {
                 _isBusy.value = true
                 repository.populateStarterClass(teacherName, className, todayDateKey)
-                    .onSuccess { _feedbackMessage.tryEmit("Data contoh kelas berhasil dimuat ke cloud.") }
+                    .onSuccess { _feedbackMessage.tryEmit("Data contoh kelas berhasil dimuat ke PocketBase.") }
                     .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal memuat data awal.") }
                 _isBusy.value = false
             }
@@ -321,7 +357,7 @@ class TeacherPortalViewModel(
             }
         } else {
             val id = "st_${UUID.randomUUID().toString().take(8)}"
-            val now = Timestamp.now()
+            val now = System.currentTimeMillis()
             val newStudent = Student(
                 id = id,
                 userId = "local_teacher",
@@ -363,7 +399,7 @@ class TeacherPortalViewModel(
                     .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal menyimpan kehadiran.") }
             }
         } else {
-            val now = Timestamp.now()
+            val now = System.currentTimeMillis()
             localStudents.update { list ->
                 list.map { if (it.id == student.id) it.copy(attendanceToday = status.name, updatedAt = now) else it }
             }
@@ -398,7 +434,7 @@ class TeacherPortalViewModel(
                 _isBusy.value = false
             }
         } else {
-            val now = Timestamp.now()
+            val now = System.currentTimeMillis()
             localStudents.update { list ->
                 list.map { it.copy(attendanceToday = AttendanceStatus.HADIR.name, updatedAt = now) }
             }
@@ -416,7 +452,7 @@ class TeacherPortalViewModel(
                 _isBusy.value = false
             }
         } else {
-            val now = Timestamp.now()
+            val now = System.currentTimeMillis()
             val newGrade = GradeRecord(
                 id = "gr_${UUID.randomUUID().toString().take(8)}",
                 userId = "local_teacher",
@@ -463,7 +499,7 @@ class TeacherPortalViewModel(
                 _feedbackMessage.tryEmit("Saldo tabungan tidak mencukupi.")
                 return
             }
-            val now = Timestamp.now()
+            val now = System.currentTimeMillis()
             localStudents.update { list ->
                 list.map {
                     if (it.id == student.id) it.copy(savingsBalance = it.savingsBalance + delta, updatedAt = now)
@@ -505,7 +541,7 @@ class TeacherPortalViewModel(
                 _isBusy.value = false
             }
         } else {
-            val now = Timestamp.now()
+            val now = System.currentTimeMillis()
             if (student != null) {
                 localStudents.update { list ->
                     list.map {
@@ -535,7 +571,7 @@ class TeacherPortalViewModel(
                 _isBusy.value = false
             }
         } else {
-            val now = Timestamp.now()
+            val now = System.currentTimeMillis()
             val note = LiaisonNote(
                 id = "ln_${UUID.randomUUID().toString().take(8)}",
                 userId = "local_teacher",
@@ -561,7 +597,7 @@ class TeacherPortalViewModel(
             }
         } else {
             localLiaisonNotes.update { list ->
-                list.map { if (it.id == note.id) it.copy(parentAck = !it.parentAck, updatedAt = Timestamp.now()) else it }
+                list.map { if (it.id == note.id) it.copy(parentAck = !it.parentAck, updatedAt = System.currentTimeMillis()) else it }
             }
         }
     }
@@ -594,7 +630,7 @@ class TeacherPortalViewModel(
                 _isBusy.value = false
             }
         } else {
-            val now = Timestamp.now()
+            val now = System.currentTimeMillis()
             val cleanDesc = description?.trim()?.take(400)?.takeIf { it.isNotEmpty() }
             val note = CalendarNote(
                 id = "cal_${UUID.randomUUID().toString().take(8)}",
@@ -620,7 +656,7 @@ class TeacherPortalViewModel(
             }
         } else {
             localCalendarNotes.update { list ->
-                list.map { if (it.id == note.id) it.copy(done = !it.done, updatedAt = Timestamp.now()) else it }
+                list.map { if (it.id == note.id) it.copy(done = !it.done, updatedAt = System.currentTimeMillis()) else it }
             }
         }
     }
@@ -649,7 +685,7 @@ class TeacherPortalViewModel(
             val threadId = "thread_${student.id}"
             val exists = localChatThreads.value.any { it.id == threadId }
             if (!exists) {
-                val now = Timestamp.now()
+                val now = System.currentTimeMillis()
                 localChatThreads.update {
                     listOf(
                         ChatThread(
@@ -686,7 +722,7 @@ class TeacherPortalViewModel(
         } else {
             val trimmed = text.trim()
             if (trimmed.isEmpty()) return
-            val now = Timestamp.now()
+            val now = System.currentTimeMillis()
             val newMsg = ChatMessage(
                 id = "msg_${UUID.randomUUID().toString().take(8)}",
                 userId = "local_teacher",
@@ -711,16 +747,18 @@ class TeacherPortalViewModel(
                         )
                     } else it
                 }
-                updated.sortedByDescending { it.updatedAt ?: Timestamp(0, 0) }
+                updated.sortedByDescending { it.updatedAt ?: 0L }
             }
         }
     }
 
     private fun createInitialLocalProfile(): TeacherProfile {
-        val now = Timestamp.now()
+        val now = System.currentTimeMillis()
         return TeacherProfile(
             id = "local_teacher",
             userId = "local_teacher",
+            schoolCode = "SDN-NUSANTARA-01",
+            role = "teacher",
             displayName = "Ibu Ratna Wijaya, S.Pd.",
             schoolName = "SDN Nusantara 01",
             className = "Kelas 5A",
@@ -730,18 +768,18 @@ class TeacherPortalViewModel(
     }
 
     private fun createInitialLocalStudents(): List<Student> {
-        val now = Timestamp.now()
+        val now = System.currentTimeMillis()
         return listOf(
-            Student("st_alya", "local_teacher", "Alya Putri Rahmawati", "2026001", "Kelas 5A", "Ibu Dewi Rahma", AttendanceStatus.HADIR.name, 325000L, now, now),
-            Student("st_budi", "local_teacher", "Budi Santoso", "2026002", "Kelas 5A", "Ibu Sari Wulandari", AttendanceStatus.HADIR.name, 185000L, now, now),
-            Student("st_citra", "local_teacher", "Citra Lestari", "2026003", "Kelas 5A", "Bapak Hendra Wijaya", AttendanceStatus.IZIN.name, 410000L, now, now),
-            Student("st_dimas", "local_teacher", "Dimas Pratama", "2026004", "Kelas 5A", "Ibu Rina Kusuma", AttendanceStatus.HADIR.name, 140000L, now, now),
-            Student("st_farah", "local_teacher", "Farah Nabila Azzahra", "2026005", "Kelas 5A", "Bapak Agus Salim", AttendanceStatus.SAKIT.name, 275000L, now, now)
+            Student("st_alya", "local_teacher", "", "SDN-NUSANTARA-01", "Alya Putri Rahmawati", "2026001", "Kelas 5A", "Ibu Dewi Rahma", "", AttendanceStatus.HADIR.name, 325000L, now, now),
+            Student("st_budi", "local_teacher", "", "SDN-NUSANTARA-01", "Budi Santoso", "2026002", "Kelas 5A", "Ibu Sari Wulandari", "", AttendanceStatus.HADIR.name, 185000L, now, now),
+            Student("st_citra", "local_teacher", "", "SDN-NUSANTARA-01", "Citra Lestari", "2026003", "Kelas 5A", "Bapak Hendra Wijaya", "", AttendanceStatus.IZIN.name, 410000L, now, now),
+            Student("st_dimas", "local_teacher", "", "SDN-NUSANTARA-01", "Dimas Pratama", "2026004", "Kelas 5A", "Ibu Rina Kusuma", "", AttendanceStatus.HADIR.name, 140000L, now, now),
+            Student("st_farah", "local_teacher", "", "SDN-NUSANTARA-01", "Farah Nabila Azzahra", "2026005", "Kelas 5A", "Bapak Agus Salim", "", AttendanceStatus.SAKIT.name, 275000L, now, now)
         )
     }
 
     private fun createInitialLocalGrades(): List<GradeRecord> {
-        val now = Timestamp.now()
+        val now = System.currentTimeMillis()
         return listOf(
             GradeRecord("gr_1", "local_teacher", "st_alya", "Alya Putri Rahmawati", "Matematika", "UH 1 Pecahan", 92L, 100L, "Sangat teliti mengerjakan soal cerita.", now, now),
             GradeRecord("gr_2", "local_teacher", "st_budi", "Budi Santoso", "IPA", "Praktikum Fotosintesis", 88L, 100L, "Aktif berdiskusi dalam kelompok.", now, now),
@@ -752,7 +790,7 @@ class TeacherPortalViewModel(
     }
 
     private fun createInitialLocalAttendance(): List<AttendanceRecord> {
-        val now = Timestamp.now()
+        val now = System.currentTimeMillis()
         return listOf(
             AttendanceRecord("${todayDateKey}_st_alya", "local_teacher", "st_alya", "Alya Putri Rahmawati", todayDateKey, AttendanceStatus.HADIR.name, null, now, now),
             AttendanceRecord("${todayDateKey}_st_budi", "local_teacher", "st_budi", "Budi Santoso", todayDateKey, AttendanceStatus.HADIR.name, null, now, now),
@@ -763,7 +801,7 @@ class TeacherPortalViewModel(
     }
 
     private fun createInitialLocalSavings(): List<SavingsTransaction> {
-        val now = Timestamp.now()
+        val now = System.currentTimeMillis()
         return listOf(
             SavingsTransaction("tx_1", "local_teacher", "st_alya", "Alya Putri Rahmawati", SavingsTxType.DEPOSIT.name, 50000L, "Tabungan mingguan", now, now),
             SavingsTransaction("tx_2", "local_teacher", "st_citra", "Citra Lestari", SavingsTxType.DEPOSIT.name, 25000L, "Setoran rutin Jumat", now, now),
@@ -773,7 +811,7 @@ class TeacherPortalViewModel(
     }
 
     private fun createInitialLocalLiaisonNotes(): List<LiaisonNote> {
-        val now = Timestamp.now()
+        val now = System.currentTimeMillis()
         return listOf(
             LiaisonNote(
                 "ln_1",
@@ -815,7 +853,7 @@ class TeacherPortalViewModel(
     }
 
     private fun createInitialLocalCalendarNotes(): List<CalendarNote> {
-        val now = Timestamp.now()
+        val now = System.currentTimeMillis()
         return listOf(
             CalendarNote(
                 id = "cal_today",
@@ -865,7 +903,7 @@ class TeacherPortalViewModel(
     }
 
     private fun createInitialLocalChatThreads(): List<ChatThread> {
-        val now = Timestamp.now()
+        val now = System.currentTimeMillis()
         return listOf(
             ChatThread("thread_st_dimas", "local_teacher", "st_dimas", "Dimas Pratama", "Ibu Rina Kusuma", "Apakah Dimas perlu latihan tambahan pecahan Bu?", 1L, now, now),
             ChatThread("thread_st_citra", "local_teacher", "st_citra", "Citra Lestari", "Bapak Hendra Wijaya", "Mohon izin Citra ada agenda keluarga hari ini.", 1L, now, now),
@@ -875,7 +913,7 @@ class TeacherPortalViewModel(
     }
 
     private fun createInitialLocalMessages(): Map<String, List<ChatMessage>> {
-        val now = Timestamp.now()
+        val now = System.currentTimeMillis()
         return mapOf(
             "thread_st_dimas" to listOf(
                 ChatMessage("m1", "local_teacher", "thread_st_dimas", ChatSenderRole.TEACHER.name, "Ibu Ratna Wijaya, S.Pd.", "Selamat pagi Ibu Rina, berikut hasil UH 1 Matematika Dimas (nilai 72). Dimas semangat sekali belajarnya.", now, now),
@@ -930,8 +968,8 @@ class TeacherPortalViewModel(
             id = "banner_4",
             badge = "INFO SUPERADMIN",
             title = "Portal Guru & Wali Terintegrasi",
-            subtitle = "Informasi banner dan pengumuman resmi sekolah nantinya dapat diperbarui langsung oleh Superadmin.",
-            dateLabel = "Pembaruan Sistem",
+            subtitle = "Terhubung ke PocketBase Multi-Tenant Sekolah Indonesia secara real-time.",
+            dateLabel = "PocketBase Ready",
             themeStyle = BannerThemeStyle.TEAL.name,
             isActive = true,
             sortOrder = 4

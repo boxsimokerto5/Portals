@@ -56,9 +56,9 @@ import com.example.ui.theme.StatusIzin
 import com.example.ui.theme.StatusIzinBg
 import com.example.ui.theme.StatusSakit
 import com.example.ui.theme.StatusSakitBg
-import com.google.firebase.Timestamp
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 fun formatRupiah(amount: Long): String {
@@ -66,14 +66,14 @@ fun formatRupiah(amount: Long): String {
     return "Rp${formatter.format(amount)}"
 }
 
-fun formatTimestampShort(ts: Timestamp?): String {
-    val date = ts?.toDate() ?: return "Baru saja"
-    return SimpleDateFormat("d MMM, HH:mm", Locale.forLanguageTag("id-ID")).format(date)
+fun formatTimestampShort(millis: Long?): String {
+    if (millis == null || millis <= 0L) return "Baru saja"
+    return SimpleDateFormat("d MMM, HH:mm", Locale.forLanguageTag("id-ID")).format(Date(millis))
 }
 
-fun formatTimeOnly(ts: Timestamp?): String {
-    val date = ts?.toDate() ?: return "--:--"
-    return SimpleDateFormat("HH:mm", Locale.forLanguageTag("id-ID")).format(date)
+fun formatTimeOnly(millis: Long?): String {
+    if (millis == null || millis <= 0L) return "--:--"
+    return SimpleDateFormat("HH:mm", Locale.forLanguageTag("id-ID")).format(Date(millis))
 }
 
 fun attendanceColors(status: AttendanceStatus): Pair<Color, Color> = when (status) {

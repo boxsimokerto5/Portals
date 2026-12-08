@@ -1,0 +1,926 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.FactCheck
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChildCare
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.data.calendar.IndonesiaHolidayRepository
+import com.example.data.calendar.JavaneseCalendarHelper
+import com.example.data.model.AttendanceRecord
+import com.example.data.model.AttendanceStatus
+import com.example.data.model.CalendarNote
+import com.example.data.model.ChatMessage
+import com.example.data.model.ChatSenderRole
+import com.example.data.model.ChatThread
+import com.example.data.model.GradeRecord
+import com.example.data.model.LiaisonNote
+import com.example.data.model.SavingsTransaction
+import com.example.data.model.SavingsTxType
+import com.example.data.model.SchoolInfoBanner
+import com.example.data.model.Student
+import com.example.data.pocketbase.PocketBaseClient
+import com.example.data.pocketbase.PocketBaseSession
+import com.example.data.repository.MultiTenantRepository
+import com.example.ui.components.EmptyStatePanel
+import com.example.ui.components.PortalModalBottomSheet
+import com.example.ui.components.StatusPill
+import com.example.ui.components.StudentAvatar
+import com.example.ui.components.attendanceColors
+import com.example.ui.components.formatRupiah
+import com.example.ui.components.formatTimeOnly
+import com.example.ui.components.formatTimestampShort
+import com.example.ui.theme.EmeraldBright
+import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.StarPillBg
+import com.example.ui.theme.StarPillText
+import com.example.ui.theme.StatusAlpha
+import com.example.ui.theme.StatusAlphaBg
+import com.example.ui.theme.StatusHadir
+import com.example.ui.theme.StatusHadirBg
+import com.example.ui.theme.StatusIzin
+import com.example.ui.theme.StatusIzinBg
+import com.example.ui.theme.StatusSakit
+import com.example.ui.theme.StatusSakitBg
+import kotlinx.coroutines.launch
+import java.util.Calendar
+
+private enum class ParentTab(val label: String) {
+    HOME("Beranda"),
+    ACADEMICS("Akademik"),
+    SAVINGS_LIAISON("Tabungan & Info"),
+    CHAT("Chat Guru")
+}
+
+@Composable
+fun ParentScreen(
+    pbClient: PocketBaseClient,
+    session: PocketBaseSession,
+    onSignedOut: () -> Unit
+) {
+    val context = LocalContext.current
+    val repo = remember(pbClient) { MultiTenantRepository(pbClient) }
+    val holidayRepo = remember(context) { IndonesiaHolidayRepository(context) }
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    var activeTab by remember { mutableStateOf(ParentTab.HOME) }
+    var academicFilter by remember { mutableIntStateOf(0) } // 0=Absensi, 1=Nilai
+    var children by remember { mutableStateOf<List<Student>>(emptyList()) }
+    var selectedChildId by remember { mutableStateOf(session.linkedStudentId) }
+    var attendanceList by remember { mutableStateOf<List<AttendanceRecord>>(emptyList()) }
+    var gradesList by remember { mutableStateOf<List<GradeRecord>>(emptyList()) }
+    var savingsList by remember { mutableStateOf<List<SavingsTransaction>>(emptyList()) }
+    var liaisonList by remember { mutableStateOf<List<LiaisonNote>>(emptyList()) }
+    var calendarNotes by remember { mutableStateOf<List<CalendarNote>>(emptyList()) }
+    var banners by remember { mutableStateOf<List<SchoolInfoBanner>>(emptyList()) }
+    var activeThread by remember { mutableStateOf<ChatThread?>(null) }
+    var messages by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
+    var chatDraft by remember { mutableStateOf("") }
+    var isLoading by remember { mutableStateOf(true) }
+    var showSignOutDialog by remember { mutableStateOf(false) }
+
+    val selectedChild = remember(children, selectedChildId) {
+        children.firstOrNull { it.id == selectedChildId } ?: children.firstOrNull()
+    }
+
+    val todayInfo = remember {
+        val cal = Calendar.getInstance()
+        val y = cal.get(Calendar.YEAR)
+        val m = cal.get(Calendar.MONTH) + 1
+        val d = cal.get(Calendar.DAY_OF_MONTH)
+        val javaInfo = JavaneseCalendarHelper.getJavaneseDate(y, m, d)
+        Triple(y, String.format("%04d-%02d-%02d", y, m, d), javaInfo)
+    }
+    var todayHolidayName by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(todayInfo.first) {
+        val res = holidayRepo.getHolidaysForYear(todayInfo.first)
+        todayHolidayName = res.holidaysByDate[todayInfo.second]?.firstOrNull()?.name
+    }
+
+    suspend fun loadChildDetails(child: Student) {
+        repo.fetchChildAttendance(child.id).onSuccess { attendanceList = it }
+        repo.fetchChildGrades(child.id).onSuccess { gradesList = it }
+        repo.fetchChildSavings(child.id).onSuccess { savingsList = it }
+        repo.fetchParentLiaisonNotes(child.id, child.schoolId).onSuccess { liaisonList = it }
+        repo.fetchParentCalendarNotes(child.schoolId).onSuccess { calendarNotes = it }
+        repo.ensureParentChatThread(child).onSuccess { thr ->
+            activeThread = thr
+            repo.fetchThreadMessages(thr.id).onSuccess { messages = it }
+        }
+    }
+
+    suspend fun reloadAll() {
+        isLoading = true
+        repo.fetchParentChildren(session.userId).onSuccess { list ->
+            children = list
+            val active = list.firstOrNull { it.id == selectedChildId } ?: list.firstOrNull()
+            if (active != null) {
+                selectedChildId = active.id
+                loadChildDetails(active)
+                repo.fetchAllInfoBanners(active.schoolCode.ifBlank { session.schoolCode })
+                    .onSuccess { banners = it.filter { b -> b.isActive } }
+            }
+        }.onFailure {
+            snackbarHostState.showSnackbar(it.message ?: "Gagal memuat data anak.")
+        }
+        isLoading = false
+    }
+
+    LaunchedEffect(session.userId) {
+        reloadAll()
+    }
+
+    LaunchedEffect(session.userId, selectedChild?.id) {
+        val child = selectedChild ?: return@LaunchedEffect
+        pbClient.runRealtimeLoop(
+            listOf("students", "attendance", "grades", "savings", "liaison_notes", "chat_messages", "chat_threads", "info_banners")
+        ) {
+            loadChildDetails(child)
+            repo.fetchParentChildren(session.userId).onSuccess { children = it }
+        }
+    }
+
+    Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        bottomBar = {
+            NavigationBar(modifier = Modifier.navigationBarsPadding()) {
+                NavigationBarItem(
+                    selected = activeTab == ParentTab.HOME,
+                    onClick = { activeTab = ParentTab.HOME },
+                    icon = { Icon(Icons.Filled.Home, contentDescription = "Beranda") },
+                    label = { Text("Beranda") }
+                )
+                NavigationBarItem(
+                    selected = activeTab == ParentTab.ACADEMICS,
+                    onClick = { activeTab = ParentTab.ACADEMICS },
+                    icon = { Icon(Icons.AutoMirrored.Filled.FactCheck, contentDescription = "Akademik") },
+                    label = { Text("Akademik") }
+                )
+                NavigationBarItem(
+                    selected = activeTab == ParentTab.SAVINGS_LIAISON,
+                    onClick = { activeTab = ParentTab.SAVINGS_LIAISON },
+                    icon = { Icon(Icons.Filled.AccountBalanceWallet, contentDescription = "Tabungan & Info") },
+                    label = { Text("Tabungan") }
+                )
+                NavigationBarItem(
+                    selected = activeTab == ParentTab.CHAT,
+                    onClick = { activeTab = ParentTab.CHAT },
+                    icon = { Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "Chat Guru") },
+                    label = { Text("Chat Guru") }
+                )
+            }
+        }
+    ) { innerPadding ->
+        Box(
+            contentAlignment = Alignment.TopCenter,
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .padding(innerPadding)
+        ) {
+            if (activeTab == ParentTab.CHAT && selectedChild != null) {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 900.dp)
+                        .fillMaxSize()
+                ) {
+                    // Chat Header
+                    Surface(
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .statusBarsPadding()
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Chat Wali Kelas",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = "${selectedChild.name} • ${selectedChild.className}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFD1FAE5)
+                                )
+                            }
+                            IconButton(onClick = { scope.launch { loadChildDetails(selectedChild) } }) {
+                                Icon(Icons.Filled.Refresh, contentDescription = "Muat ulang", tint = Color.White)
+                            }
+                        }
+                    }
+
+                    LazyColumn(
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        if (messages.isEmpty()) {
+                            item {
+                                EmptyStatePanel(
+                                    icon = Icons.AutoMirrored.Filled.Chat,
+                                    title = "Belum Ada Pesan",
+                                    message = "Kirim pesan pertama ke wali kelas ${selectedChild.name}."
+                                )
+                            }
+                        } else {
+                            items(messages, key = { "p_msg_${it.id}" }) { msg ->
+                                val isParent = msg.senderRole == ChatSenderRole.PARENT.name
+                                Row(
+                                    horizontalArrangement = if (isParent) Arrangement.End else Arrangement.Start,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(
+                                            topStart = 18.dp,
+                                            topEnd = 18.dp,
+                                            bottomStart = if (isParent) 18.dp else 4.dp,
+                                            bottomEnd = if (isParent) 4.dp else 18.dp
+                                        ),
+                                        color = if (isParent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                                        border = if (isParent) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                        modifier = Modifier.widthIn(max = 310.dp)
+                                    ) {
+                                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                                            Text(
+                                                text = if (isParent) "Anda (${session.displayName})" else msg.senderName.ifBlank { "Wali Kelas" },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isParent) Color(0xFFD1FAE5) else MaterialTheme.colorScheme.primary
+                                            )
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Text(
+                                                text = msg.text,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = if (isParent) Color.White else MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Text(
+                                                text = formatTimeOnly(msg.createdAt),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (isParent) Color.White.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Chat composer
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shadowElevation = 6.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = chatDraft,
+                                onValueChange = { chatDraft = it },
+                                placeholder = { Text("Tulis pesan ke wali kelas...") },
+                                maxLines = 3,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = if (chatDraft.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .clickable(enabled = chatDraft.isNotBlank() && activeThread != null) {
+                                        val thr = activeThread ?: return@clickable
+                                        val textToSend = chatDraft
+                                        chatDraft = ""
+                                        scope.launch {
+                                            repo.sendParentChatMessage(thr, selectedChild.schoolId, session.displayName, textToSend)
+                                                .onSuccess { loadChildDetails(selectedChild) }
+                                                .onFailure {
+                                                    chatDraft = textToSend
+                                                    snackbarHostState.showSnackbar(it.message ?: "Gagal mengirim pesan.")
+                                                }
+                                        }
+                                    }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Send,
+                                        contentDescription = "Kirim pesan",
+                                        tint = if (chatDraft.isNotBlank()) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    contentPadding = PaddingValues(bottom = 32.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .widthIn(max = 900.dp)
+                        .fillMaxSize()
+                ) {
+                    // Header
+                    item {
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(175.dp)
+                                    .background(
+                                        Brush.verticalGradient(
+                                            0.0f to Color(0xFF006629),
+                                            0.6f to MaterialTheme.colorScheme.primary,
+                                            1.0f to EmeraldBright.copy(alpha = 0.35f)
+                                        )
+                                    )
+                            )
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .statusBarsPadding()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            StatusPill("WALI MURID", StarPillText, StarPillBg)
+                                            if (session.schoolCode.isNotBlank()) {
+                                                StatusPill(session.schoolCode, Color(0xFF065F46), Color(0xFFD1FAE5))
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Text(
+                                            text = "Halo, ${session.displayName.ifBlank { "Orang Tua" }}",
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = session.schoolName.ifBlank { "Portal Orang Tua & Sekolah" },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(0xFFD1FAE5)
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        IconButton(onClick = { scope.launch { reloadAll() } }) {
+                                            Icon(Icons.Filled.Refresh, contentDescription = "Muat ulang", tint = Color.White)
+                                        }
+                                        IconButton(onClick = { showSignOutDialog = true }) {
+                                            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Keluar", tint = Color.White)
+                                        }
+                                    }
+                                }
+
+                                if (children.size > 1) {
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        items(children, key = { "child_pill_${it.id}" }) { child ->
+                                            FilterChip(
+                                                selected = child.id == selectedChild?.id,
+                                                onClick = {
+                                                    selectedChildId = child.id
+                                                    scope.launch { loadChildDetails(child) }
+                                                },
+                                                label = { Text("${child.name} (${child.className})") }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (isLoading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+
+                    if (selectedChild == null && !isLoading) {
+                        item {
+                            EmptyStatePanel(
+                                icon = Icons.Filled.ChildCare,
+                                title = "Belum Ada Anak Tertaut",
+                                message = "Mohon hubungi Admin Sekolah untuk menautkan akun Orang Tua Anda ke data siswa.",
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                        }
+                    } else if (selectedChild != null) {
+                        when (activeTab) {
+                            ParentTab.HOME -> {
+                                item {
+                                    val st = AttendanceStatus.fromRaw(selectedChild.attendanceToday)
+                                    val (stFg, stBg) = attendanceColors(st)
+                                    val avg = if (gradesList.isNotEmpty()) String.format("%.1f", gradesList.map { it.score.toDouble() }.average()) else "-"
+                                    val pendingNotes = liaisonList.count { !it.parentAck }
+
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                                        modifier = Modifier.padding(horizontal = 16.dp)
+                                    ) {
+                                        // Child Hero Card
+                                        Card(
+                                            shape = RoundedCornerShape(22.dp),
+                                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                            elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                modifier = Modifier.padding(16.dp)
+                                            ) {
+                                                StudentAvatar(name = selectedChild.name)
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(selectedChild.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                                    Text(
+                                                        text = "${selectedChild.className} • NIS ${selectedChild.nis}",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                                StatusPill(st.label, stFg, stBg)
+                                            }
+                                        }
+
+                                        // Summary Tiles
+                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                            ParentStatCard(
+                                                title = "Rata-Rata Nilai",
+                                                value = avg,
+                                                subtitle = "${gradesList.size} nilai tercatat",
+                                                accent = Color(0xFF1D4ED8),
+                                                bg = Color(0xFFEFF6FF),
+                                                onClick = { academicFilter = 1; activeTab = ParentTab.ACADEMICS },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            ParentStatCard(
+                                                title = "Tabungan Anak",
+                                                value = formatRupiah(selectedChild.savingsBalance),
+                                                subtitle = "${savingsList.size} mutasi",
+                                                accent = Color(0xFF0369A1),
+                                                bg = Color(0xFFE0F2FE),
+                                                onClick = { activeTab = ParentTab.SAVINGS_LIAISON },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+
+                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                            ParentStatCard(
+                                                title = "Buku Penghubung",
+                                                value = "$pendingNotes",
+                                                subtitle = "menunggu konfirmasi",
+                                                accent = StatusSakit,
+                                                bg = StatusSakitBg,
+                                                onClick = { activeTab = ParentTab.SAVINGS_LIAISON },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            ParentStatCard(
+                                                title = "Kalender Jawa",
+                                                value = todayInfo.third.pasaran,
+                                                subtitle = "${todayInfo.third.day} ${todayInfo.third.monthName} ${todayInfo.third.year}",
+                                                accent = StatusHadir,
+                                                bg = StatusHadirBg,
+                                                onClick = {},
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+
+                                        if (!todayHolidayName.isNullOrBlank()) {
+                                            Surface(
+                                                shape = RoundedCornerShape(14.dp),
+                                                color = StatusAlphaBg,
+                                                border = BorderStroke(1.dp, StatusAlpha.copy(alpha = 0.25f)),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                    modifier = Modifier.padding(12.dp)
+                                                ) {
+                                                    Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = StatusAlpha)
+                                                    Text(
+                                                        text = "Hari Ini: $todayHolidayName",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = StatusAlpha
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        if (banners.isNotEmpty()) {
+                                            Text("Pengumuman Sekolah", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                            banners.forEach { b ->
+                                                Card(
+                                                    shape = RoundedCornerShape(16.dp),
+                                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(14.dp)) {
+                                                        StatusPill(b.badge, StatusHadir, StatusHadirBg)
+                                                        Text(b.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                                        if (b.subtitle.isNotBlank()) {
+                                                            Text(b.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        if (calendarNotes.isNotEmpty()) {
+                                            Text("Agenda Kelas Mendatang", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                            calendarNotes.take(4).forEach { note ->
+                                                Card(
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                        modifier = Modifier.padding(12.dp)
+                                                    ) {
+                                                        Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                                        Column(modifier = Modifier.weight(1f)) {
+                                                            Text(note.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                                            Text(
+                                                                text = "${note.dateKey} • ${note.description ?: note.category}",
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            ParentTab.ACADEMICS -> {
+                                item {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.padding(horizontal = 16.dp)
+                                    ) {
+                                        FilterChip(
+                                            selected = academicFilter == 0,
+                                            onClick = { academicFilter = 0 },
+                                            label = { Text("Riwayat Absensi (${attendanceList.size})") }
+                                        )
+                                        FilterChip(
+                                            selected = academicFilter == 1,
+                                            onClick = { academicFilter = 1 },
+                                            label = { Text("Nilai Siswa (${gradesList.size})") }
+                                        )
+                                    }
+                                }
+
+                                if (academicFilter == 0) {
+                                    if (attendanceList.isEmpty()) {
+                                        item {
+                                            EmptyStatePanel(
+                                                icon = Icons.AutoMirrored.Filled.FactCheck,
+                                                title = "Belum Ada Riwayat Absensi",
+                                                message = "Catatan kehadiran harian akan muncul otomatis setelah guru mengisi presensi.",
+                                                modifier = Modifier.padding(horizontal = 16.dp)
+                                            )
+                                        }
+                                    } else {
+                                        items(attendanceList, key = { "p_att_${it.id}" }) { att ->
+                                            val st = AttendanceStatus.fromRaw(att.status)
+                                            val (fg, bg) = attendanceColors(st)
+                                            Card(
+                                                shape = RoundedCornerShape(16.dp),
+                                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    modifier = Modifier.padding(14.dp)
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(att.dateKey, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                                        att.note?.let {
+                                                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                        }
+                                                    }
+                                                    StatusPill(st.label, fg, bg)
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    if (gradesList.isEmpty()) {
+                                        item {
+                                            EmptyStatePanel(
+                                                icon = Icons.Filled.Star,
+                                                title = "Belum Ada Nilai",
+                                                message = "Nilai ulangan harian dan tugas akan tampil otomatis di sini.",
+                                                modifier = Modifier.padding(horizontal = 16.dp)
+                                            )
+                                        }
+                                    } else {
+                                        items(gradesList, key = { "p_gr_${it.id}" }) { gr ->
+                                            Card(
+                                                shape = RoundedCornerShape(16.dp),
+                                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier.padding(14.dp)
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        StatusPill(gr.subject, StatusIzin, StatusIzinBg)
+                                                        Spacer(modifier = Modifier.height(4.dp))
+                                                        Text(gr.assessmentTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                                        gr.notes?.let {
+                                                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                        }
+                                                    }
+                                                    Text(
+                                                        text = "${gr.score}",
+                                                        style = MaterialTheme.typography.headlineSmall.copy(fontFamily = JetBrainsMonoFamily),
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        color = if (gr.score >= 75) StatusHadir else StatusAlpha
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            ParentTab.SAVINGS_LIAISON -> {
+                                item {
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.padding(horizontal = 16.dp)
+                                    ) {
+                                        Card(
+                                            shape = RoundedCornerShape(20.dp),
+                                            colors = CardDefaults.cardColors(containerColor = Color(0xFF0284C7)),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(16.dp)) {
+                                                Text("Saldo Tabungan ${selectedChild.name}", style = MaterialTheme.typography.labelMedium, color = Color(0xFFE0F2FE))
+                                                Text(
+                                                    text = formatRupiah(selectedChild.savingsBalance),
+                                                    style = MaterialTheme.typography.headlineMedium.copy(fontFamily = JetBrainsMonoFamily),
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = Color.White
+                                                )
+                                            }
+                                        }
+
+                                        Text("Buku Penghubung Guru", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+
+                                if (liaisonList.isEmpty()) {
+                                    item {
+                                        EmptyStatePanel(
+                                            icon = Icons.AutoMirrored.Filled.MenuBook,
+                                            title = "Belum Ada Catatan Penghubung",
+                                            message = "Catatan tugas, prestasi, atau pengingat dari guru akan muncul di sini.",
+                                            modifier = Modifier.padding(horizontal = 16.dp)
+                                        )
+                                    }
+                                } else {
+                                    items(liaisonList, key = { "p_ln_${it.id}" }) { note ->
+                                        Card(
+                                            shape = RoundedCornerShape(16.dp),
+                                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                                        ) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(14.dp)) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    StatusPill(note.category, StatusIzin, StatusIzinBg)
+                                                    StatusPill(
+                                                        text = if (note.parentAck) "Sudah Dikonfirmasi" else "Menunggu Baca",
+                                                        textColor = if (note.parentAck) StatusHadir else StatusSakit,
+                                                        backgroundColor = if (note.parentAck) StatusHadirBg else StatusSakitBg
+                                                    )
+                                                }
+                                                Text(note.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                                Text(note.content, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text(formatTimestampShort(note.createdAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                if (!note.parentAck) {
+                                                    Button(
+                                                        onClick = {
+                                                            scope.launch {
+                                                                repo.acknowledgeLiaisonNote(note.id)
+                                                                    .onSuccess {
+                                                                        loadChildDetails(selectedChild)
+                                                                        snackbarHostState.showSnackbar("Catatan dikonfirmasi telah dibaca.")
+                                                                    }
+                                                                    .onFailure {
+                                                                        snackbarHostState.showSnackbar(it.message ?: "Gagal mengonfirmasi catatan.")
+                                                                    }
+                                                            }
+                                                        },
+                                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                                    ) {
+                                                        Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                        Spacer(modifier = Modifier.width(6.dp))
+                                                        Text("Konfirmasi Sudah Dibaca")
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (savingsList.isNotEmpty()) {
+                                    item {
+                                        Text(
+                                            text = "Riwayat Mutasi Tabungan",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 16.dp)
+                                        )
+                                    }
+                                    items(savingsList, key = { "p_sav_${it.id}" }) { tx ->
+                                        val isDep = tx.txType == SavingsTxType.DEPOSIT.name
+                                        Card(
+                                            shape = RoundedCornerShape(14.dp),
+                                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                modifier = Modifier.padding(12.dp)
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(if (isDep) "Setoran Tabungan" else "Penarikan Tabungan", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                                    Text(tx.note ?: formatTimestampShort(tx.createdAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                                Text(
+                                                    text = (if (isDep) "+" else "-") + formatRupiah(tx.amount),
+                                                    style = MaterialTheme.typography.titleSmall.copy(fontFamily = JetBrainsMonoFamily),
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (isDep) StatusHadir else StatusAlpha
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            ParentTab.CHAT -> Unit
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showSignOutDialog) {
+        PortalModalBottomSheet(
+            onDismiss = { showSignOutDialog = false },
+            title = "Keluar dari Akun Orang Tua?",
+            subtitle = "Anda dapat masuk kembali kapan saja dengan akun yang diberikan Admin Sekolah."
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = { showSignOutDialog = false },
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                ) { Text("Batal") }
+                Button(
+                    onClick = { showSignOutDialog = false; onSignedOut() },
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                ) { Text("Keluar") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ParentStatCard(
+    title: String,
+    value: String,
+    subtitle: String,
+    accent: Color,
+    bg: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = bg),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.25f)),
+        onClick = onClick,
+        modifier = modifier
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(12.dp)) {
+            Text(title, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = Color(0xFF334155))
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMonoFamily),
+                fontWeight = FontWeight.ExtraBold,
+                color = accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = Color(0xFF475569), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}

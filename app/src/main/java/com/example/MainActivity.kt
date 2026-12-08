@@ -5,23 +5,28 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.example.auth.authStateFlow
+import com.example.auth.PortalAuthScreen
+import com.example.data.model.PortalRole
+import com.example.data.pocketbase.PocketBaseClient
 import com.example.data.repository.PortalRepository
 import com.example.ui.TeacherPortalApp
+import com.example.ui.screens.ParentScreen
+import com.example.ui.screens.SchoolAdminScreen
+import com.example.ui.screens.SuperadminScreen
 import com.example.ui.theme.PortalSekolahTheme
 import com.example.ui.viewmodel.TeacherPortalViewModel
-import com.google.firebase.Firebase
-import com.google.firebase.FirebaseApp
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -38,49 +43,102 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AppContent() {
     val context = LocalContext.current
-    val isFirebaseReady = FirebaseApp.getApps(context).isNotEmpty()
-    val auth = if (isFirebaseReady) Firebase.auth else null
-    val currentUser = if (auth != null) {
-        val state by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
-        state
-    } else {
-        null
-    }
-    val user = currentUser
-    val sessionKey = user?.uid ?: "local_preview"
+    val pbClient = remember(context) { PocketBaseClient(context) }
 
-    key(sessionKey) {
-        val viewModel: TeacherPortalViewModel = viewModel(
-            key = sessionKey,
-            factory = viewModelFactory {
-                initializer {
-                    val app = checkNotNull(this[APPLICATION_KEY]) {
-                        "APPLICATION_KEY missing from CreationExtras"
+    LaunchedEffect(pbClient) {
+        pbClient.refreshSessionIfPresent()
+    }
+
+    val session by pbClient.session.collectAsStateWithLifecycle()
+    var useLocalTeacherPreview by rememberSaveable { mutableStateOf(false) }
+
+    val activeSession = session
+    if (activeSession == null && !useLocalTeacherPreview) {
+        PortalAuthScreen(
+            pbClient = pbClient,
+            onLoginSuccess = { useLocalTeacherPreview = false },
+            onEnterLocalPreview = { useLocalTeacherPreview = true }
+        )
+        return
+    }
+
+    val role = if (activeSession != null) {
+        PortalRole.fromRaw(activeSession.role)
+    } else {
+        PortalRole.TEACHER
+    }
+    val sessionKey = "${activeSession?.userId ?: "local_preview"}_${role.raw}"
+
+    when (role) {
+        PortalRole.SUPERADMIN -> {
+            val currentSession = activeSession ?: return
+            key(sessionKey) {
+                SuperadminScreen(
+                    pbClient = pbClient,
+                    session = currentSession,
+                    onSignedOut = {
+                        pbClient.signOut()
+                        useLocalTeacherPreview = false
                     }
-                    if (user != null && auth != null) {
-                        val databaseId = app.getString(R.string.firestore_database_id)
-                        val db = FirebaseFirestore.getInstance(databaseId)
-                        TeacherPortalViewModel(
-                            repository = PortalRepository(db, auth),
-                            currentUserId = user.uid,
-                            initialDisplayName = user.displayName ?: "Ibu Ratna Wijaya, S.Pd.",
-                            initialEmail = user.email
-                        )
-                    } else {
-                        TeacherPortalViewModel(
-                            repository = null,
-                            currentUserId = null,
-                            initialDisplayName = "Ibu Ratna Wijaya, S.Pd.",
-                            initialEmail = null
-                        )
-                    }
-                }
+                )
             }
-        )
-        TeacherPortalApp(
-            viewModel = viewModel,
-            isAuthenticated = user != null,
-            onSignedOut = {}
-        )
+        }
+
+        PortalRole.SCHOOL_ADMIN -> {
+            val currentSession = activeSession ?: return
+            key(sessionKey) {
+                SchoolAdminScreen(
+                    pbClient = pbClient,
+                    session = currentSession,
+                    onSignedOut = {
+                        pbClient.signOut()
+                        useLocalTeacherPreview = false
+                    }
+                )
+            }
+        }
+
+        PortalRole.PARENT -> {
+            val currentSession = activeSession ?: return
+            key(sessionKey) {
+                ParentScreen(
+                    pbClient = pbClient,
+                    session = currentSession,
+                    onSignedOut = {
+                        pbClient.signOut()
+                        useLocalTeacherPreview = false
+                    }
+                )
+            }
+        }
+
+        PortalRole.TEACHER -> {
+            key(sessionKey) {
+                val repository = remember(pbClient, sessionKey) { PortalRepository(pbClient) }
+                val viewModel: TeacherPortalViewModel = viewModel(
+                    key = sessionKey,
+                    factory = viewModelFactory {
+                        initializer {
+                            TeacherPortalViewModel(
+                                repository = repository,
+                                currentUserId = activeSession?.userId,
+                                initialDisplayName = activeSession?.displayName?.ifBlank { null } ?: "Ibu Ratna Wijaya, S.Pd.",
+                                initialEmail = activeSession?.email
+                            )
+                        }
+                    }
+                )
+                TeacherPortalApp(
+                    viewModel = viewModel,
+                    pbClient = pbClient,
+                    isAuthenticated = activeSession != null,
+                    userEmail = activeSession?.email,
+                    onSignedOut = {
+                        pbClient.signOut()
+                        useLocalTeacherPreview = false
+                    }
+                )
+            }
+        }
     }
 }

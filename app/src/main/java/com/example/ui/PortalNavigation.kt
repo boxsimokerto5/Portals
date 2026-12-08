@@ -76,7 +76,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -85,10 +84,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.example.auth.onGoogleSignInClicked
-import com.example.auth.signOutUser
+import com.example.auth.PocketBaseAuthSheet
 import com.example.data.model.Student
 import com.example.data.model.UiState
+import com.example.data.pocketbase.PocketBaseClient
 import com.example.ui.components.PortalModalBottomSheet
 import com.example.ui.screens.AcademicsScreen
 import com.example.ui.screens.AcademicsTab
@@ -102,9 +101,6 @@ import com.example.ui.screens.SavingsScreen
 import com.example.ui.screens.StudentDetailSheet
 import com.example.ui.theme.StatusAlpha
 import com.example.ui.viewmodel.TeacherPortalViewModel
-import com.google.firebase.Firebase
-import com.google.firebase.FirebaseApp
-import com.google.firebase.auth.auth
 import kotlinx.coroutines.launch
 
 const val ROUTE_DASHBOARD = "dashboard"
@@ -128,12 +124,12 @@ private data class NavTab(
 @Composable
 fun TeacherPortalApp(
     viewModel: TeacherPortalViewModel,
+    pbClient: PocketBaseClient,
     isAuthenticated: Boolean,
+    userEmail: String?,
     onSignedOut: () -> Unit
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -152,6 +148,7 @@ fun TeacherPortalApp(
     var academicsTab by remember { mutableStateOf(AcademicsTab.ATTENDANCE) }
     var selectedStudentForDetail by remember { mutableStateOf<Student?>(null) }
     var showSignOutDialog by remember { mutableStateOf(false) }
+    var showAuthSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(viewModel) {
         viewModel.feedbackMessage.collect { msg ->
@@ -201,13 +198,7 @@ fun TeacherPortalApp(
         if (isAuthenticated) {
             showSignOutDialog = true
         } else {
-            onGoogleSignInClicked(
-                context = context,
-                credentialManager = credentialManager,
-                onAuthSuccess = {},
-                onAuthError = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
-                scope = scope
-            )
+            showAuthSheet = true
         }
     }
 
@@ -303,7 +294,7 @@ fun TeacherPortalApp(
                                 ) {
                                     Icon(
                                         imageVector = if (isAuthenticated) Icons.AutoMirrored.Filled.Logout else Icons.Filled.CloudUpload,
-                                        contentDescription = if (isAuthenticated) "Keluar akun cloud" else "Sinkronisasi ke Google Cloud",
+                                        contentDescription = if (isAuthenticated) "Keluar akun PocketBase" else "Hubungkan ke PocketBase",
                                         tint = MaterialTheme.colorScheme.primary
                                     )
                                 }
@@ -467,16 +458,9 @@ fun TeacherPortalApp(
                             }
 
                             composable(ROUTE_PROFILE) {
-                                val currentAuthEmail = remember(context, isAuthenticated) {
-                                    if (isAuthenticated && FirebaseApp.getApps(context).isNotEmpty()) {
-                                        runCatching { Firebase.auth.currentUser?.email }.getOrNull()
-                                    } else {
-                                        null
-                                    }
-                                }
                                 ProfileScreen(
                                     isAuthenticated = isAuthenticated,
-                                    userEmail = currentAuthEmail,
+                                    userEmail = userEmail,
                                     todayLabel = viewModel.todayDisplayLabel,
                                     profileState = profileState,
                                     studentsState = studentsState,
@@ -507,6 +491,7 @@ fun TeacherPortalApp(
                                     },
                                     onPopulateStarterClass = { viewModel.populateStarterClass() },
                                     onMarkAllPresent = { viewModel.markAllPresent() },
+                                    onRefreshSync = { viewModel.refreshNow() },
                                     onCloudActionClick = { handleCloudAction() },
                                     onShowFeedback = { msg ->
                                         scope.launch { snackbarHostState.showSnackbar(msg) }
@@ -558,8 +543,8 @@ fun TeacherPortalApp(
     if (showSignOutDialog) {
         PortalModalBottomSheet(
             onDismiss = { showSignOutDialog = false },
-            title = "Keluar dari Sinkronisasi Cloud?",
-            subtitle = "Anda dapat menghubungkan akun Google kembali kapan saja."
+            title = "Keluar dari PocketBase?",
+            subtitle = "Sesi akun di apiportalsekolah.areksurabaya.my.id akan ditutup. Anda dapat masuk kembali kapan saja."
         ) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -576,7 +561,7 @@ fun TeacherPortalApp(
                 Button(
                     onClick = {
                         showSignOutDialog = false
-                        signOutUser(credentialManager, scope, onSignedOut)
+                        onSignedOut()
                     },
                     modifier = Modifier
                         .weight(1f)
@@ -586,6 +571,19 @@ fun TeacherPortalApp(
                 }
             }
         }
+    }
+
+    if (showAuthSheet) {
+        PocketBaseAuthSheet(
+            pbClient = pbClient,
+            onDismiss = { showAuthSheet = false },
+            onAuthSuccess = { session ->
+                showAuthSheet = false
+                scope.launch {
+                    snackbarHostState.showSnackbar("Terhubung ke PocketBase (${session.email})")
+                }
+            }
+        )
     }
 }
 

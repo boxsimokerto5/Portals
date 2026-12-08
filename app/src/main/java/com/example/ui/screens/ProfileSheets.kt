@@ -47,6 +47,7 @@ import com.example.BuildConfig
 import com.example.data.model.AttendanceStatus
 import com.example.data.model.GradeRecord
 import com.example.data.model.Student
+import com.example.data.pocketbase.PocketBaseClient
 import com.example.ui.components.PortalModalBottomSheet
 import com.example.ui.components.StatusPill
 import com.example.ui.components.StudentAvatar
@@ -450,31 +451,32 @@ private fun ProfileRecapLine(label: String, value: String) {
 fun ProfilePrivacySecuritySheet(
     isAuthenticated: Boolean,
     email: String?,
+    schoolCode: String,
     onDismiss: () -> Unit
 ) {
     PortalModalBottomSheet(
         onDismiss = onDismiss,
         title = "Keamanan & Privasi Data",
-        subtitle = "Perlindungan akses data kelas, nilai, dan tabungan siswa"
+        subtitle = "Perlindungan akses multi-tenant sekolah, guru, & wali murid"
     ) {
         ProfileInfoHighlightRow(
             icon = Icons.Filled.Lock,
-            title = "Privasi Akun Guru Terisolasi",
-            description = "Seluruh data siswa, absensi, nilai, catatan penghubung, chat wali, dan tabungan disimpan per akun guru sehingga tidak dapat diakses guru lain."
+            title = "Isolasi Data Sekolah & Guru ($schoolCode)",
+            description = "Seluruh data siswa, absensi, nilai, penghubung, chat wali, dan tabungan divalidasi per ID akun guru dan relasi wali murid."
         )
         ProfileInfoHighlightRow(
             icon = Icons.Filled.VerifiedUser,
-            title = "Autentikasi Google & Cloud Firestore",
+            title = "Autentikasi JWT & PocketBase VPS",
             description = if (isAuthenticated) {
-                "Akun terverifikasi (${email ?: "Google Cloud"}). Setiap penulisan dan pembatalan transaksi divalidasi aturan keamanan server."
+                "Akun terverifikasi (${email ?: "PocketBase Aktif"}) di ${PocketBaseClient.DEFAULT_BASE_URL.removePrefix("https://")}. Setiap permintaan dilindungi API Rules server."
             } else {
-                "Saat ini Anda menggunakan mode pratinjau lokal. Hubungkan akun Google kapan saja untuk mencadangkan data secara real-time."
+                "Saat ini Anda menggunakan mode pratinjau lokal. Masuk atau daftarkan sekolah Anda untuk menyinkronkan data ke PocketBase secara real-time."
             }
         )
         ProfileInfoHighlightRow(
             icon = Icons.Filled.CloudDone,
             title = "Audit Saldo Tabungan Aman",
-            description = "Setoran, penarikan, dan pembatalan mutasi tabungan diproses secara atomik agar saldo setiap siswa selalu konsisten dan tidak pernah minus."
+            description = "Setoran, penarikan, dan pembatalan mutasi tabungan memeriksa saldo siswa terlebih dahulu agar saldo tidak pernah minus."
         )
 
         Button(
@@ -492,12 +494,13 @@ fun ProfilePrivacySecuritySheet(
 fun ProfileAboutAppSheet(
     activeBannersCount: Int,
     isAuthenticated: Boolean,
+    schoolCode: String,
     onDismiss: () -> Unit
 ) {
     PortalModalBottomSheet(
         onDismiss = onDismiss,
         title = "Tentang Portal Sekolah",
-        subtitle = "Aplikasi pendamping guru & wali kelas terintegrasi"
+        subtitle = "Aplikasi pendamping guru & wali murid multi-tenant Indonesia"
     ) {
         Surface(
             shape = RoundedCornerShape(16.dp),
@@ -511,8 +514,9 @@ fun ProfileAboutAppSheet(
             ) {
                 ProfileRecapLine("Nama Aplikasi", "Portal Sekolah")
                 ProfileRecapLine("Versi Aplikasi", "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})")
-                ProfileRecapLine("ID Paket", BuildConfig.APPLICATION_ID)
-                ProfileRecapLine("Mode Penyimpanan", if (isAuthenticated) "Cloud Firestore + Lokal" else "Pratinjau Lokal")
+                ProfileRecapLine("Kode Sekolah", schoolCode)
+                ProfileRecapLine("Server Backend", PocketBaseClient.DEFAULT_BASE_URL.removePrefix("https://"))
+                ProfileRecapLine("Mode Penyimpanan", if (isAuthenticated) "PocketBase Cloud + SSE" else "Pratinjau Lokal")
                 ProfileRecapLine("Banner Info Aktif", "$activeBannersCount pengumuman")
             }
         }

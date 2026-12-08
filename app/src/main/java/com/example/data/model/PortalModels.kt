@@ -1,15 +1,21 @@
 package com.example.data.model
 
-import androidx.annotation.Keep
-import com.google.firebase.Timestamp
-import com.google.firebase.firestore.DocumentId
-import com.google.firebase.firestore.IgnoreExtraProperties
-import com.google.firebase.firestore.ServerTimestamp
-
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
     data class Success<T>(val data: T) : UiState<T>
     data class Error(val message: String) : UiState<Nothing>
+}
+
+enum class PortalRole(val raw: String, val label: String) {
+    SUPERADMIN("superadmin", "Superadmin Nasional"),
+    SCHOOL_ADMIN("school_admin", "Admin Sekolah"),
+    TEACHER("teacher", "Guru / Wali Kelas"),
+    PARENT("parent", "Orang Tua / Wali Murid");
+
+    companion object {
+        fun fromRaw(raw: String?): PortalRole =
+            entries.firstOrNull { it.raw.equals(raw?.trim(), ignoreCase = true) } ?: TEACHER
+    }
 }
 
 enum class AttendanceStatus(val label: String, val shortCode: String) {
@@ -69,38 +75,54 @@ enum class CalendarNoteCategory(val label: String) {
     }
 }
 
-@Keep
-@IgnoreExtraProperties
+data class SchoolTenant(
+    val id: String = "",
+    val ownerId: String = "",
+    val schoolCode: String = "",
+    val name: String = "",
+    val npsn: String = "",
+    val city: String = "",
+    val province: String = "",
+    val active: Boolean = true,
+    val createdAt: Long? = null,
+    val updatedAt: Long? = null
+)
+
 data class TeacherProfile(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
+    val schoolId: String = "",
+    val schoolCode: String = "SDN-NUSANTARA-01",
+    val role: String = PortalRole.TEACHER.raw,
     val displayName: String = "",
     val schoolName: String = "SDN Nusantara 01",
     val className: String = "Kelas 5A",
     val email: String? = null,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val linkedStudentId: String = "",
+    val createdBy: String = "",
+    val active: Boolean = true,
+    val createdAt: Long? = null,
+    val updatedAt: Long? = null
 )
 
-@Keep
-@IgnoreExtraProperties
 data class Student(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
+    val schoolId: String = "",
+    val schoolCode: String = "",
     val name: String = "",
     val nis: String = "",
     val className: String = "",
     val parentName: String = "",
+    val parentUserId: String = "",
     val attendanceToday: String = AttendanceStatus.BELUM.name,
     val savingsBalance: Long = 0L,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: Long? = null,
+    val updatedAt: Long? = null
 )
 
-@Keep
-@IgnoreExtraProperties
 data class GradeRecord(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val studentId: String = "",
     val studentName: String = "",
@@ -109,42 +131,36 @@ data class GradeRecord(
     val score: Long = 0L,
     val maxScore: Long = 100L,
     val notes: String? = null,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: Long? = null,
+    val updatedAt: Long? = null
 )
 
-@Keep
-@IgnoreExtraProperties
 data class AttendanceRecord(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val studentId: String = "",
     val studentName: String = "",
     val dateKey: String = "",
     val status: String = AttendanceStatus.HADIR.name,
     val note: String? = null,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: Long? = null,
+    val updatedAt: Long? = null
 )
 
-@Keep
-@IgnoreExtraProperties
 data class SavingsTransaction(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val studentId: String = "",
     val studentName: String = "",
     val txType: String = SavingsTxType.DEPOSIT.name,
     val amount: Long = 0L,
     val note: String? = null,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: Long? = null,
+    val updatedAt: Long? = null
 )
 
-@Keep
-@IgnoreExtraProperties
 data class LiaisonNote(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val studentId: String = "",
     val studentName: String = "",
@@ -152,49 +168,43 @@ data class LiaisonNote(
     val title: String = "",
     val content: String = "",
     val parentAck: Boolean = false,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: Long? = null,
+    val updatedAt: Long? = null
 )
 
-@Keep
-@IgnoreExtraProperties
 data class ChatThread(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val studentId: String = "",
     val studentName: String = "",
     val parentName: String = "",
     val lastMessage: String = "",
     val unreadCount: Long = 0L,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: Long? = null,
+    val updatedAt: Long? = null
 )
 
-@Keep
-@IgnoreExtraProperties
 data class ChatMessage(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val threadId: String = "",
     val senderRole: String = ChatSenderRole.TEACHER.name,
     val senderName: String = "",
     val text: String = "",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: Long? = null,
+    val updatedAt: Long? = null
 )
 
-@Keep
-@IgnoreExtraProperties
 data class CalendarNote(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val dateKey: String = "",
     val category: String = CalendarNoteCategory.AGENDA.name,
     val title: String = "",
     val description: String? = null,
     val done: Boolean = false,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAt: Long? = null,
+    val updatedAt: Long? = null
 )
 
 enum class BannerThemeStyle {
@@ -206,12 +216,11 @@ enum class BannerThemeStyle {
 
 /**
  * Announcement banner shown in the Beranda auto-slider.
- * Structured for future Superadmin remote configuration via Firestore.
+ * Managed remotely via PocketBase info_banners collection by Superadmin & School Admin.
  */
-@Keep
-@IgnoreExtraProperties
 data class SchoolInfoBanner(
-    @DocumentId val id: String = "",
+    val id: String = "",
+    val schoolCode: String = "",
     val badge: String = "",
     val title: String = "",
     val subtitle: String = "",
@@ -220,4 +229,3 @@ data class SchoolInfoBanner(
     val isActive: Boolean = true,
     val sortOrder: Int = 0
 )
-
