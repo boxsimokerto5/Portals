@@ -139,7 +139,31 @@ data class Student(
     val attendanceToday: String = AttendanceStatus.BELUM.name,
     val savingsBalance: Long = 0L,
     val createdAt: Long? = null,
-    val updatedAt: Long? = null
+    val updatedAt: Long? = null,
+    val jenjang: String = "",
+    val gender: String = "",
+    val nik: String = "",
+    val noKk: String = "",
+    val nisn: String = "",
+    val birthPlace: String = "",
+    val birthDate: String = "",
+    val motherName: String = "",
+    val address: String = "",
+    val district: String = "",
+    val photo: String = ""
+)
+
+data class StudentBiodataInput(
+    val jenjang: String = "",
+    val gender: String = "",
+    val nik: String = "",
+    val noKk: String = "",
+    val nisn: String = "",
+    val birthPlace: String = "",
+    val birthDate: String = "",
+    val motherName: String = "",
+    val address: String = "",
+    val district: String = ""
 )
 
 data class GradeRecord(
@@ -431,5 +455,12 @@ data class ResolvedSchoolAdminInfo(
     val email: String,
     val phone: String,
     val mustChangePassword: Boolean?
+)
+
+data class StudentActivitySummary(
+    val grades: List<GradeRecord> = emptyList(),
+    val attendance: List<AttendanceRecord> = emptyList(),
+    val savings: List<SavingsTransaction> = emptyList(),
+    val liaisonNotes: List<LiaisonNote> = emptyList()
 )
 

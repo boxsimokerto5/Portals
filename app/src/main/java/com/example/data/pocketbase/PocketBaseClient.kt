@@ -865,6 +865,58 @@ class PocketBaseClient(
             )
         }
 
+    suspend fun uploadRecordFile(
+        collection: String,
+        id: String,
+        fieldName: String,
+        fileName: String,
+        mimeType: String,
+        bytes: ByteArray,
+        authTokenOverride: String? = null
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val token = authTokenOverride ?: currentToken
+            ?: throw PocketBaseException(401, "Sesi PocketBase tidak ditemukan. Silakan masuk kembali.")
+        val boundary = "----PortalSekolahBoundary${System.currentTimeMillis()}"
+        var conn: HttpURLConnection? = null
+        try {
+            val url = URL("$baseUrl/api/collections/$collection/records/$id")
+            conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "PATCH"
+                connectTimeout = 15000
+                readTimeout = 30000
+                doOutput = true
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("Authorization", "Bearer $token")
+                setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+            }
+            val safeFileName = fileName.replace("\"", "").ifBlank { "student_photo.jpg" }
+            val safeMime = mimeType.ifBlank { "image/jpeg" }
+            conn.outputStream.use { os ->
+                val header = buildString {
+                    append("--$boundary\r\n")
+                    append("Content-Disposition: form-data; name=\"$fieldName\"; filename=\"$safeFileName\"\r\n")
+                    append("Content-Type: $safeMime\r\n\r\n")
+                }
+                os.write(header.toByteArray(Charsets.UTF_8))
+                os.write(bytes)
+                os.write("\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8))
+                os.flush()
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val raw = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code in 200..299) {
+                return@withContext if (raw.isBlank()) JSONObject() else JSONObject(raw)
+            }
+            if (code == 401 && authTokenOverride == null) {
+                saveSession(null)
+            }
+            throw PocketBaseException(code, parseErrorMessage(code, raw))
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
     suspend fun deleteRecord(collection: String, id: String): Unit =
         withContext(Dispatchers.IO) {
             requestJson(

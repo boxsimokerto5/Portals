@@ -187,7 +187,7 @@ object SchoolReportExportHelper {
         val ordered = students.sortedWith(compareBy<Student> { it.className.lowercase() }.thenBy { it.name.lowercase() })
         val sb = StringBuilder()
         sb.append("Daftar Induk Siswa;${q(school.name)};Kategori;${q(scopeLabel)};Tanggal;${q(todayLongId())}\n")
-        sb.append("No;NIS;Nama Siswa;Kelas;Nama Wali;Email Akun Wali;No WA Wali;Status Akun Wali;Saldo Tabungan (Rp)\n")
+        sb.append("No;NIS;NISN;Nama Siswa;Jenjang;Kelas;Jenis Kelamin;NIK;No. KK;Tempat Lahir;Tanggal Lahir;Nama Ibu Kandung;Alamat Lengkap;Kecamatan;Nama Wali;Email Akun Wali;No WA Wali;Status Akun Wali;Saldo Tabungan (Rp)\n")
         ordered.forEachIndexed { idx, st ->
             val parent = parentsByUserId[st.parentUserId]
             val accStatus = if (st.parentUserId.isNotBlank()) "Aktif" else "Belum Ada Akun"
@@ -195,8 +195,18 @@ object SchoolReportExportHelper {
                 listOf(
                     (idx + 1).toString(),
                     q(st.nis),
+                    q(st.nisn),
                     q(st.name),
+                    q(st.jenjang.ifBlank { com.example.data.model.StudentBiodataHelper.inferJenjangFromClass(st.className) }),
                     q(st.className),
+                    q(st.gender),
+                    q(st.nik),
+                    q(st.noKk),
+                    q(st.birthPlace),
+                    q(st.birthDate),
+                    q(st.motherName),
+                    q(st.address),
+                    q(st.district),
                     q(parent?.displayName ?: st.parentName),
                     q(parent?.email.orEmpty()),
                     q(parent?.phone.orEmpty()),

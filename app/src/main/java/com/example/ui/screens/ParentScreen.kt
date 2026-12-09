@@ -155,6 +155,7 @@ fun ParentScreen(
     var showChangePasswordSheet by remember { mutableStateOf(false) }
     var showSignOutDialog by remember { mutableStateOf(false) }
     var showAllCalendarSheet by remember { mutableStateOf(false) }
+    var showChildDetailSheet by remember { mutableStateOf(false) }
 
     val selectedChild = remember(children, selectedChildId) {
         children.firstOrNull { it.id == selectedChildId } ?: children.firstOrNull()
@@ -525,26 +526,40 @@ fun ParentScreen(
                                         verticalArrangement = Arrangement.spacedBy(12.dp),
                                         modifier = Modifier.padding(horizontal = 16.dp)
                                     ) {
-                                        // Child Hero Card
+                                        // Child Hero Card (tap to view rich student biodata & history)
                                         Card(
                                             shape = RoundedCornerShape(22.dp),
                                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                             elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-                                            modifier = Modifier.fillMaxWidth()
+                                            onClick = { showChildDetailSheet = true },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("parent_child_profile_card")
                                         ) {
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                                 modifier = Modifier.padding(16.dp)
                                             ) {
-                                                StudentAvatar(name = selectedChild.name)
-                                                Column(modifier = Modifier.weight(1f)) {
+                                                StudentAvatar(
+                                                    name = selectedChild.name,
+                                                    photoUrl = com.example.data.model.StudentBiodataHelper.buildStudentPhotoUrl(selectedChild, thumb = "200x200")
+                                                )
+                                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                                     Text(selectedChild.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                                    val jenjangTag = selectedChild.jenjang.takeIf { it.isNotBlank() }?.let { "$it • " }.orEmpty()
+                                                    val idTag = selectedChild.nisn.takeIf { it.isNotBlank() }?.let { "NISN $it" } ?: "NIS ${selectedChild.nis}"
                                                     Text(
-                                                        text = "${selectedChild.className} • NIS ${selectedChild.nis}",
+                                                        text = "$jenjangTag${selectedChild.className} • $idTag",
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                    Text(
+                                                        text = "Ketuk untuk profil & biodata lengkap",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = MaterialTheme.colorScheme.primary
                                                     )
                                                 }
                                                 StatusPill(st.label, stFg, stBg)
@@ -946,6 +961,21 @@ fun ParentScreen(
                 Text("Tutup")
             }
         }
+    }
+
+    if (showChildDetailSheet && selectedChild != null) {
+        StudentDetailSheet(
+            student = selectedChild,
+            studentGrades = gradesList,
+            studentNotes = liaisonList,
+            schoolSubjects = schoolSubjects,
+            studentSavings = savingsList,
+            studentAttendance = attendanceList,
+            onDismiss = { showChildDetailSheet = false },
+            onOpenChat = { activeTab = ParentTab.CHAT },
+            onEditStudent = null,
+            onUploadPhoto = null
+        )
     }
 
     if (showChangePasswordSheet) {

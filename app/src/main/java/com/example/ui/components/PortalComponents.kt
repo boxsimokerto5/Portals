@@ -96,7 +96,8 @@ fun StudentAvatar(
     name: String,
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.primaryContainer,
-    contentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer
+    contentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+    photoUrl: String? = null
 ) {
     val initials = name.trim()
         .split(" ")
@@ -118,6 +119,16 @@ fun StudentAvatar(
             fontWeight = FontWeight.Bold,
             color = contentColor
         )
+        if (!photoUrl.isNullOrBlank()) {
+            coil.compose.AsyncImage(
+                model = photoUrl,
+                contentDescription = "Foto $name",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .matchParentSize()
+                    .clip(CircleShape)
+            )
+        }
     }
 }
 

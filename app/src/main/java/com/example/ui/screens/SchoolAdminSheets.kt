@@ -85,9 +85,11 @@ import com.example.data.model.PrintableAccountCard
 import com.example.data.model.SchoolClassRoom
 import com.example.data.model.SchoolTenant
 import com.example.data.model.Student
+import com.example.data.model.StudentBiodataInput
 import com.example.data.model.TeacherProfile
 import com.example.ui.components.PortalModalBottomSheet
 import com.example.ui.components.StatusPill
+import com.example.ui.components.StudentBiodataFormFields
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.StatusAlpha
 import com.example.ui.theme.StatusAlphaBg
@@ -95,6 +97,8 @@ import com.example.ui.theme.StatusHadir
 import com.example.ui.theme.StatusHadirBg
 import com.example.ui.theme.StatusIzin
 import com.example.ui.theme.StatusIzinBg
+import com.example.ui.theme.StatusSakit
+import com.example.ui.theme.StatusSakitBg
 
 @Composable
 fun CreateTeacherAutoSheet(
@@ -227,7 +231,8 @@ fun AdminAddStudentAutoSheet(
         savings: Long,
         autoCreateParent: Boolean,
         parentEmail: String,
-        parentPhone: String
+        parentPhone: String,
+        biodata: StudentBiodataInput
     ) -> Unit
 ) {
     var selectedTeacher by remember { mutableStateOf(teachers.firstOrNull()) }
@@ -246,6 +251,7 @@ fun AdminAddStudentAutoSheet(
     var autoCreateParent by remember { mutableStateOf(true) }
     var parentPhone by remember { mutableStateOf("") }
     var parentEmail by remember { mutableStateOf("") }
+    var biodata by remember { mutableStateOf(StudentBiodataInput()) }
 
     PortalModalBottomSheet(
         onDismiss = { if (!isBusy) onDismiss() },
@@ -362,6 +368,13 @@ fun AdminAddStudentAutoSheet(
             )
         }
 
+        StudentBiodataFormFields(
+            biodata = biodata,
+            onBiodataChange = { biodata = it },
+            enabled = !isBusy,
+            initiallyExpanded = false
+        )
+
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
             OutlinedButton(
                 onClick = onDismiss,
@@ -379,7 +392,8 @@ fun AdminAddStudentAutoSheet(
                         savingsText.toLongOrNull() ?: 0L,
                         autoCreateParent,
                         parentEmail,
-                        parentPhone
+                        parentPhone,
+                        biodata
                     )
                 },
                 enabled = !isBusy && name.isNotBlank() && nis.isNotBlank() && className.isNotBlank() && parentName.isNotBlank(),
@@ -1065,7 +1079,7 @@ fun CsvUploadStudentsSheet(
         subtitle = "Impor banyak siswa & otomatis buatkan akun Wali Murid"
     ) {
         Text(
-            text = "Format kolom: NIS ; Nama Siswa ; Kelas ; Nama Wali ; Email Wali (opsional) ; No WA Wali ; Tabungan Awal. File unduhan memakai format Excel CSV (UTF-8 BOM).",
+            text = "Mendukung format Template Portal Sekolah maupun ekspor Database Siswa (No, Nama, Kelas, Jenjang, Alamat, Jenis Kelamin, NIK, NO KK, Tempat/Tanggal Lahir, Nama Ibu, NISN, Kecamatan). File unduhan memakai Excel CSV (UTF-8 BOM).",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -1218,6 +1232,28 @@ fun CsvUploadStudentsSheet(
         )
 
         if (parsedRows.isNotEmpty()) {
+            val warningRows = parsedRows.count { it.warnings.isNotEmpty() }
+            if (warningRows > 0) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = StatusSakitBg,
+                    border = BorderStroke(1.dp, StatusSakit.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(10.dp)
+                    ) {
+                        Icon(Icons.Filled.WarningAmber, contentDescription = null, tint = StatusSakit, modifier = Modifier.size(18.dp))
+                        Text(
+                            text = "$warningRows baris memiliki NIK/No. KK berformat ilmiah Excel (misal 3.51E+15). Data tetap dapat diimpor & dilengkapi nanti, atau ubah format kolom ke Text di Excel.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = StatusSakit
+                        )
+                    }
+                }
+            }
             Card(
                 shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = StatusHadirBg.copy(alpha = 0.55f)),
@@ -1232,8 +1268,13 @@ fun CsvUploadStudentsSheet(
                         color = StatusHadir
                     )
                     parsedRows.take(4).forEach { r ->
+                        val scopeTag = listOf(r.jenjang, r.className).filter { it.isNotBlank() }.joinToString(" • ")
+                        val extraInfo = listOfNotNull(
+                            r.nisn.takeIf { it.isNotBlank() }?.let { "NISN $it" },
+                            r.district.takeIf { it.isNotBlank() }
+                        ).joinToString(" • ").ifBlank { "Wali: ${r.parentName}" }
                         Text(
-                            text = "• ${r.studentName} (${r.className}) — Wali: ${r.parentName}",
+                            text = "• ${r.studentName} ($scopeTag) — $extraInfo",
                             style = MaterialTheme.typography.bodySmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -1791,13 +1832,35 @@ fun EditStudentSheet(
     classes: List<SchoolClassRoom>,
     isBusy: Boolean,
     onDismiss: () -> Unit,
-    onSave: (name: String, nis: String, className: String, parentName: String) -> Unit,
-    onDeleteRequest: () -> Unit
+    onSave: (
+        name: String,
+        nis: String,
+        className: String,
+        parentName: String,
+        biodata: StudentBiodataInput
+    ) -> Unit,
+    onDeleteRequest: (() -> Unit)? = null
 ) {
     var name by remember(student.id) { mutableStateOf(student.name) }
     var nis by remember(student.id) { mutableStateOf(student.nis) }
     var className by remember(student.id) { mutableStateOf(student.className) }
     var parentName by remember(student.id) { mutableStateOf(student.parentName) }
+    var biodata by remember(student.id) {
+        mutableStateOf(
+            StudentBiodataInput(
+                jenjang = student.jenjang,
+                gender = student.gender,
+                nik = student.nik,
+                noKk = student.noKk,
+                nisn = student.nisn,
+                birthPlace = student.birthPlace,
+                birthDate = student.birthDate,
+                motherName = student.motherName,
+                address = student.address,
+                district = student.district
+            )
+        )
+    }
     val valid = name.trim().isNotEmpty() && nis.trim().isNotEmpty() &&
         className.trim().isNotEmpty() && parentName.trim().isNotEmpty()
 
@@ -1869,6 +1932,13 @@ fun EditStudentSheet(
                 .testTag("adm_edit_student_parent_input")
         )
 
+        StudentBiodataFormFields(
+            biodata = biodata,
+            onBiodataChange = { biodata = it },
+            enabled = !isBusy,
+            initiallyExpanded = true
+        )
+
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
             OutlinedButton(
                 onClick = onDismiss,
@@ -1880,7 +1950,7 @@ fun EditStudentSheet(
                 Text("Batal")
             }
             Button(
-                onClick = { onSave(name.trim(), nis.trim(), className.trim(), parentName.trim()) },
+                onClick = { onSave(name.trim(), nis.trim(), className.trim(), parentName.trim(), biodata) },
                 enabled = !isBusy && valid,
                 modifier = Modifier
                     .weight(1.4f)
@@ -1897,19 +1967,21 @@ fun EditStudentSheet(
             }
         }
 
-        OutlinedButton(
-            onClick = onDeleteRequest,
-            enabled = !isBusy,
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusAlpha),
-            border = BorderStroke(1.dp, StatusAlpha.copy(alpha = 0.45f)),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .testTag("adm_edit_student_delete_btn")
-        ) {
-            Icon(Icons.Filled.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Hapus Data Siswa")
+        if (onDeleteRequest != null) {
+            OutlinedButton(
+                onClick = onDeleteRequest,
+                enabled = !isBusy,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusAlpha),
+                border = BorderStroke(1.dp, StatusAlpha.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("adm_edit_student_delete_btn")
+            ) {
+                Icon(Icons.Filled.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Hapus Data Siswa")
+            }
         }
     }
 }

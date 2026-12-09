@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,6 +76,7 @@ import com.example.data.model.AttendanceStatus
 import com.example.data.model.ClassAttendanceProgress
 import com.example.data.model.ClassDailyMonitoringSummary
 import com.example.data.model.SchoolMonitoringTotals
+import com.example.data.model.Student
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.PortalModalBottomSheet
 import com.example.ui.components.StatusPill
@@ -972,6 +974,7 @@ private fun MonitoringMiniCounter(
 fun ClassMonitoringDetailSheet(
     summary: ClassDailyMonitoringSummary,
     dateKey: String,
+    onStudentClick: ((Student) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     PortalModalBottomSheet(
@@ -1049,9 +1052,20 @@ fun ClassMonitoringDetailSheet(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 4.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .then(
+                        if (onStudentClick != null) {
+                            Modifier.clickable { onStudentClick(student) }
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .padding(vertical = 6.dp, horizontal = 4.dp)
             ) {
-                StudentAvatar(name = student.name)
+                StudentAvatar(
+                    name = student.name,
+                    photoUrl = com.example.data.model.StudentBiodataHelper.buildStudentPhotoUrl(student, thumb = "200x200")
+                )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = student.name,

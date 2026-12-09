@@ -20,6 +20,8 @@ import com.example.data.model.SavingsTxType
 import com.example.data.model.SchoolInfoBanner
 import com.example.data.model.SchoolSubject
 import com.example.data.model.Student
+import com.example.data.model.StudentBiodataHelper
+import com.example.data.model.StudentBiodataInput
 import com.example.data.model.TeacherProfile
 import com.example.data.model.UiState
 import com.example.data.repository.PortalRepository
@@ -77,6 +79,9 @@ class TeacherPortalViewModel(
 
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
+
+    private val _isPhotoUploading = MutableStateFlow(false)
+    val isPhotoUploading: StateFlow<Boolean> = _isPhotoUploading.asStateFlow()
 
     private val _activeThreadId = MutableStateFlow<String?>(null)
 
@@ -363,12 +368,18 @@ class TeacherPortalViewModel(
         }
     }
 
-    fun addStudent(name: String, nis: String, parentName: String, initialSavings: Long) {
+    fun addStudent(
+        name: String,
+        nis: String,
+        parentName: String,
+        initialSavings: Long,
+        biodata: StudentBiodataInput = StudentBiodataInput()
+    ) {
         val className = (teacherProfile.value as? UiState.Success)?.data?.className ?: "Kelas 5A"
         if (isCloudMode && repository != null) {
             viewModelScope.launch {
                 _isBusy.value = true
-                repository.addStudent(name, nis, className, parentName, initialSavings)
+                repository.addStudent(name, nis, className, parentName, initialSavings, biodata)
                     .onSuccess { _feedbackMessage.tryEmit("Siswa $name berhasil ditambahkan.") }
                     .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal menambahkan siswa.") }
                 _isBusy.value = false
@@ -385,6 +396,16 @@ class TeacherPortalViewModel(
                 parentName = parentName.trim(),
                 attendanceToday = AttendanceStatus.BELUM.name,
                 savingsBalance = initialSavings.coerceAtLeast(0L),
+                jenjang = StudentBiodataHelper.inferJenjangFromClass(className, biodata.jenjang),
+                gender = StudentBiodataHelper.normalizeGender(biodata.gender),
+                nik = StudentBiodataHelper.sanitizeIdentityDigits(biodata.nik),
+                noKk = StudentBiodataHelper.sanitizeIdentityDigits(biodata.noKk),
+                nisn = StudentBiodataHelper.sanitizeIdentityDigits(biodata.nisn),
+                birthPlace = StudentBiodataHelper.stripInvisibleNoise(biodata.birthPlace),
+                birthDate = StudentBiodataHelper.normalizeBirthDate(biodata.birthDate),
+                motherName = StudentBiodataHelper.stripInvisibleNoise(biodata.motherName),
+                address = StudentBiodataHelper.stripInvisibleNoise(biodata.address),
+                district = StudentBiodataHelper.stripInvisibleNoise(biodata.district),
                 createdAt = now,
                 updatedAt = now
             )
@@ -406,6 +427,74 @@ class TeacherPortalViewModel(
                 ) + it
             }
             _feedbackMessage.tryEmit("Siswa ${newStudent.name} berhasil ditambahkan.")
+        }
+    }
+
+    fun updateStudent(
+        student: Student,
+        name: String,
+        nis: String,
+        className: String,
+        parentName: String,
+        biodata: StudentBiodataInput,
+        onDone: () -> Unit = {}
+    ) {
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                _isBusy.value = true
+                repository.updateStudentProfile(student, name, nis, className, parentName, biodata)
+                    .onSuccess {
+                        _feedbackMessage.tryEmit("Biodata siswa $name diperbarui.")
+                        onDone()
+                    }
+                    .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal memperbarui biodata siswa.") }
+                _isBusy.value = false
+            }
+        } else {
+            val now = System.currentTimeMillis()
+            localStudents.update { list ->
+                list.map {
+                    if (it.id == student.id) {
+                        it.copy(
+                            name = name.trim(),
+                            nis = nis.trim(),
+                            className = className.trim(),
+                            parentName = parentName.trim(),
+                            jenjang = StudentBiodataHelper.inferJenjangFromClass(className, biodata.jenjang),
+                            gender = StudentBiodataHelper.normalizeGender(biodata.gender),
+                            nik = StudentBiodataHelper.sanitizeIdentityDigits(biodata.nik),
+                            noKk = StudentBiodataHelper.sanitizeIdentityDigits(biodata.noKk),
+                            nisn = StudentBiodataHelper.sanitizeIdentityDigits(biodata.nisn),
+                            birthPlace = StudentBiodataHelper.stripInvisibleNoise(biodata.birthPlace),
+                            birthDate = StudentBiodataHelper.normalizeBirthDate(biodata.birthDate),
+                            motherName = StudentBiodataHelper.stripInvisibleNoise(biodata.motherName),
+                            address = StudentBiodataHelper.stripInvisibleNoise(biodata.address),
+                            district = StudentBiodataHelper.stripInvisibleNoise(biodata.district),
+                            updatedAt = now
+                        )
+                    } else it
+                }
+            }
+            _feedbackMessage.tryEmit("Biodata siswa ${name.trim()} diperbarui.")
+            onDone()
+        }
+    }
+
+    fun uploadStudentPhoto(studentId: String, fileName: String, bytes: ByteArray) {
+        if (!isCloudMode || repository == null) {
+            _feedbackMessage.tryEmit("Unggah foto profil siswa memerlukan koneksi cloud PocketBase.")
+            return
+        }
+        viewModelScope.launch {
+            _isPhotoUploading.value = true
+            repository.uploadStudentPhoto(studentId, fileName, "image/jpeg", bytes)
+                .onSuccess { updated ->
+                    _feedbackMessage.tryEmit("Foto profil ${updated.name} berhasil disimpan.")
+                }
+                .onFailure { err ->
+                    _feedbackMessage.tryEmit(err.message ?: "Gagal mengunggah foto siswa.")
+                }
+            _isPhotoUploading.value = false
         }
     }
 

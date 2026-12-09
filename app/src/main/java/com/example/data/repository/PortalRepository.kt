@@ -18,6 +18,8 @@ import com.example.data.model.SavingsTxType
 import com.example.data.model.SchoolInfoBanner
 import com.example.data.model.SchoolSubject
 import com.example.data.model.Student
+import com.example.data.model.StudentBiodataHelper
+import com.example.data.model.StudentBiodataInput
 import com.example.data.model.TeacherProfile
 import com.example.data.pocketbase.PocketBaseClient
 import com.example.data.pocketbase.PocketBaseClient.Companion.escapeFilter
@@ -445,7 +447,8 @@ class PortalRepository(
         nis: String,
         className: String,
         parentName: String,
-        initialSavings: Long = 0L
+        initialSavings: Long = 0L,
+        biodata: StudentBiodataInput = StudentBiodataInput()
     ): Result<Unit> = runCatching {
         val uid = requireUserId()
         val cleanName = name.trim().take(100)
@@ -471,6 +474,16 @@ class PortalRepository(
             .put("parentName", cleanParent)
             .put("attendanceToday", AttendanceStatus.BELUM.name)
             .put("savingsBalance", initialSavings)
+            .put("jenjang", StudentBiodataHelper.inferJenjangFromClass(cleanClass, biodata.jenjang).take(30))
+            .put("gender", StudentBiodataHelper.normalizeGender(biodata.gender).take(20))
+            .put("nik", StudentBiodataHelper.sanitizeIdentityDigits(biodata.nik).take(30))
+            .put("noKk", StudentBiodataHelper.sanitizeIdentityDigits(biodata.noKk).take(30))
+            .put("nisn", StudentBiodataHelper.sanitizeIdentityDigits(biodata.nisn).take(30))
+            .put("birthPlace", StudentBiodataHelper.stripInvisibleNoise(biodata.birthPlace).take(80))
+            .put("birthDate", StudentBiodataHelper.normalizeBirthDate(biodata.birthDate).take(30))
+            .put("motherName", StudentBiodataHelper.stripInvisibleNoise(biodata.motherName).take(100))
+            .put("address", StudentBiodataHelper.stripInvisibleNoise(biodata.address).take(300))
+            .put("district", StudentBiodataHelper.stripInvisibleNoise(biodata.district).take(80))
 
         val createdStudent = pb.createRecord("students", studentPayload).toStudent()
 
@@ -486,6 +499,63 @@ class PortalRepository(
 
         refreshStudents(uid)
         refreshChatThreads(uid)
+    }
+
+    suspend fun updateStudentProfile(
+        student: Student,
+        name: String,
+        nis: String,
+        className: String,
+        parentName: String,
+        biodata: StudentBiodataInput
+    ): Result<Student> = runCatching {
+        val uid = requireUserId()
+        val cleanName = name.trim().take(100)
+        val cleanNis = nis.trim().take(30)
+        val cleanClass = className.trim().take(50)
+        val cleanParent = parentName.trim().take(100)
+        require(cleanName.isNotEmpty() && cleanNis.isNotEmpty() && cleanClass.isNotEmpty() && cleanParent.isNotEmpty()) {
+            "Nama siswa, NIS, kelas, dan nama orang tua wajib diisi."
+        }
+        val body = JSONObject()
+            .put("name", cleanName)
+            .put("nis", cleanNis)
+            .put("className", cleanClass)
+            .put("parentName", cleanParent)
+            .put("jenjang", StudentBiodataHelper.inferJenjangFromClass(cleanClass, biodata.jenjang).take(30))
+            .put("gender", StudentBiodataHelper.normalizeGender(biodata.gender).take(20))
+            .put("nik", StudentBiodataHelper.sanitizeIdentityDigits(biodata.nik).take(30))
+            .put("noKk", StudentBiodataHelper.sanitizeIdentityDigits(biodata.noKk).take(30))
+            .put("nisn", StudentBiodataHelper.sanitizeIdentityDigits(biodata.nisn).take(30))
+            .put("birthPlace", StudentBiodataHelper.stripInvisibleNoise(biodata.birthPlace).take(80))
+            .put("birthDate", StudentBiodataHelper.normalizeBirthDate(biodata.birthDate).take(30))
+            .put("motherName", StudentBiodataHelper.stripInvisibleNoise(biodata.motherName).take(100))
+            .put("address", StudentBiodataHelper.stripInvisibleNoise(biodata.address).take(300))
+            .put("district", StudentBiodataHelper.stripInvisibleNoise(biodata.district).take(80))
+
+        val updated = pb.updateRecord("students", student.id, body).toStudent()
+        refreshStudents(uid)
+        updated
+    }
+
+    suspend fun uploadStudentPhoto(
+        studentId: String,
+        fileName: String,
+        mimeType: String,
+        bytes: ByteArray
+    ): Result<Student> = runCatching {
+        val uid = requireUserId()
+        require(studentId.isNotBlank() && bytes.isNotEmpty()) { "Data foto siswa tidak valid." }
+        val updated = pb.uploadRecordFile(
+            collection = "students",
+            id = studentId,
+            fieldName = "photo",
+            fileName = fileName,
+            mimeType = mimeType,
+            bytes = bytes
+        ).toStudent()
+        refreshStudents(uid)
+        updated
     }
 
     // --- Attendance ---
@@ -987,6 +1057,17 @@ class PortalRepository(
         parentUserId = optString("parentUserId"),
         attendanceToday = optString("attendanceToday", AttendanceStatus.BELUM.name),
         savingsBalance = optLong("savingsBalance", 0L),
+        jenjang = optString("jenjang"),
+        gender = optString("gender"),
+        nik = optString("nik"),
+        noKk = optString("noKk"),
+        nisn = optString("nisn"),
+        birthPlace = optString("birthPlace"),
+        birthDate = optString("birthDate"),
+        motherName = optString("motherName"),
+        address = optString("address"),
+        district = optString("district"),
+        photo = optString("photo"),
         createdAt = parseTimestampMillis(optString("created")),
         updatedAt = parseTimestampMillis(optString("updated"))
     )

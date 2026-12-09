@@ -145,9 +145,12 @@ fun TeacherPortalApp(
     val infoBanners by viewModel.infoBanners.collectAsStateWithLifecycle()
     val schoolSubjects by viewModel.schoolSubjects.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
+    val isPhotoUploading by viewModel.isPhotoUploading.collectAsStateWithLifecycle()
+    val attendanceState by viewModel.attendanceToday.collectAsStateWithLifecycle()
 
     var academicsTab by remember { mutableStateOf(AcademicsTab.ATTENDANCE) }
     var selectedStudentForDetail by remember { mutableStateOf<Student?>(null) }
+    var editingStudentForDetail by remember { mutableStateOf<Student?>(null) }
     var showSignOutDialog by remember { mutableStateOf(false) }
     var showAuthSheet by remember { mutableStateOf(false) }
 
@@ -214,6 +217,8 @@ fun TeacherPortalApp(
     val profile = (profileState as? UiState.Success)?.data
     val students = (studentsState as? UiState.Success)?.data.orEmpty()
     val grades = (gradesState as? UiState.Success)?.data.orEmpty()
+    val savings = (savingsState as? UiState.Success)?.data.orEmpty()
+    val attendanceRecords = (attendanceState as? UiState.Success)?.data.orEmpty()
     val liaisonNotes = (liaisonState as? UiState.Success)?.data.orEmpty()
     val threads = (threadsState as? UiState.Success)?.data.orEmpty()
 
@@ -379,8 +384,8 @@ fun TeacherPortalApp(
                                     onOpenStudentDetail = { selectedStudentForDetail = it },
                                     onOpenStudentChat = { openStudentChat(it) },
                                     onPopulateStarterClass = { viewModel.populateStarterClass() },
-                                    onAddStudent = { name, nis, parent, savings ->
-                                        viewModel.addStudent(name, nis, parent, savings)
+                                    onAddStudent = { name, nis, parent, savings, biodata ->
+                                        viewModel.addStudent(name, nis, parent, savings, biodata)
                                     },
                                     onUpdateClassInfo = { name, school, cls ->
                                         viewModel.updateClassInfo(name, school, cls)
@@ -562,8 +567,40 @@ fun TeacherPortalApp(
             studentGrades = grades.filter { it.studentId == freshStudent.id },
             studentNotes = liaisonNotes.filter { it.studentId == freshStudent.id || it.studentId == "all_class" },
             schoolSubjects = schoolSubjects,
+            studentSavings = savings.filter { it.studentId == freshStudent.id },
+            studentAttendance = attendanceRecords.filter { it.studentId == freshStudent.id },
             onDismiss = { selectedStudentForDetail = null },
-            onOpenChat = { openStudentChat(it) }
+            onOpenChat = { openStudentChat(it) },
+            onEditStudent = { st ->
+                selectedStudentForDetail = null
+                editingStudentForDetail = st
+            },
+            onUploadPhoto = { st, bytes, fileName ->
+                viewModel.uploadStudentPhoto(st.id, fileName, bytes)
+            },
+            isPhotoUploading = isPhotoUploading
+        )
+    }
+
+    editingStudentForDetail?.let { student ->
+        com.example.ui.screens.EditStudentSheet(
+            student = student,
+            classes = emptyList(),
+            isBusy = isBusy,
+            onDismiss = { editingStudentForDetail = null },
+            onSave = { name, nis, className, parentName, biodata ->
+                viewModel.updateStudent(
+                    student = student,
+                    name = name,
+                    nis = nis,
+                    className = className,
+                    parentName = parentName,
+                    biodata = biodata
+                ) {
+                    editingStudentForDetail = null
+                }
+            },
+            onDeleteRequest = null
         )
     }
 

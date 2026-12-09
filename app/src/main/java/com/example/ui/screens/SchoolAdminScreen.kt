@@ -97,6 +97,8 @@ import com.example.data.model.SchoolInfoBanner
 import com.example.data.model.SchoolSubject
 import com.example.data.model.SchoolTenant
 import com.example.data.model.Student
+import com.example.data.model.StudentActivitySummary
+import com.example.data.model.StudentBiodataHelper
 import com.example.data.model.TeacherProfile
 import com.example.data.pocketbase.PocketBaseClient
 import com.example.data.pocketbase.PocketBaseSession
@@ -200,6 +202,21 @@ fun SchoolAdminScreen(
     var subjects by remember { mutableStateOf<List<SchoolSubject>>(emptyList()) }
     var showSubjectsSheet by remember { mutableStateOf(false) }
     var recentCredentialsByEmail by remember { mutableStateOf<Map<String, GeneratedAccountCredential>>(emptyMap()) }
+    var selectedStudentForDetail by remember { mutableStateOf<Student?>(null) }
+    var detailSummary by remember { mutableStateOf(StudentActivitySummary()) }
+    var isDetailSummaryLoading by remember { mutableStateOf(false) }
+    var isStudentPhotoUploading by remember { mutableStateOf(false) }
+
+    fun openStudentDetail(student: Student) {
+        selectedStudentForDetail = student
+        detailSummary = StudentActivitySummary()
+        isDetailSummaryLoading = true
+        scope.launch {
+            repo.fetchStudentActivitySummary(student.id)
+                .onSuccess { detailSummary = it }
+            isDetailSummaryLoading = false
+        }
+    }
 
     fun openExportCenter(
         category: AdminExportCategory = AdminExportCategory.ATTENDANCE_MONTHLY,
@@ -256,6 +273,11 @@ fun SchoolAdminScreen(
         else scoped.filter {
             it.name.contains(q, ignoreCase = true) ||
                 it.nis.contains(q, ignoreCase = true) ||
+                it.nisn.contains(q, ignoreCase = true) ||
+                it.nik.contains(q, ignoreCase = true) ||
+                it.jenjang.contains(q, ignoreCase = true) ||
+                it.district.contains(q, ignoreCase = true) ||
+                it.motherName.contains(q, ignoreCase = true) ||
                 it.className.contains(q, ignoreCase = true) ||
                 it.parentName.contains(q, ignoreCase = true)
         }
@@ -979,7 +1001,7 @@ fun SchoolAdminScreen(
                                 OutlinedTextField(
                                     value = studentQuery,
                                     onValueChange = { studentQuery = it },
-                                    label = { Text("Cari nama siswa, NIS, kelas, atau nama wali...") },
+                                    label = { Text("Cari nama, NIS/NISN, NIK, kelas, kecamatan, wali...") },
                                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
@@ -1026,9 +1048,11 @@ fun SchoolAdminScreen(
                                     shape = RoundedCornerShape(18.dp),
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    onClick = { openStudentDetail(student) },
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 16.dp)
+                                        .testTag("adm_student_card_${student.id}")
                                 ) {
                                     Column(
                                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1038,16 +1062,22 @@ fun SchoolAdminScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
-                                            StudentAvatar(name = student.name)
+                                            StudentAvatar(
+                                                name = student.name,
+                                                photoUrl = StudentBiodataHelper.buildStudentPhotoUrl(student, thumb = "200x200")
+                                            )
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(student.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                                val jenjangPrefix = student.jenjang.takeIf { it.isNotBlank() }?.let { "$it • " }.orEmpty()
+                                                val idLabel = student.nisn.takeIf { it.isNotBlank() }?.let { "NISN $it" } ?: "NIS ${student.nis}"
                                                 Text(
-                                                    text = "${student.className} • NIS ${student.nis}",
+                                                    text = "$jenjangPrefix${student.className} • $idLabel",
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                                 Text(
-                                                    text = "Wali: ${student.parentName}",
+                                                    text = "Wali: ${student.parentName}" +
+                                                        (student.district.takeIf { it.isNotBlank() }?.let { " • Kec. $it" } ?: ""),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
@@ -1064,28 +1094,39 @@ fun SchoolAdminScreen(
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             OutlinedButton(
+                                                onClick = { openStudentDetail(student) },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("adm_student_detail_${student.id}")
+                                            ) {
+                                                Icon(Icons.Filled.Badge, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Profil", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                            OutlinedButton(
                                                 onClick = { editingStudent = student },
                                                 modifier = Modifier
-                                                    .weight(1.2f)
+                                                    .weight(1f)
                                                     .heightIn(min = 48.dp)
                                                     .testTag("adm_student_edit_${student.id}")
                                             ) {
                                                 Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text("Edit Siswa")
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Edit", maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                             OutlinedButton(
                                                 onClick = { deletingStudent = student },
                                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusAlpha),
                                                 border = BorderStroke(1.dp, StatusAlpha.copy(alpha = 0.4f)),
                                                 modifier = Modifier
-                                                    .weight(0.9f)
+                                                    .weight(0.95f)
                                                     .heightIn(min = 48.dp)
                                                     .testTag("adm_student_delete_${student.id}")
                                             ) {
                                                 Icon(Icons.Filled.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Hapus")
+                                                Text("Hapus", maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                         }
 
@@ -1347,11 +1388,11 @@ fun SchoolAdminScreen(
             classes = classes,
             isBusy = isActionBusy,
             onDismiss = { showCreateStudentSheet = false },
-            onConfirm = { teacher, name, nis, className, parentName, savings, autoParent, parentEmail, parentPhone ->
+            onConfirm = { teacher, name, nis, className, parentName, savings, autoParent, parentEmail, parentPhone, biodata ->
                 scope.launch {
                     isActionBusy = true
                     val teacherUid = teacher?.userId ?: session.userId
-                    repo.createStudentBySchoolAdmin(school, teacherUid, name, nis, className, parentName, savings)
+                    repo.createStudentBySchoolAdmin(school, teacherUid, name, nis, className, parentName, savings, biodata)
                         .onSuccess { createdStudent ->
                             if (autoParent) {
                                 repo.createParentAutoAccountAndLinkStudent(
@@ -1782,10 +1823,10 @@ fun SchoolAdminScreen(
             classes = classes,
             isBusy = isActionBusy,
             onDismiss = { editingStudent = null },
-            onSave = { name, nis, className, parentName ->
+            onSave = { name, nis, className, parentName, biodata ->
                 scope.launch {
                     isActionBusy = true
-                    repo.updateStudentRecord(school, student, name, nis, className, parentName, classes, session.userId)
+                    repo.updateStudentRecord(school, student, name, nis, className, parentName, classes, session.userId, biodata)
                         .onSuccess {
                             editingStudent = null
                             reloadSchoolData()
@@ -1949,7 +1990,49 @@ fun SchoolAdminScreen(
         ClassMonitoringDetailSheet(
             summary = summary,
             dateKey = selectedDateKey,
+            onStudentClick = { st ->
+                selectedMonitoringClass = null
+                openStudentDetail(st)
+            },
             onDismiss = { selectedMonitoringClass = null }
+        )
+    }
+
+    selectedStudentForDetail?.let { targetStudent ->
+        val freshStudent = students.firstOrNull { it.id == targetStudent.id } ?: targetStudent
+        val linkedParent = parents.firstOrNull { it.userId == freshStudent.parentUserId }
+        StudentDetailSheet(
+            student = freshStudent,
+            studentGrades = detailSummary.grades,
+            studentNotes = detailSummary.liaisonNotes,
+            schoolSubjects = subjects,
+            studentSavings = detailSummary.savings,
+            studentAttendance = detailSummary.attendance,
+            parentPhone = linkedParent?.phone.orEmpty(),
+            parentEmail = linkedParent?.email.orEmpty(),
+            onDismiss = { selectedStudentForDetail = null },
+            onOpenChat = null,
+            onEditStudent = { st ->
+                selectedStudentForDetail = null
+                editingStudent = st
+            },
+            onUploadPhoto = { st, bytes, fileName ->
+                scope.launch {
+                    isStudentPhotoUploading = true
+                    repo.uploadStudentPhoto(st.id, fileName, "image/jpeg", bytes)
+                        .onSuccess { updated ->
+                            students = students.map { if (it.id == updated.id) updated else it }
+                            selectedStudentForDetail = updated
+                            snackbarHostState.showSnackbar("Foto profil ${updated.name} berhasil diperbarui.")
+                        }
+                        .onFailure { err ->
+                            snackbarHostState.showSnackbar(err.message ?: "Gagal mengunggah foto siswa.")
+                        }
+                    isStudentPhotoUploading = false
+                }
+            },
+            isPhotoUploading = isStudentPhotoUploading,
+            isSummaryLoading = isDetailSummaryLoading
         )
     }
 

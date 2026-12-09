@@ -285,7 +285,10 @@ fun ProfileStudentRosterSheet(
                                 .fillMaxWidth()
                                 .padding(12.dp)
                         ) {
-                            StudentAvatar(name = student.name)
+                            StudentAvatar(
+                                name = student.name,
+                                photoUrl = com.example.data.model.StudentBiodataHelper.buildStudentPhotoUrl(student, thumb = "200x200")
+                            )
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(

@@ -32,6 +32,9 @@ import com.example.data.model.SchoolRegistration
 import com.example.data.model.SchoolSubject
 import com.example.data.model.SchoolTenant
 import com.example.data.model.Student
+import com.example.data.model.StudentActivitySummary
+import com.example.data.model.StudentBiodataHelper
+import com.example.data.model.StudentBiodataInput
 import com.example.data.model.StudentMonthlyAttendanceSummary
 import com.example.data.model.TeacherProfile
 import com.example.data.pocketbase.PocketBaseClient
@@ -1201,7 +1204,8 @@ class MultiTenantRepository(
         nis: String,
         className: String,
         parentName: String,
-        initialSavings: Long = 0L
+        initialSavings: Long = 0L,
+        biodata: StudentBiodataInput = StudentBiodataInput()
     ): Result<Student> = runCatching {
         val cleanName = studentName.trim().take(100)
         val cleanNis = nis.trim().take(30)
@@ -1220,6 +1224,7 @@ class MultiTenantRepository(
             .put("parentName", cleanParent)
             .put("attendanceToday", AttendanceStatus.BELUM.name)
             .put("savingsBalance", initialSavings.coerceAtLeast(0L))
+            .putBiodata(biodata, cleanClass)
 
         val created = pb.createRecord("students", body).toStudent()
 
@@ -1410,7 +1415,19 @@ class MultiTenantRepository(
                 nis = row.nis,
                 className = row.className,
                 parentName = row.parentName,
-                initialSavings = row.initialSavings
+                initialSavings = row.initialSavings,
+                biodata = StudentBiodataInput(
+                    jenjang = row.jenjang,
+                    gender = row.gender,
+                    nik = row.nik,
+                    noKk = row.noKk,
+                    nisn = row.nisn,
+                    birthPlace = row.birthPlace,
+                    birthDate = row.birthDate,
+                    motherName = row.motherName,
+                    address = row.address,
+                    district = row.district
+                )
             )
 
             studentRes.onSuccess { student ->
@@ -1642,7 +1659,8 @@ class MultiTenantRepository(
         className: String,
         parentName: String,
         classes: List<SchoolClassRoom>,
-        fallbackAdminUid: String
+        fallbackAdminUid: String,
+        biodata: StudentBiodataInput? = null
     ): Result<Unit> = runCatching {
         val cleanName = name.trim().take(100)
         val cleanNis = nis.trim().take(30)
@@ -1668,6 +1686,9 @@ class MultiTenantRepository(
         if (resolvedTeacherUid.isNotBlank()) {
             body.put("userId", resolvedTeacherUid)
         }
+        if (biodata != null) {
+            body.putBiodata(biodata, cleanClass)
+        }
         pb.updateRecord("students", student.id, body)
 
         runCatching {
@@ -1685,6 +1706,64 @@ class MultiTenantRepository(
                 pb.updateRecord("chat_threads", thread.getString("id"), threadUpdate)
             }
         }
+    }
+
+    suspend fun uploadStudentPhoto(
+        studentId: String,
+        fileName: String,
+        mimeType: String,
+        bytes: ByteArray
+    ): Result<Student> = runCatching {
+        require(studentId.isNotBlank()) { "ID siswa tidak valid." }
+        require(bytes.isNotEmpty()) { "File foto kosong." }
+        pb.uploadRecordFile(
+            collection = "students",
+            id = studentId,
+            fieldName = "photo",
+            fileName = fileName,
+            mimeType = mimeType,
+            bytes = bytes
+        ).toStudent()
+    }
+
+    suspend fun fetchStudentActivitySummary(
+        studentId: String
+    ): Result<StudentActivitySummary> = runCatching {
+        if (studentId.isBlank()) return@runCatching StudentActivitySummary()
+        val grades = fetchChildGrades(studentId).getOrDefault(emptyList())
+        val attendance = fetchChildAttendance(studentId).getOrDefault(emptyList())
+        val savings = fetchChildSavings(studentId).getOrDefault(emptyList())
+        val notes = fetchParentLiaisonNotes(studentId = studentId, schoolId = "", teacherUserId = "").getOrDefault(emptyList())
+        StudentActivitySummary(
+            grades = grades,
+            attendance = attendance,
+            savings = savings,
+            liaisonNotes = notes
+        )
+    }
+
+    private fun JSONObject.putBiodata(biodata: StudentBiodataInput, className: String): JSONObject {
+        val jenjang = StudentBiodataHelper.inferJenjangFromClass(className, biodata.jenjang).take(30)
+        val gender = StudentBiodataHelper.normalizeGender(biodata.gender).take(20)
+        val nik = StudentBiodataHelper.sanitizeIdentityDigits(biodata.nik).take(30)
+        val noKk = StudentBiodataHelper.sanitizeIdentityDigits(biodata.noKk).take(30)
+        val nisn = StudentBiodataHelper.sanitizeIdentityDigits(biodata.nisn).take(30)
+        val birthPlace = StudentBiodataHelper.stripInvisibleNoise(biodata.birthPlace).take(80)
+        val birthDate = StudentBiodataHelper.normalizeBirthDate(biodata.birthDate).take(30)
+        val motherName = StudentBiodataHelper.stripInvisibleNoise(biodata.motherName).take(100)
+        val address = StudentBiodataHelper.stripInvisibleNoise(biodata.address).take(300)
+        val district = StudentBiodataHelper.stripInvisibleNoise(biodata.district).take(80)
+        return this
+            .put("jenjang", jenjang)
+            .put("gender", gender)
+            .put("nik", nik)
+            .put("noKk", noKk)
+            .put("nisn", nisn)
+            .put("birthPlace", birthPlace)
+            .put("birthDate", birthDate)
+            .put("motherName", motherName)
+            .put("address", address)
+            .put("district", district)
     }
 
     suspend fun deleteStudentRecord(student: Student): Result<Unit> = runCatching {
@@ -2050,6 +2129,17 @@ class MultiTenantRepository(
         parentUserId = optString("parentUserId"),
         attendanceToday = optString("attendanceToday", AttendanceStatus.BELUM.name),
         savingsBalance = optLong("savingsBalance", 0L),
+        jenjang = optString("jenjang"),
+        gender = optString("gender"),
+        nik = optString("nik"),
+        noKk = optString("noKk"),
+        nisn = optString("nisn"),
+        birthPlace = optString("birthPlace"),
+        birthDate = optString("birthDate"),
+        motherName = optString("motherName"),
+        address = optString("address"),
+        district = optString("district"),
+        photo = optString("photo"),
         createdAt = parseTimestampMillis(optString("created")),
         updatedAt = parseTimestampMillis(optString("updated"))
     )

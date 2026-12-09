@@ -131,7 +131,7 @@ fun DashboardScreen(
     onOpenStudentDetail: (Student) -> Unit,
     onOpenStudentChat: (Student) -> Unit,
     onPopulateStarterClass: () -> Unit,
-    onAddStudent: (name: String, nis: String, parentName: String, initialSavings: Long) -> Unit,
+    onAddStudent: (name: String, nis: String, parentName: String, initialSavings: Long, biodata: com.example.data.model.StudentBiodataInput) -> Unit,
     onUpdateClassInfo: (displayName: String, schoolName: String, className: String) -> Unit,
     onMarkAllPresent: () -> Unit,
     onAddQuickLiaisonNote: (studentId: String, studentName: String, category: LiaisonCategory, title: String, content: String) -> Unit,
@@ -692,8 +692,8 @@ fun DashboardScreen(
     if (showAddStudentDialog) {
         AddStudentDialog(
             onDismiss = { showAddStudentDialog = false },
-            onConfirm = { name, nis, parentName, savings ->
-                onAddStudent(name, nis, parentName, savings)
+            onConfirm = { name, nis, parentName, savings, biodata ->
+                onAddStudent(name, nis, parentName, savings, biodata)
                 showAddStudentDialog = false
             }
         )
@@ -1126,7 +1126,10 @@ private fun StudentQuickCard(
                 .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            StudentAvatar(name = student.name)
+            StudentAvatar(
+                name = student.name,
+                photoUrl = com.example.data.model.StudentBiodataHelper.buildStudentPhotoUrl(student, thumb = "200x200")
+            )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(
@@ -1283,12 +1286,19 @@ private fun StudentDirectoryDialog(
 @Composable
 private fun AddStudentDialog(
     onDismiss: () -> Unit,
-    onConfirm: (name: String, nis: String, parentName: String, initialSavings: Long) -> Unit
+    onConfirm: (
+        name: String,
+        nis: String,
+        parentName: String,
+        initialSavings: Long,
+        biodata: com.example.data.model.StudentBiodataInput
+    ) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var nis by remember { mutableStateOf("") }
     var parentName by remember { mutableStateOf("") }
     var savingsText by remember { mutableStateOf("0") }
+    var biodata by remember { mutableStateOf(com.example.data.model.StudentBiodataInput()) }
 
     PortalModalBottomSheet(
         onDismiss = onDismiss,
@@ -1305,7 +1315,7 @@ private fun AddStudentDialog(
         OutlinedTextField(
             value = nis,
             onValueChange = { nis = it },
-            label = { Text("NIS") },
+            label = { Text("NIS / NISN") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -1324,6 +1334,12 @@ private fun AddStudentDialog(
             modifier = Modifier.fillMaxWidth()
         )
 
+        com.example.ui.components.StudentBiodataFormFields(
+            biodata = biodata,
+            onBiodataChange = { biodata = it },
+            initiallyExpanded = false
+        )
+
         Row(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxWidth()
@@ -1339,7 +1355,7 @@ private fun AddStudentDialog(
             Button(
                 onClick = {
                     val savings = savingsText.toLongOrNull() ?: 0L
-                    onConfirm(name, nis, parentName, savings)
+                    onConfirm(name, nis, parentName, savings, biodata)
                 },
                 enabled = name.isNotBlank() && nis.isNotBlank() && parentName.isNotBlank(),
                 modifier = Modifier
