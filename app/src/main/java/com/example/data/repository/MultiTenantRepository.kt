@@ -1940,6 +1940,48 @@ class MultiTenantRepository(
         pb.updateRecord("liaison_notes", noteId, JSONObject().put("parentAck", true))
     }
 
+    suspend fun submitParentLeaveRequest(
+        student: Student,
+        statusType: AttendanceStatus,
+        dateKey: String,
+        reason: String,
+        parentName: String
+    ): Result<Boolean> = runCatching {
+        val cleanReason = reason.trim().take(600)
+        require(cleanReason.length >= 4) { "Alasan izin/sakit minimal 4 karakter." }
+        val encodedTitle = com.example.data.attendance.AttendanceLeaveStore.encodeLiaisonTitle(
+            statusType = statusType,
+            dateKey = dateKey,
+            studentName = student.name
+        )
+        val payload = JSONObject()
+            .put("userId", student.userId)
+            .put("schoolId", student.schoolId)
+            .put("studentId", student.id)
+            .put("studentName", student.name.take(100))
+            .put("category", LiaisonCategory.PERHATIAN.name)
+            .put("title", encodedTitle.take(120))
+            .put("content", cleanReason)
+            .put("parentAck", false)
+
+        val liaisonRes = runCatching {
+            pb.createRecord("liaison_notes", payload)
+        }
+        if (liaisonRes.isSuccess) {
+            true
+        } else {
+            val thread = ensureParentChatThread(student).getOrThrow()
+            val label = if (statusType == AttendanceStatus.SAKIT) "SAKIT" else "IZIN"
+            sendParentChatMessage(
+                thread = thread,
+                schoolId = student.schoolId,
+                parentName = parentName,
+                text = "[SURAT_IZIN|$label|$dateKey] Permohonan $label untuk ${student.name}: $cleanReason"
+            ).getOrThrow()
+            false
+        }
+    }
+
     suspend fun fetchParentCalendarNotes(
         schoolId: String,
         teacherUserId: String = ""

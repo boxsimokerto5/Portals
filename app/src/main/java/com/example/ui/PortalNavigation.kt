@@ -144,6 +144,9 @@ fun TeacherPortalApp(
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
     val isPhotoUploading by viewModel.isPhotoUploading.collectAsStateWithLifecycle()
     val attendanceState by viewModel.attendanceToday.collectAsStateWithLifecycle()
+    val attendanceHistoryState by viewModel.attendanceHistory.collectAsStateWithLifecycle()
+    val leaveRequests by viewModel.leaveRequests.collectAsStateWithLifecycle()
+    val attendanceRules by viewModel.attendanceRules.collectAsStateWithLifecycle()
 
     var academicsTab by remember { mutableStateOf(AcademicsTab.ATTENDANCE) }
     var selectedStudentForDetail by remember { mutableStateOf<Student?>(null) }
@@ -161,6 +164,7 @@ fun TeacherPortalApp(
     val currentRoute = navBackStackEntry?.destination?.route ?: ROUTE_DASHBOARD
     val isInChatRoom = currentRoute.startsWith("chat_room/")
     val usesCustomHeader = currentRoute == ROUTE_DASHBOARD ||
+        currentRoute == ROUTE_ACADEMICS ||
         currentRoute == ROUTE_SAVINGS ||
         currentRoute == ROUTE_PROFILE ||
         currentRoute == ROUTE_LIAISON ||
@@ -487,18 +491,55 @@ fun TeacherPortalApp(
                             }
 
                             composable(ROUTE_ACADEMICS) {
+                                val calNotes = (calendarState as? UiState.Success)?.data.orEmpty()
                                 AcademicsScreen(
                                     selectedTab = academicsTab,
                                     onSelectTab = { academicsTab = it },
+                                    profile = profile,
+                                    todayDateKey = viewModel.todayDateKey,
                                     todayLabel = viewModel.todayDisplayLabel,
                                     studentsState = studentsState,
+                                    attendanceTodayState = attendanceState,
+                                    attendanceHistoryState = attendanceHistoryState,
                                     gradesState = gradesState,
                                     schoolSubjects = schoolSubjects,
+                                    calendarNotes = calNotes,
+                                    leaveRequests = leaveRequests,
+                                    attendanceRules = attendanceRules,
                                     isBusy = isBusy,
+                                    onBack = { navigateToTab(ROUTE_DASHBOARD) },
                                     onMarkAttendance = { student, status ->
                                         viewModel.markAttendance(student, status)
                                     },
                                     onMarkAllPresent = { viewModel.markAllPresent() },
+                                    onCheckInQrOrNis = { rawToken ->
+                                        viewModel.recordQrCheckIn(rawToken)
+                                    },
+                                    onApproveLeaveRequest = { req ->
+                                        viewModel.approveLeaveRequest(req)
+                                    },
+                                    onRejectLeaveRequest = { req, note ->
+                                        viewModel.rejectLeaveRequest(req, note)
+                                    },
+                                    onCreateManualLeave = { st, type, date, reason ->
+                                        viewModel.submitManualLeaveRequest(st, type, date, reason)
+                                    },
+                                    onUpdateAttendanceRules = { config ->
+                                        viewModel.updateAttendanceRules(config)
+                                    },
+                                    onOpenStudentChat = { openStudentChat(it) },
+                                    onSendLiaisonReminder = { st, msg ->
+                                        viewModel.addLiaisonNote(
+                                            studentId = st.id,
+                                            studentName = st.name,
+                                            category = com.example.data.model.LiaisonCategory.PERHATIAN,
+                                            title = "Pengingat Kehadiran ${st.name}",
+                                            content = msg
+                                        )
+                                    },
+                                    onShowMessage = { msg ->
+                                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                                    },
                                     onAddGrade = { student, subject, title, score, notes ->
                                         viewModel.addGrade(student, subject, title, score, notes)
                                     },

@@ -464,3 +464,59 @@ data class StudentActivitySummary(
     val liaisonNotes: List<LiaisonNote> = emptyList()
 )
 
+enum class AttendanceRecapPeriod(val label: String) {
+    DAILY("Harian"),
+    MONTHLY("Bulanan"),
+    SEMESTER("Semester"),
+    YEARLY("Tahunan")
+}
+
+enum class LeaveRequestStatus(val label: String) {
+    PENDING("Menunggu"),
+    APPROVED("Disetujui"),
+    REJECTED("Ditolak");
+
+    companion object {
+        fun fromRaw(raw: String?): LeaveRequestStatus =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: PENDING
+    }
+}
+
+data class AttendanceLeaveRequest(
+    val id: String = "",
+    val studentId: String = "",
+    val studentName: String = "",
+    val parentName: String = "",
+    val dateKey: String = "",
+    val requestedStatus: AttendanceStatus = AttendanceStatus.IZIN,
+    val reason: String = "",
+    val attachmentNote: String = "",
+    val status: LeaveRequestStatus = LeaveRequestStatus.PENDING,
+    val teacherNote: String = "",
+    val sourceLiaisonNoteId: String = "",
+    val createdAt: Long? = null
+)
+
+data class AttendanceRulesConfig(
+    val entryCutoffHour: Int = 7,
+    val entryCutoffMinute: Int = 15,
+    val graceMinutes: Int = 5,
+    val activeWeekdays: Set<Int> = setOf(1, 2, 3, 4, 5), // ISO: 1=Senin .. 7=Minggu
+    val excludeNationalHolidays: Boolean = true,
+    val excludeSchoolHolidays: Boolean = true,
+    val autoDailySessionEnabled: Boolean = true
+) {
+    fun formattedCutoffTime(): String =
+        String.format(java.util.Locale.US, "%02d:%02d", entryCutoffHour.coerceIn(5, 11), entryCutoffMinute.coerceIn(0, 59))
+}
+
+data class QrScanCheckInResult(
+    val student: Student,
+    val status: AttendanceStatus,
+    val scanTimeLabel: String,
+    val isLate: Boolean,
+    val lateMinutes: Int,
+    val note: String
+)
+
+

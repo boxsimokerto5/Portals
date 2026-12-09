@@ -156,6 +156,7 @@ fun ParentScreen(
     var showSignOutDialog by remember { mutableStateOf(false) }
     var showAllCalendarSheet by remember { mutableStateOf(false) }
     var showChildDetailSheet by remember { mutableStateOf(false) }
+    var showLeaveRequestSheet by remember { mutableStateOf(false) }
 
     val selectedChild = remember(children, selectedChildId) {
         children.firstOrNull { it.id == selectedChildId } ?: children.firstOrNull()
@@ -609,6 +610,37 @@ fun ParentScreen(
                                             )
                                         }
 
+                                        Card(
+                                            shape = RoundedCornerShape(16.dp),
+                                            colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFBEB)),
+                                            border = BorderStroke(1.dp, Color(0xFFFDE68A)),
+                                            onClick = { showLeaveRequestSheet = true },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("parent_submit_leave_card")
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = "Ajukan Surat Izin / Sakit",
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color(0xFF78350F)
+                                                    )
+                                                    Text(
+                                                        text = "Kirim pemberitahuan absen langsung ke Wali Kelas",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = Color(0xFF92400E)
+                                                    )
+                                                }
+                                                StatusPill("Kirim Surat", Color(0xFF78350F), Color(0xFFFEF3C7))
+                                            }
+                                        }
+
                                         if (!todayHolidayName.isNullOrBlank()) {
                                             Surface(
                                                 shape = RoundedCornerShape(14.dp),
@@ -707,6 +739,20 @@ fun ParentScreen(
                                 }
 
                                 if (academicFilter == 0) {
+                                    item {
+                                        OutlinedButton(
+                                            onClick = { showLeaveRequestSheet = true },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp)
+                                                .heightIn(min = 48.dp)
+                                                .testTag("parent_academics_leave_btn")
+                                        ) {
+                                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text("Ajukan Surat Izin / Sakit Hari Ini")
+                                        }
+                                    }
                                     if (attendanceList.isEmpty()) {
                                         item {
                                             EmptyStatePanel(
@@ -978,6 +1024,31 @@ fun ParentScreen(
         )
     }
 
+    if (showLeaveRequestSheet && selectedChild != null) {
+        ParentLeaveRequestSheet(
+            student = selectedChild,
+            defaultDateKey = todayInfo.second,
+            onDismiss = { showLeaveRequestSheet = false },
+            onSubmit = { statusType, dateKey, reason ->
+                scope.launch {
+                    repo.submitParentLeaveRequest(
+                        student = selectedChild,
+                        statusType = statusType,
+                        dateKey = dateKey,
+                        reason = reason,
+                        parentName = session.displayName.ifBlank { selectedChild.parentName }
+                    ).onSuccess {
+                        showLeaveRequestSheet = false
+                        loadChildDetails(selectedChild)
+                        snackbarHostState.showSnackbar("Surat ${statusType.label.lowercase()} untuk ${selectedChild.name} berhasil dikirim ke Wali Kelas.")
+                    }.onFailure { err ->
+                        snackbarHostState.showSnackbar(err.message ?: "Gagal mengirim surat izin.")
+                    }
+                }
+            }
+        )
+    }
+
     if (showChangePasswordSheet) {
         ChangeOwnPasswordSheet(
             pbClient = pbClient,
@@ -1096,3 +1167,67 @@ private fun ParentStatCard(
         }
     }
 }
+
+@Composable
+private fun ParentLeaveRequestSheet(
+    student: Student,
+    defaultDateKey: String,
+    onDismiss: () -> Unit,
+    onSubmit: (AttendanceStatus, String, String) -> Unit
+) {
+    var selectedType by remember { mutableStateOf(AttendanceStatus.IZIN) }
+    var dateKey by remember { mutableStateOf(defaultDateKey) }
+    var reason by remember { mutableStateOf("") }
+
+    PortalModalBottomSheet(
+        onDismiss = onDismiss,
+        title = "Surat Izin / Sakit Wali Murid",
+        subtitle = "${student.name} • ${student.className}"
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(AttendanceStatus.IZIN, AttendanceStatus.SAKIT).forEach { stType ->
+                FilterChip(
+                    selected = selectedType == stType,
+                    onClick = { selectedType = stType },
+                    label = { Text(stType.label) }
+                )
+            }
+        }
+        OutlinedTextField(
+            value = dateKey,
+            onValueChange = { dateKey = it.take(10) },
+            label = { Text("Tanggal (YYYY-MM-DD)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = reason,
+            onValueChange = { reason = it },
+            label = { Text("Alasan / Keterangan") },
+            placeholder = { Text("Contoh: Demam ringan atau acara keluarga...") },
+            maxLines = 3,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("parent_leave_reason_input")
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+            ) { Text("Batal") }
+            Button(
+                onClick = { onSubmit(selectedType, dateKey, reason) },
+                enabled = reason.trim().length >= 4 && dateKey.length == 10,
+                modifier = Modifier
+                    .weight(1.3f)
+                    .heightIn(min = 48.dp)
+                    .testTag("parent_leave_submit_btn")
+            ) {
+                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Kirim Surat")
+            }
+        }
+    }
+}
+

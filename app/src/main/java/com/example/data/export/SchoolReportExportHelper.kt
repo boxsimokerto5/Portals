@@ -21,7 +21,10 @@ import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
 import androidx.core.content.FileProvider
+import com.example.data.attendance.AttendanceLeaveStore
+import com.example.data.attendance.StudentQrHelper
 import com.example.data.csv.SchoolCsvHelper
+import com.example.data.model.AttendanceRecapPeriod
 import com.example.data.model.PrintableAccountCard
 import com.example.data.model.SchoolTenant
 import com.example.data.model.Student
@@ -98,6 +101,56 @@ object SchoolReportExportHelper {
                     q(r.student.nis),
                     q(r.student.name),
                     q(r.student.className),
+                    r.hadirCount.toString(),
+                    r.sakitCount.toString(),
+                    r.izinCount.toString(),
+                    r.alphaCount.toString(),
+                    r.recordedDays.toString(),
+                    r.attendancePercent.toString()
+                ).joinToString(";")
+            ).append('\n')
+        }
+        val totH = rows.sumOf { it.hadirCount }
+        val totS = rows.sumOf { it.sakitCount }
+        val totI = rows.sumOf { it.izinCount }
+        val totA = rows.sumOf { it.alphaCount }
+        val totAll = totH + totS + totI + totA
+        val avgPct = if (totAll > 0) ((totH * 100.0) / totAll).toInt() else 0
+        sb.append(
+            listOf(
+                "",
+                "",
+                q("TOTAL (${rows.size} Siswa)"),
+                "",
+                totH.toString(),
+                totS.toString(),
+                totI.toString(),
+                totA.toString(),
+                totAll.toString(),
+                avgPct.toString()
+            ).joinToString(";")
+        )
+        return sb.toString()
+    }
+
+    fun buildTeacherAttendanceRecapCsv(
+        schoolName: String,
+        className: String,
+        period: AttendanceRecapPeriod,
+        periodLabel: String,
+        rows: List<StudentMonthlyAttendanceSummary>
+    ): String {
+        fun q(raw: String): String = "\"${raw.replace("\"", "\"\"")}\""
+        val sb = StringBuilder()
+        sb.append("Rekap Absensi ${period.label};${q(schoolName)};Kelas;${q(className)};Periode;${q(periodLabel)}\n")
+        sb.append("No;NIS;Nama Siswa;Kelas;Hadir;Sakit;Izin;Alpha;Total Hari Tercatat;Kehadiran (%)\n")
+        rows.forEachIndexed { idx, r ->
+            sb.append(
+                listOf(
+                    (idx + 1).toString(),
+                    q(r.student.nis),
+                    q(r.student.name),
+                    q(r.student.className.ifBlank { className }),
                     r.hadirCount.toString(),
                     r.sakitCount.toString(),
                     r.izinCount.toString(),
@@ -726,6 +779,287 @@ object SchoolReportExportHelper {
 
             val roleSlug = cleanSlug(cards.firstOrNull()?.roleLabel ?: "akun")
             val file = File(exportsDir(context), "kartu_akun_${roleSlug}_${cleanSlug(school.schoolCode)}.pdf")
+            FileOutputStream(file).use { out -> doc.writeTo(out) }
+            file
+        } finally {
+            doc.close()
+            logoBitmap?.recycle()
+        }
+    }
+
+    fun generateTeacherAttendanceRecapPdf(
+        context: Context,
+        school: SchoolTenant,
+        className: String,
+        period: AttendanceRecapPeriod,
+        periodLabel: String,
+        rows: List<StudentMonthlyAttendanceSummary>
+    ): Result<File> = runCatching {
+        val cols = listOf(
+            PdfTableColumn("No", 0.55f, Paint.Align.CENTER),
+            PdfTableColumn("NIS", 1.2f, Paint.Align.LEFT),
+            PdfTableColumn("Nama Siswa", 3.1f, Paint.Align.LEFT),
+            PdfTableColumn("H", 0.68f, Paint.Align.CENTER),
+            PdfTableColumn("S", 0.68f, Paint.Align.CENTER),
+            PdfTableColumn("I", 0.68f, Paint.Align.CENTER),
+            PdfTableColumn("A", 0.68f, Paint.Align.CENTER),
+            PdfTableColumn("Hari", 0.72f, Paint.Align.CENTER),
+            PdfTableColumn("% Hadir", 0.95f, Paint.Align.RIGHT)
+        )
+        val tableRows = rows.mapIndexed { idx, r ->
+            listOf(
+                (idx + 1).toString(),
+                r.student.nis,
+                r.student.name,
+                r.hadirCount.toString(),
+                r.sakitCount.toString(),
+                r.izinCount.toString(),
+                r.alphaCount.toString(),
+                r.recordedDays.toString(),
+                "${r.attendancePercent}%"
+            )
+        }
+        val totH = rows.sumOf { it.hadirCount }
+        val totS = rows.sumOf { it.sakitCount }
+        val totI = rows.sumOf { it.izinCount }
+        val totA = rows.sumOf { it.alphaCount }
+        val totRec = totH + totS + totI + totA
+        val totPct = if (totRec > 0) ((totH * 100.0) / totRec).toInt() else 0
+        val summaryRow = listOf(
+            "", "", "TOTAL (${rows.size} Siswa)",
+            totH.toString(), totS.toString(), totI.toString(), totA.toString(), totRec.toString(), "$totPct%"
+        )
+        val subtitle = "Kelas: $className  •  Rekap ${period.label}: $periodLabel"
+        val fileName = "rekap_absensi_${cleanSlug(period.label)}_${cleanSlug(className)}.pdf"
+        renderTabularReportPdf(
+            context = context,
+            school = school,
+            reportTitle = "REKAPITULASI ABSENSI ${period.label.uppercase(Locale.forLanguageTag("id-ID"))}",
+            reportSubtitle = subtitle,
+            columns = cols,
+            rows = tableRows,
+            summaryRow = summaryRow,
+            summaryHighlight = "Ringkasan ${period.label}: Hadir $totH • Sakit $totS • Izin $totI • Alpha $totA (Kehadiran $totPct%)",
+            fileName = fileName
+        )
+    }
+
+    fun generateStudentQrCardsPdf(
+        context: Context,
+        school: SchoolTenant,
+        className: String,
+        students: List<Student>
+    ): Result<File> = runCatching {
+        require(students.isNotEmpty()) { "Belum ada data siswa untuk dibuat kartu QR." }
+        val logoBitmap = SchoolLetterheadStore.decodeLogoBitmap(school.logoBase64)
+        val doc = PdfDocument()
+        try {
+            val cardsPerPage = 8 // 2 columns x 4 rows on A4
+            val chunks = students.sortedBy { it.name.lowercase() }.chunked(cardsPerPage)
+            val totalPages = chunks.size
+
+            val gap = 14f
+            val headerBannerH = 52f
+            val gridTop = MARGIN_TOP + headerBannerH + 10f
+            val gridBottom = PAGE_HEIGHT - MARGIN_BOTTOM - 16f
+            val colWidth = (PAGE_WIDTH - MARGIN_H * 2f - gap) / 2f
+            val rowHeight = (gridBottom - gridTop - gap * 3f) / 4f
+
+            val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 1.2f
+                color = Color.rgb(4, 120, 87)
+            }
+            val dashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 0.7f
+                color = Color.rgb(148, 163, 184)
+                pathEffect = DashPathEffect(floatArrayOf(4f, 4f), 0f)
+            }
+            val miniHdrPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = Color.rgb(4, 120, 87)
+            }
+            val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = Color.rgb(254, 243, 199)
+            }
+            val qrBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = Color.rgb(248, 250, 252)
+            }
+            val whiteBold = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                textSize = 9.2f
+            }
+            val whiteSub = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(253, 230, 138)
+                textSize = 7.4f
+            }
+            val pillTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(146, 64, 14)
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                textSize = 7.3f
+            }
+            val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(15, 23, 42)
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                textSize = 9.6f
+            }
+            val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(71, 85, 105)
+                textSize = 7.8f
+            }
+            val monoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(6, 95, 70)
+                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                textSize = 8.4f
+            }
+            val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(100, 116, 139)
+                textSize = 8f
+            }
+
+            chunks.forEachIndexed { pageIndex, pageStudents ->
+                val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageIndex + 1).create()
+                val page = doc.startPage(pageInfo)
+                val canvas = page.canvas
+
+                val topTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.rgb(15, 23, 42)
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    textSize = 12f
+                }
+                val topSubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.rgb(71, 85, 105)
+                    textSize = 8.5f
+                }
+                if (logoBitmap != null) {
+                    drawAspectFitBitmap(canvas, logoBitmap, RectF(MARGIN_H, MARGIN_TOP, MARGIN_H + 34f, MARGIN_TOP + 34f))
+                } else {
+                    drawDefaultCrest(canvas, school.name, RectF(MARGIN_H, MARGIN_TOP, MARGIN_H + 34f, MARGIN_TOP + 34f))
+                }
+                val textStartX = MARGIN_H + 42f
+                canvas.drawText(
+                    ellipsizeToWidth("KARTU QR ABSENSI SISWA • ${className.uppercase()}", topTitlePaint, PAGE_WIDTH - MARGIN_H - textStartX),
+                    textStartX,
+                    MARGIN_TOP + 13f,
+                    topTitlePaint
+                )
+                canvas.drawText(
+                    ellipsizeToWidth("${school.name}  •  Gunting garis putus-putus & scan di menu Scan QR", topSubPaint, PAGE_WIDTH - MARGIN_H - textStartX),
+                    textStartX,
+                    MARGIN_TOP + 27f,
+                    topSubPaint
+                )
+                canvas.drawLine(MARGIN_H, MARGIN_TOP + 40f, PAGE_WIDTH - MARGIN_H, MARGIN_TOP + 40f, borderPaint)
+
+                pageStudents.forEachIndexed { idx, student ->
+                    val col = idx % 2
+                    val row = idx / 2
+                    val left = MARGIN_H + col * (colWidth + gap)
+                    val top = gridTop + row * (rowHeight + gap)
+                    val right = left + colWidth
+                    val bottom = top + rowHeight
+
+                    canvas.drawRoundRect(RectF(left - 3f, top - 3f, right + 3f, bottom + 3f), 8f, 8f, dashPaint)
+                    canvas.drawRoundRect(RectF(left, top, right, bottom), 8f, 8f, borderPaint)
+
+                    val hdrH = 30f
+                    canvas.save()
+                    val clipPath = android.graphics.Path().apply {
+                        addRoundRect(RectF(left, top, right, top + hdrH + 8f), 8f, 8f, android.graphics.Path.Direction.CW)
+                    }
+                    canvas.clipPath(clipPath)
+                    canvas.drawRect(left, top, right, top + hdrH, miniHdrPaint)
+                    canvas.restore()
+
+                    if (logoBitmap != null) {
+                        drawAspectFitBitmap(canvas, logoBitmap, RectF(left + 7f, top + 4f, left + 27f, top + 24f))
+                    } else {
+                        drawDefaultCrest(canvas, school.name, RectF(left + 7f, top + 4f, left + 27f, top + 24f), lightText = true)
+                    }
+
+                    val hdrTextX = left + 33f
+                    val hdrAvailW = (right - 66f) - hdrTextX
+                    canvas.drawText(
+                        ellipsizeToWidth(school.name, whiteBold, hdrAvailW.coerceAtLeast(56f)),
+                        hdrTextX,
+                        top + 13f,
+                        whiteBold
+                    )
+                    canvas.drawText(
+                        "KARTU PRESENSI QR",
+                        hdrTextX,
+                        top + 23.5f,
+                        whiteSub
+                    )
+
+                    val stClass = student.className.ifBlank { className }
+                    val pillRect = RectF(right - 62f, top + 7f, right - 6f, top + 21f)
+                    canvas.drawRoundRect(pillRect, 6f, 6f, pillPaint)
+                    canvas.drawText(
+                        ellipsizeToWidth(stClass, pillTextPaint, 48f),
+                        pillRect.left + 5f,
+                        pillRect.top + 9.5f,
+                        pillTextPaint
+                    )
+
+                    val qrSize = (rowHeight - hdrH - 22f).coerceIn(58f, 84f)
+                    val qrLeft = right - qrSize - 9f
+                    val qrTop = top + hdrH + 10f
+                    val qrBoxRect = RectF(qrLeft - 3f, qrTop - 3f, qrLeft + qrSize + 3f, qrTop + qrSize + 3f)
+                    canvas.drawRoundRect(qrBoxRect, 6f, 6f, qrBgPaint)
+
+                    val payload = StudentQrHelper.buildQrPayload(school.schoolCode, student)
+                    val qrBitmap = StudentQrHelper.generateQrBitmap(payload, 240)
+                    try {
+                        canvas.drawBitmap(
+                            qrBitmap,
+                            Rect(0, 0, qrBitmap.width, qrBitmap.height),
+                            RectF(qrLeft, qrTop, qrLeft + qrSize, qrTop + qrSize),
+                            null
+                        )
+                    } finally {
+                        qrBitmap.recycle()
+                    }
+
+                    val infoX = left + 9f
+                    val infoMaxW = (qrLeft - infoX - 10f).coerceAtLeast(60f)
+                    var ty = top + hdrH + 18f
+                    canvas.drawText(ellipsizeToWidth(student.name, namePaint, infoMaxW), infoX, ty, namePaint)
+                    ty += 14f
+                    canvas.drawText("NIS: ${student.nis.ifBlank { "-" }}", infoX, ty, monoPaint)
+                    ty += 13f
+                    if (student.nisn.isNotBlank()) {
+                        canvas.drawText(ellipsizeToWidth("NISN: ${student.nisn}", metaPaint, infoMaxW), infoX, ty, metaPaint)
+                        ty += 12f
+                    }
+                    canvas.drawText(
+                        ellipsizeToWidth("Wali: ${student.parentName.ifBlank { "-" }}", metaPaint, infoMaxW),
+                        infoX,
+                        ty,
+                        metaPaint
+                    )
+                    canvas.drawText(
+                        "Scan QR saat hadir di kelas",
+                        infoX,
+                        bottom - 8f,
+                        Paint(metaPaint).apply { textSize = 6.8f }
+                    )
+                }
+
+                canvas.drawText(
+                    "Halaman ${pageIndex + 1} dari $totalPages  •  ${students.size} Kartu QR Siswa  •  ${todayLongId()}",
+                    MARGIN_H,
+                    PAGE_HEIGHT - 16f,
+                    footerPaint
+                )
+                doc.finishPage(page)
+            }
+
+            val file = File(exportsDir(context), "kartu_qr_absensi_${cleanSlug(className)}.pdf")
             FileOutputStream(file).use { out -> doc.writeTo(out) }
             file
         } finally {

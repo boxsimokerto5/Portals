@@ -1,10 +1,16 @@
 package com.example.ui.viewmodel
 
+import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.attendance.AttendanceLeaveStore
+import com.example.data.attendance.AttendanceRulesStore
+import com.example.data.attendance.StudentQrHelper
 import com.example.data.export.SchoolSubjectsStore
+import com.example.data.model.AttendanceLeaveRequest
 import com.example.data.model.AttendanceRecord
+import com.example.data.model.AttendanceRulesConfig
 import com.example.data.model.AttendanceStatus
 import com.example.data.model.BannerThemeStyle
 import com.example.data.model.CalendarNote
@@ -13,8 +19,10 @@ import com.example.data.model.ChatMessage
 import com.example.data.model.ChatSenderRole
 import com.example.data.model.ChatThread
 import com.example.data.model.GradeRecord
+import com.example.data.model.LeaveRequestStatus
 import com.example.data.model.LiaisonCategory
 import com.example.data.model.LiaisonNote
+import com.example.data.model.QrScanCheckInResult
 import com.example.data.model.SavingsTransaction
 import com.example.data.model.SavingsTxType
 import com.example.data.model.SchoolInfoBanner
@@ -25,6 +33,7 @@ import com.example.data.model.StudentBiodataInput
 import com.example.data.model.TeacherProfile
 import com.example.data.model.UiState
 import com.example.data.repository.PortalRepository
+import java.util.Calendar
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -66,7 +75,8 @@ class TeacherPortalViewModel(
     private val repository: PortalRepository?,
     private val currentUserId: String?,
     private val initialDisplayName: String,
-    private val initialEmail: String?
+    private val initialEmail: String?,
+    private val appContext: Context? = repository?.pb?.appContext
 ) : ViewModel() {
 
     private val isCloudMode: Boolean = repository != null && !currentUserId.isNullOrBlank()
@@ -90,6 +100,20 @@ class TeacherPortalViewModel(
     private val localStudents = MutableStateFlow(createInitialLocalStudents())
     private val localGrades = MutableStateFlow(createInitialLocalGrades())
     private val localAttendance = MutableStateFlow(createInitialLocalAttendance())
+    private val localAttendanceHistory = MutableStateFlow(createInitialLocalAttendanceHistory())
+    private val localLeaveRequests = MutableStateFlow(createInitialLocalLeaveRequests())
+    private val _attendanceRules = MutableStateFlow(
+        if (appContext != null) {
+            AttendanceRulesStore.load(
+                appContext,
+                repository?.pb?.session?.value?.schoolCode ?: "SDN-NUSANTARA-01",
+                currentUserId.orEmpty().ifBlank { "local_teacher" }
+            )
+        } else {
+            AttendanceRulesConfig()
+        }
+    )
+    val attendanceRules: StateFlow<AttendanceRulesConfig> = _attendanceRules.asStateFlow()
     private val localSavings = MutableStateFlow(createInitialLocalSavings())
     private val localLiaisonNotes = MutableStateFlow(createInitialLocalLiaisonNotes())
     private val localCalendarNotes = MutableStateFlow(createInitialLocalCalendarNotes())
@@ -199,6 +223,14 @@ class TeacherPortalViewModel(
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(localAttendance.value))
         }
 
+    val attendanceHistory: StateFlow<UiState<List<AttendanceRecord>>> =
+        if (isCloudMode && repository != null && currentUserId != null) {
+            repository.observeAttendanceHistory(currentUserId).toUiState("Gagal memuat riwayat absensi")
+        } else {
+            localAttendanceHistory.map { UiState.Success(it) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(localAttendanceHistory.value))
+        }
+
     val savingsTransactions: StateFlow<UiState<List<SavingsTransaction>>> =
         if (isCloudMode && repository != null && currentUserId != null) {
             repository.observeSavingsTransactions(currentUserId).toUiState("Gagal memuat mutasi tabungan")
@@ -214,6 +246,25 @@ class TeacherPortalViewModel(
             localLiaisonNotes.map { UiState.Success(it) }
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(localLiaisonNotes.value))
         }
+
+    val leaveRequests: StateFlow<List<AttendanceLeaveRequest>> = combine(
+        liaisonNotes,
+        localLeaveRequests
+    ) { lnState, storedList ->
+        val notes = (lnState as? UiState.Success)?.data.orEmpty()
+        val fromNotes = notes.mapNotNull { AttendanceLeaveStore.decodeFromLiaisonNote(it) }
+        if (isCloudMode) {
+            val noteIds = fromNotes.map { it.sourceLiaisonNoteId }.toSet()
+            val extraLocal = storedList.filter { it.sourceLiaisonNoteId.isBlank() || it.sourceLiaisonNoteId !in noteIds }
+            (fromNotes + extraLocal).sortedByDescending { it.createdAt ?: 0L }
+        } else {
+            storedList.sortedByDescending { it.createdAt ?: 0L }
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = localLeaveRequests.value
+    )
 
     val calendarNotes: StateFlow<UiState<List<CalendarNote>>> =
         if (isCloudMode && repository != null && currentUserId != null) {
@@ -499,31 +550,46 @@ class TeacherPortalViewModel(
     }
 
     fun markAttendance(student: Student, status: AttendanceStatus, note: String? = null) {
+        markAttendanceForDate(student, todayDateKey, status, note)
+    }
+
+    fun markAttendanceForDate(
+        student: Student,
+        dateKey: String,
+        status: AttendanceStatus,
+        note: String? = null
+    ) {
+        val isToday = dateKey == todayDateKey
         if (isCloudMode && repository != null) {
             viewModelScope.launch {
-                repository.markAttendance(student, todayDateKey, status, note)
-                    .onSuccess { _feedbackMessage.tryEmit("${student.name}: ${status.label}") }
+                repository.markAttendance(student, dateKey, status, note, isTodayDate = isToday)
+                    .onSuccess { _feedbackMessage.tryEmit("${student.name} ($dateKey): ${status.label}") }
                     .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal menyimpan kehadiran.") }
             }
         } else {
             val now = System.currentTimeMillis()
-            localStudents.update { list ->
-                list.map { if (it.id == student.id) it.copy(attendanceToday = status.name, updatedAt = now) else it }
+            if (isToday) {
+                localStudents.update { list ->
+                    list.map { if (it.id == student.id) it.copy(attendanceToday = status.name, updatedAt = now) else it }
+                }
             }
-            localAttendance.update { list ->
-                val attId = "${todayDateKey}_${student.id}"
-                val filtered = list.filterNot { it.id == attId }
-                filtered + AttendanceRecord(
-                    id = attId,
-                    userId = "local_teacher",
-                    studentId = student.id,
-                    studentName = student.name,
-                    dateKey = todayDateKey,
-                    status = status.name,
-                    note = note,
-                    createdAt = now,
-                    updatedAt = now
-                )
+            val attId = "${dateKey}_${student.id}"
+            val newRec = AttendanceRecord(
+                id = attId,
+                userId = "local_teacher",
+                studentId = student.id,
+                studentName = student.name,
+                dateKey = dateKey,
+                status = status.name,
+                note = note,
+                createdAt = now,
+                updatedAt = now
+            )
+            if (isToday) {
+                localAttendance.update { list -> list.filterNot { it.id == attId } + newRec }
+            }
+            localAttendanceHistory.update { list ->
+                (listOf(newRec) + list.filterNot { it.id == attId }).sortedByDescending { it.dateKey }
             }
             _feedbackMessage.tryEmit("${student.name}: ${status.label}")
         }
@@ -545,8 +611,164 @@ class TeacherPortalViewModel(
             localStudents.update { list ->
                 list.map { it.copy(attendanceToday = AttendanceStatus.HADIR.name, updatedAt = now) }
             }
+            val newTodayList = currentStudents.map { st ->
+                AttendanceRecord(
+                    id = "${todayDateKey}_${st.id}",
+                    userId = "local_teacher",
+                    studentId = st.id,
+                    studentName = st.name,
+                    dateKey = todayDateKey,
+                    status = AttendanceStatus.HADIR.name,
+                    note = null,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            }
+            localAttendance.value = newTodayList
+            localAttendanceHistory.update { list ->
+                val nonToday = list.filterNot { it.dateKey == todayDateKey }
+                (newTodayList + nonToday).sortedByDescending { it.dateKey }
+            }
             _feedbackMessage.tryEmit("Seluruh siswa ditandai Hadir hari ini.")
         }
+    }
+
+    fun recordQrCheckIn(rawQrOrNis: String): Result<QrScanCheckInResult> {
+        val currentStudents = (students.value as? UiState.Success)?.data.orEmpty()
+        val matched = StudentQrHelper.findStudentByQrOrNis(rawQrOrNis, currentStudents)
+            ?: return Result.failure(IllegalArgumentException("Kode QR atau NIS \"$rawQrOrNis\" tidak cocok dengan siswa di kelas ini."))
+
+        val nowCal = Calendar.getInstance()
+        val timeLabel = SimpleDateFormat("HH:mm", Locale.US).format(nowCal.time)
+        val rules = _attendanceRules.value
+        val (isLate, lateMinutes) = AttendanceRulesStore.evaluateLateMinutes(rules, nowCal)
+        val note = if (isLate) {
+            "Scan QR $timeLabel • Terlambat $lateMinutes mnt"
+        } else {
+            "Scan QR $timeLabel • Tepat waktu"
+        }
+        markAttendanceForDate(matched, todayDateKey, AttendanceStatus.HADIR, note)
+        return Result.success(
+            QrScanCheckInResult(
+                student = matched,
+                status = AttendanceStatus.HADIR,
+                scanTimeLabel = timeLabel,
+                isLate = isLate,
+                lateMinutes = lateMinutes,
+                note = note
+            )
+        )
+    }
+
+    fun updateAttendanceRules(config: AttendanceRulesConfig) {
+        _attendanceRules.value = config
+        val ctx = appContext
+        if (ctx != null) {
+            val profile = (teacherProfile.value as? UiState.Success)?.data
+            val sc = profile?.schoolCode ?: repository?.pb?.session?.value?.schoolCode ?: "SDN-NUSANTARA-01"
+            val uid = currentUserId.orEmpty().ifBlank { "local_teacher" }
+            AttendanceRulesStore.save(ctx, sc, uid, config)
+        }
+        _feedbackMessage.tryEmit("Aturan jam masuk & hari efektif disimpan.")
+    }
+
+    fun approveLeaveRequest(req: AttendanceLeaveRequest) {
+        val currentStudents = (students.value as? UiState.Success)?.data.orEmpty()
+        val student = currentStudents.firstOrNull { it.id == req.studentId }
+        val targetDate = req.dateKey.ifBlank { todayDateKey }
+        if (student != null) {
+            val attNote = "Surat Izin Wali: ${req.reason.take(120)}"
+            markAttendanceForDate(student, targetDate, req.requestedStatus, attNote)
+        }
+        if (isCloudMode && repository != null && req.sourceLiaisonNoteId.isNotBlank()) {
+            val newTitle = AttendanceLeaveStore.encodeLiaisonTitle(
+                statusType = req.requestedStatus,
+                dateKey = targetDate,
+                studentName = req.studentName,
+                reqStatus = LeaveRequestStatus.APPROVED
+            )
+            viewModelScope.launch {
+                repository.updateLeaveLiaisonStatus(req.sourceLiaisonNoteId, newTitle, approved = true)
+            }
+        }
+        localLeaveRequests.update { list ->
+            val updated = list.map {
+                if (it.id == req.id) it.copy(status = LeaveRequestStatus.APPROVED, teacherNote = "Disetujui & masuk absensi") else it
+            }
+            persistLocalLeaveList(updated)
+            updated
+        }
+        _feedbackMessage.tryEmit("Izin ${req.studentName} disetujui & tercatat di absensi.")
+    }
+
+    fun rejectLeaveRequest(req: AttendanceLeaveRequest, teacherNote: String) {
+        val noteText = teacherNote.trim().ifBlank { "Ditolak oleh Wali Kelas" }
+        if (isCloudMode && repository != null && req.sourceLiaisonNoteId.isNotBlank()) {
+            val newTitle = AttendanceLeaveStore.encodeLiaisonTitle(
+                statusType = req.requestedStatus,
+                dateKey = req.dateKey.ifBlank { todayDateKey },
+                studentName = req.studentName,
+                reqStatus = LeaveRequestStatus.REJECTED
+            )
+            viewModelScope.launch {
+                repository.updateLeaveLiaisonStatus(req.sourceLiaisonNoteId, newTitle, approved = true)
+            }
+        }
+        localLeaveRequests.update { list ->
+            val updated = list.map {
+                if (it.id == req.id) it.copy(status = LeaveRequestStatus.REJECTED, teacherNote = noteText) else it
+            }
+            persistLocalLeaveList(updated)
+            updated
+        }
+        _feedbackMessage.tryEmit("Permohonan izin ${req.studentName} ditandai Ditolak.")
+    }
+
+    fun submitManualLeaveRequest(
+        student: Student,
+        statusType: AttendanceStatus,
+        dateKey: String,
+        reason: String
+    ) {
+        val cleanType = if (statusType == AttendanceStatus.SAKIT) AttendanceStatus.SAKIT else AttendanceStatus.IZIN
+        val cleanReason = reason.trim().ifBlank { "Keterangan dari wali murid" }
+        val targetDate = dateKey.ifBlank { todayDateKey }
+        val req = AttendanceLeaveRequest(
+            id = "lv_${UUID.randomUUID().toString().take(8)}",
+            studentId = student.id,
+            studentName = student.name,
+            parentName = student.parentName.ifBlank { "Wali Murid" },
+            dateKey = targetDate,
+            requestedStatus = cleanType,
+            reason = cleanReason,
+            status = LeaveRequestStatus.APPROVED,
+            teacherNote = "Dicatat oleh Guru",
+            createdAt = System.currentTimeMillis()
+        )
+        localLeaveRequests.update { list ->
+            val updated = listOf(req) + list
+            persistLocalLeaveList(updated)
+            updated
+        }
+        markAttendanceForDate(student, targetDate, cleanType, "Surat Izin: $cleanReason")
+        if (isCloudMode && repository != null) {
+            val encodedTitle = AttendanceLeaveStore.encodeLiaisonTitle(
+                statusType = cleanType,
+                dateKey = targetDate,
+                studentName = student.name,
+                reqStatus = LeaveRequestStatus.APPROVED
+            )
+            viewModelScope.launch {
+                repository.addLiaisonNote(student.id, student.name, LiaisonCategory.PERHATIAN, encodedTitle, cleanReason)
+            }
+        }
+    }
+
+    private fun persistLocalLeaveList(list: List<AttendanceLeaveRequest>) {
+        val ctx = appContext ?: return
+        val sc = repository?.pb?.session?.value?.schoolCode ?: "SDN-NUSANTARA-01"
+        val uid = currentUserId.orEmpty().ifBlank { "local_teacher" }
+        AttendanceLeaveStore.saveLocal(ctx, sc, uid, list)
     }
 
     fun addGrade(student: Student, subject: String, assessmentTitle: String, score: Long, notes: String?) {
@@ -908,11 +1130,76 @@ class TeacherPortalViewModel(
     private fun createInitialLocalAttendance(): List<AttendanceRecord> {
         val now = System.currentTimeMillis()
         return listOf(
-            AttendanceRecord("${todayDateKey}_st_alya", "local_teacher", "st_alya", "Alya Putri Rahmawati", todayDateKey, AttendanceStatus.HADIR.name, null, now, now),
-            AttendanceRecord("${todayDateKey}_st_budi", "local_teacher", "st_budi", "Budi Santoso", todayDateKey, AttendanceStatus.HADIR.name, null, now, now),
+            AttendanceRecord("${todayDateKey}_st_alya", "local_teacher", "st_alya", "Alya Putri Rahmawati", todayDateKey, AttendanceStatus.HADIR.name, "Scan QR 06:58 • Tepat waktu", now, now),
+            AttendanceRecord("${todayDateKey}_st_budi", "local_teacher", "st_budi", "Budi Santoso", todayDateKey, AttendanceStatus.HADIR.name, "Scan QR 07:24 • Terlambat 4 mnt", now, now),
             AttendanceRecord("${todayDateKey}_st_citra", "local_teacher", "st_citra", "Citra Lestari", todayDateKey, AttendanceStatus.IZIN.name, "Acara keluarga", now, now),
-            AttendanceRecord("${todayDateKey}_st_dimas", "local_teacher", "st_dimas", "Dimas Pratama", todayDateKey, AttendanceStatus.HADIR.name, null, now, now),
+            AttendanceRecord("${todayDateKey}_st_dimas", "local_teacher", "st_dimas", "Dimas Pratama", todayDateKey, AttendanceStatus.HADIR.name, "Scan QR 07:05 • Tepat waktu", now, now),
             AttendanceRecord("${todayDateKey}_st_farah", "local_teacher", "st_farah", "Farah Nabila Azzahra", todayDateKey, AttendanceStatus.SAKIT.name, "Demam ringan", now, now)
+        )
+    }
+
+    private fun createInitialLocalAttendanceHistory(): List<AttendanceRecord> {
+        val now = System.currentTimeMillis()
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        fun pastKey(daysAgo: Int): String {
+            val c = Calendar.getInstance()
+            c.add(Calendar.DAY_OF_MONTH, -daysAgo)
+            return fmt.format(c.time)
+        }
+        val d1 = pastKey(1)
+        val d2 = pastKey(2)
+        val d3 = pastKey(3)
+        return createInitialLocalAttendance() + listOf(
+            AttendanceRecord("${d1}_st_alya", "local_teacher", "st_alya", "Alya Putri Rahmawati", d1, AttendanceStatus.HADIR.name, "Tepat waktu", now, now),
+            AttendanceRecord("${d1}_st_budi", "local_teacher", "st_budi", "Budi Santoso", d1, AttendanceStatus.ALPHA.name, "Tanpa keterangan", now, now),
+            AttendanceRecord("${d1}_st_citra", "local_teacher", "st_citra", "Citra Lestari", d1, AttendanceStatus.HADIR.name, "Tepat waktu", now, now),
+            AttendanceRecord("${d1}_st_dimas", "local_teacher", "st_dimas", "Dimas Pratama", d1, AttendanceStatus.HADIR.name, "Scan QR 07:28 • Terlambat 8 mnt", now, now),
+            AttendanceRecord("${d1}_st_farah", "local_teacher", "st_farah", "Farah Nabila Azzahra", d1, AttendanceStatus.HADIR.name, "Tepat waktu", now, now),
+            AttendanceRecord("${d2}_st_alya", "local_teacher", "st_alya", "Alya Putri Rahmawati", d2, AttendanceStatus.HADIR.name, null, now, now),
+            AttendanceRecord("${d2}_st_budi", "local_teacher", "st_budi", "Budi Santoso", d2, AttendanceStatus.HADIR.name, null, now, now),
+            AttendanceRecord("${d2}_st_citra", "local_teacher", "st_citra", "Citra Lestari", d2, AttendanceStatus.HADIR.name, null, now, now),
+            AttendanceRecord("${d2}_st_dimas", "local_teacher", "st_dimas", "Dimas Pratama", d2, AttendanceStatus.ALPHA.name, "Tidak masuk tanpa kabar", now, now),
+            AttendanceRecord("${d2}_st_farah", "local_teacher", "st_farah", "Farah Nabila Azzahra", d2, AttendanceStatus.HADIR.name, null, now, now),
+            AttendanceRecord("${d3}_st_alya", "local_teacher", "st_alya", "Alya Putri Rahmawati", d3, AttendanceStatus.HADIR.name, null, now, now),
+            AttendanceRecord("${d3}_st_budi", "local_teacher", "st_budi", "Budi Santoso", d3, AttendanceStatus.HADIR.name, null, now, now)
+        )
+    }
+
+    private fun createInitialLocalLeaveRequests(): List<AttendanceLeaveRequest> {
+        val ctx = appContext
+        if (ctx != null) {
+            val saved = AttendanceLeaveStore.loadLocal(
+                ctx,
+                repository?.pb?.session?.value?.schoolCode ?: "SDN-NUSANTARA-01",
+                currentUserId.orEmpty().ifBlank { "local_teacher" }
+            )
+            if (saved.isNotEmpty()) return saved
+        }
+        val now = System.currentTimeMillis()
+        return listOf(
+            AttendanceLeaveRequest(
+                id = "lv_starter_1",
+                studentId = "st_citra",
+                studentName = "Citra Lestari",
+                parentName = "Bapak Hendra Wijaya",
+                dateKey = todayDateKey,
+                requestedStatus = AttendanceStatus.IZIN,
+                reason = "Mengikuti acara keluarga di luar kota, mohon izin tidak masuk hari ini.",
+                status = LeaveRequestStatus.PENDING,
+                createdAt = now - 1800_000L
+            ),
+            AttendanceLeaveRequest(
+                id = "lv_starter_2",
+                studentId = "st_farah",
+                studentName = "Farah Nabila Azzahra",
+                parentName = "Bapak Agus Salim",
+                dateKey = todayDateKey,
+                requestedStatus = AttendanceStatus.SAKIT,
+                reason = "Demam ringan sejak tadi malam, sedang beristirahat di rumah.",
+                status = LeaveRequestStatus.APPROVED,
+                teacherNote = "Semoga lekas sembuh",
+                createdAt = now - 5400_000L
+            )
         )
     }
 

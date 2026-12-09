@@ -39,6 +39,7 @@ class PortalRepository(
     private val _students = MutableStateFlow<List<Student>>(emptyList())
     private val _grades = MutableStateFlow<List<GradeRecord>>(emptyList())
     private val _attendance = MutableStateFlow<List<AttendanceRecord>>(emptyList())
+    private val _attendanceHistory = MutableStateFlow<List<AttendanceRecord>>(emptyList())
     private val _savings = MutableStateFlow<List<SavingsTransaction>>(emptyList())
     private val _liaisonNotes = MutableStateFlow<List<LiaisonNote>>(emptyList())
     private val _calendarNotes = MutableStateFlow<List<CalendarNote>>(emptyList())
@@ -107,6 +108,9 @@ class PortalRepository(
     fun observeAttendance(@Suppress("UNUSED_PARAMETER") uid: String, @Suppress("UNUSED_PARAMETER") dateKey: String): Flow<List<AttendanceRecord>> =
         _attendance
 
+    fun observeAttendanceHistory(@Suppress("UNUSED_PARAMETER") uid: String): Flow<List<AttendanceRecord>> =
+        _attendanceHistory
+
     fun observeSavingsTransactions(@Suppress("UNUSED_PARAMETER") uid: String): Flow<List<SavingsTransaction>> = _savings
 
     fun observeLiaisonNotes(@Suppress("UNUSED_PARAMETER") uid: String): Flow<List<LiaisonNote>> = _liaisonNotes
@@ -130,6 +134,7 @@ class PortalRepository(
         refreshStudents(uid)
         refreshGrades(uid)
         refreshAttendance(uid, todayDateKey)
+        refreshAttendanceHistory(uid)
         refreshSavings(uid)
         refreshLiaisonNotes(uid)
         refreshCalendarNotes(uid)
@@ -162,7 +167,10 @@ class PortalRepository(
                     "school_subjects" -> refreshSchoolSubjects()
                     "students" -> refreshStudents(uid)
                     "grades" -> refreshGrades(uid)
-                    "attendance" -> refreshAttendance(uid, todayDateKey)
+                    "attendance" -> {
+                        refreshAttendance(uid, todayDateKey)
+                        refreshAttendanceHistory(uid)
+                    }
                     "savings" -> refreshSavings(uid)
                     "liaison_notes" -> refreshLiaisonNotes(uid)
                     "calendar_notes" -> refreshCalendarNotes(uid)
@@ -303,6 +311,16 @@ class PortalRepository(
             filter = withSchoolScope("userId='$safeUid' && dateKey='$safeDate'")
         )
         _attendance.value = items.map { it.toAttendanceRecord() }
+    }
+
+    suspend fun refreshAttendanceHistory(uid: String) {
+        val safeUid = escapeFilter(uid)
+        val items = pb.listAllRecords(
+            collection = "attendance",
+            filter = withSchoolScope("userId='$safeUid'"),
+            sort = "-dateKey,-updated"
+        )
+        _attendanceHistory.value = items.map { it.toAttendanceRecord() }
     }
 
     private suspend fun refreshSavings(uid: String) {
@@ -564,7 +582,8 @@ class PortalRepository(
         student: Student,
         dateKey: String,
         status: AttendanceStatus,
-        note: String? = null
+        note: String? = null,
+        isTodayDate: Boolean = true
     ): Result<Unit> = runCatching {
         val uid = requireUserId()
         require(status != AttendanceStatus.BELUM) { "Pilih status kehadiran yang valid." }
@@ -594,9 +613,12 @@ class PortalRepository(
             pb.createRecord("attendance", createBody)
         }
 
-        pb.updateRecord("students", student.id, JSONObject().put("attendanceToday", status.name))
-        refreshStudents(uid)
-        refreshAttendance(uid, dateKey)
+        if (isTodayDate) {
+            pb.updateRecord("students", student.id, JSONObject().put("attendanceToday", status.name))
+            refreshStudents(uid)
+            refreshAttendance(uid, dateKey)
+        }
+        refreshAttendanceHistory(uid)
     }
 
     suspend fun markAllStudentsPresent(students: List<Student>, dateKey: String): Result<Unit> = runCatching {
@@ -629,6 +651,7 @@ class PortalRepository(
         }
         refreshStudents(uid)
         refreshAttendance(uid, dateKey)
+        refreshAttendanceHistory(uid)
     }
 
     // --- Grades ---
@@ -763,6 +786,22 @@ class PortalRepository(
     suspend fun toggleLiaisonAck(noteId: String, currentAck: Boolean): Result<Unit> = runCatching {
         val uid = requireUserId()
         pb.updateRecord("liaison_notes", noteId, JSONObject().put("parentAck", !currentAck))
+        refreshLiaisonNotes(uid)
+    }
+
+    suspend fun updateLeaveLiaisonStatus(
+        noteId: String,
+        newTitle: String,
+        approved: Boolean
+    ): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        pb.updateRecord(
+            "liaison_notes",
+            noteId,
+            JSONObject()
+                .put("title", newTitle.take(120))
+                .put("parentAck", approved)
+        )
         refreshLiaisonNotes(uid)
     }
 
