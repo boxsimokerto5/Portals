@@ -659,19 +659,23 @@ private fun GojekStyleBottomBar(
     pendingLiaisonCount: Int,
     onSelectTab: (String) -> Unit
 ) {
+    val activePillBg = Color(0xFFFEF3C7)
+    val activeAccent = Color(0xFF78350F)
+    val unselectedTint = Color(0xFF475569)
+
     Surface(
-        color = MaterialTheme.colorScheme.surface,
+        color = Color(0xFFFDFCFB),
         shadowElevation = 8.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.navigationBarsPadding()) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            HorizontalDivider(color = Color(0xFFE6ECE8))
             Row(
                 horizontalArrangement = Arrangement.SpaceAround,
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(64.dp)
+                    .height(68.dp)
                     .padding(horizontal = 6.dp)
             ) {
                 tabs.forEach { tab ->
@@ -684,7 +688,7 @@ private fun GojekStyleBottomBar(
                     }
 
                     if (isCenter) {
-                        // GoPay / Bayar-style elevated sky-blue center button
+                        // Elevated Emerald-to-Teal Center Tabungan Button matching Admin Hero colors
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
@@ -701,7 +705,7 @@ private fun GojekStyleBottomBar(
                                 shadowElevation = 4.dp,
                                 border = BorderStroke(
                                     2.dp,
-                                    if (selected) MaterialTheme.colorScheme.primary else Color.White
+                                    if (selected) Color(0xFFD97706) else Color.White
                                 ),
                                 modifier = Modifier.size(44.dp)
                             ) {
@@ -710,10 +714,10 @@ private fun GojekStyleBottomBar(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .background(
-                                            Brush.verticalGradient(
+                                            Brush.linearGradient(
                                                 colors = listOf(
-                                                    Color(0xFF38BDF8),
-                                                    MaterialTheme.colorScheme.tertiary
+                                                    Color(0xFF047857),
+                                                    Color(0xFF0F766E)
                                                 )
                                             )
                                         )
@@ -731,7 +735,7 @@ private fun GojekStyleBottomBar(
                                 text = tab.label,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (selected) Color(0xFF047857) else unselectedTint,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -748,39 +752,37 @@ private fun GojekStyleBottomBar(
                                 .padding(vertical = 4.dp)
                                 .testTag(tab.testTag)
                         ) {
-                            // Top green active indicator bar like Gojek's Home tab
                             Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .width(24.dp)
-                                    .height(3.dp)
+                                    .width(52.dp)
+                                    .height(30.dp)
                                     .clip(RoundedCornerShape(50))
-                                    .background(
-                                        if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
-                                    )
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            BadgedBox(
-                                badge = {
-                                    if (badgeCount > 0) {
-                                        Badge(containerColor = StatusAlpha, contentColor = Color.White) {
-                                            Text("$badgeCount")
+                                    .background(if (selected) activePillBg else Color.Transparent)
+                            ) {
+                                BadgedBox(
+                                    badge = {
+                                        if (badgeCount > 0) {
+                                            Badge(containerColor = StatusAlpha, contentColor = Color.White) {
+                                                Text("$badgeCount")
+                                            }
                                         }
                                     }
+                                ) {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = tab.label,
+                                        tint = if (selected) activeAccent else unselectedTint,
+                                        modifier = Modifier.size(21.dp)
+                                    )
                                 }
-                            ) {
-                                Icon(
-                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                    contentDescription = tab.label,
-                                    tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(22.dp)
-                                )
                             }
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = tab.label,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (selected) activeAccent else unselectedTint,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )

@@ -95,10 +95,7 @@ import com.example.ui.components.StatusPill
 import com.example.ui.components.StudentAvatar
 import com.example.ui.components.attendanceColors
 import com.example.ui.components.formatRupiah
-import com.example.ui.theme.EmeraldBright
 import com.example.ui.theme.JetBrainsMonoFamily
-import com.example.ui.theme.StarPillBg
-import com.example.ui.theme.StarPillText
 import com.example.ui.theme.StatusAlphaBg
 import com.example.ui.theme.StatusHadir
 import com.example.ui.theme.StatusHadirBg
@@ -165,38 +162,42 @@ fun DashboardScreen(
         }
     }
 
+    val teacherHeroStart = Color(0xFF047857)
+    val teacherHeroMid = Color(0xFF0F766E)
+    val teacherHeroEnd = Color(0xFFB45309)
+    val teacherSheetCreamBg = Color(0xFFFDFCFB)
+    val teacherWarmAccent = Color(0xFFB45309)
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(teacherSheetCreamBg),
         contentPadding = PaddingValues(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Gojek-Inspired Fresh Green Top Header + Search Pill + 3 Overlapping Hero Service Cards
+        // 1. Emerald-to-Amber Curved Hero Header (matching School Admin theme)
         item {
-            Box(modifier = Modifier.fillMaxWidth()) {
-                // Deep-to-bright green gradient backdrop keeping header text crisp & high-contrast
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(315.dp)
-                        .background(
-                            Brush.verticalGradient(
-                                0.0f to Color(0xFF006629),
-                                0.45f to MaterialTheme.colorScheme.primary,
-                                0.76f to EmeraldBright.copy(alpha = 0.55f),
-                                1.0f to MaterialTheme.colorScheme.background
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                teacherHeroStart,
+                                teacherHeroMid,
+                                teacherHeroEnd
                             )
                         )
-                )
-
+                    )
+            ) {
                 Column(
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
                 ) {
-                    // Top Bar: White Search Pill + Yellow Class Badge Pill + Cloud Sync icon
+                    // Top Bar: White Search Pill + Dark Translucent Class Pill + Circular White Action Buttons
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -204,11 +205,11 @@ fun DashboardScreen(
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = Color.White,
-                            shadowElevation = 2.dp,
+                            color = Color.White.copy(alpha = 0.96f),
+                            shadowElevation = 3.dp,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp)
+                                .height(46.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -219,8 +220,8 @@ fun DashboardScreen(
                                 Icon(
                                     imageVector = Icons.Filled.Search,
                                     contentDescription = "Cari siswa",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
+                                    tint = teacherHeroMid,
+                                    modifier = Modifier.size(19.dp)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Box(modifier = Modifier.weight(1f)) {
@@ -228,7 +229,7 @@ fun DashboardScreen(
                                         Text(
                                             text = "Cari siswa atau wali...",
                                             style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = Color(0xFF64748B),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -238,9 +239,9 @@ fun DashboardScreen(
                                         onValueChange = { searchQuery = it },
                                         singleLine = true,
                                         textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                            color = MaterialTheme.colorScheme.onSurface
+                                            color = Color(0xFF0F172A)
                                         ),
-                                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                        cursorBrush = SolidColor(teacherHeroStart),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .testTag("dashboard_search_input")
@@ -254,7 +255,7 @@ fun DashboardScreen(
                                         Icon(
                                             imageVector = Icons.Filled.Close,
                                             contentDescription = "Bersihkan pencarian",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            tint = Color(0xFF64748B),
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
@@ -262,34 +263,35 @@ fun DashboardScreen(
                             }
                         }
 
-                        // Yellow Star-style Class Pill (tap to edit class)
+                        // Dark Translucent Class Badge Pill matching Admin School Pill
                         Surface(
-                            shape = CircleShape,
-                            color = StarPillBg,
-                            shadowElevation = 2.dp,
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color.Black.copy(alpha = 0.34f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
                             modifier = Modifier
-                                .height(44.dp)
-                                .clip(CircleShape)
+                                .height(46.dp)
+                                .clip(RoundedCornerShape(999.dp))
                                 .clickable { showEditClassDialog = true }
                                 .testTag("edit_class_button")
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 modifier = Modifier.padding(horizontal = 12.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Star,
                                     contentDescription = null,
-                                    tint = StarPillText,
-                                    modifier = Modifier.size(18.dp)
+                                    tint = Color(0xFFFDE68A),
+                                    modifier = Modifier.size(16.dp)
                                 )
-                                Spacer(modifier = Modifier.width(5.dp))
                                 Text(
-                                    text = profile?.className ?: "Kelas 5A",
+                                    text = (profile?.className ?: "Kelas 5A").uppercase(),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = StarPillText,
-                                    maxLines = 1
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -297,18 +299,19 @@ fun DashboardScreen(
                         if (!isAuthenticated) {
                             Surface(
                                 shape = CircleShape,
-                                color = Color.White.copy(alpha = 0.24f),
+                                color = Color.White.copy(alpha = 0.96f),
+                                shadowElevation = 3.dp,
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(46.dp)
                                     .clip(CircleShape)
                                     .clickable(onClick = onCloudActionClick)
                                     .testTag("cloud_sync_button")
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                                     Icon(
                                         imageVector = Icons.Filled.CloudUpload,
                                         contentDescription = "Sinkron Cloud",
-                                        tint = Color.White,
+                                        tint = Color(0xFF0F172A),
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -317,153 +320,161 @@ fun DashboardScreen(
 
                         Surface(
                             shape = CircleShape,
-                            color = Color.White.copy(alpha = 0.24f),
+                            color = Color.White.copy(alpha = 0.96f),
+                            shadowElevation = 3.dp,
                             modifier = Modifier
-                                .size(44.dp)
+                                .size(46.dp)
                                 .clip(CircleShape)
                                 .clickable(onClick = onExitToLogin)
                                 .testTag(if (isAuthenticated) "sign_out_button" else "dashboard_exit_button")
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.Logout,
                                     contentDescription = if (isAuthenticated) "Keluar cloud" else "Keluar ke halaman login",
-                                    tint = Color.White,
+                                    tint = teacherWarmAccent,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Branding & Teacher Greeting Row (high contrast over deep Gojek green)
+                    // Teacher Identity Row: Circular Avatar + School / Teacher Name & Date (matching Admin identity row)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 22.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "Portal Sekolah",
-                                    style = MaterialTheme.typography.headlineMedium.copy(
-                                        shadow = Shadow(
-                                            color = Color(0xFF003D18).copy(alpha = 0.5f),
-                                            offset = Offset(0f, 2f),
-                                            blurRadius = 6f
-                                        )
-                                    ),
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = Color.White
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = Color(0xFFEC4899),
-                                    shadowElevation = 2.dp
-                                ) {
-                                    Text(
-                                        text = "GURU",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = Color(0xFF00451C).copy(alpha = 0.42f),
-                                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.2f))
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                ) {
-                                    Text(
-                                        text = "${profile?.displayName ?: "Ibu Ratna Wijaya"} • ${profile?.schoolName ?: "SDN Nusantara 01"}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = todayLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Medium,
-                                        color = Color(0xFFD1FAE5)
-                                    )
-                                }
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.7f)),
-                            shadowElevation = 3.dp
+                            shape = CircleShape,
+                            color = Color.White.copy(alpha = 0.95f),
+                            border = BorderStroke(2.dp, Color.White.copy(alpha = 0.65f)),
+                            shadowElevation = 4.dp,
+                            modifier = Modifier.size(58.dp)
                         ) {
                             Image(
                                 painter = painterResource(id = R.drawable.img_portal_hero_1796551896350),
                                 contentDescription = "Ilustrasi Portal Sekolah",
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(62.dp)
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(CircleShape)
+                            )
+                        }
+
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "Portal Sekolah",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color(0xFFD97706)
+                                ) {
+                                    Text(
+                                        text = "GURU",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "${profile?.displayName ?: "Ibu Ratna Wijaya"} • ${profile?.schoolName ?: "SDN Nusantara 01"}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFECFDF5),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = todayLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFFFDE68A),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    // 3 Overlapping Soft-Pastel Hero Feature Cards
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        HeroServiceCard(
-                            title = "Kehadiran",
-                            badgeText = "${summary.attendancePercent}% Hadir",
-                            imageRes = R.drawable.img_menu_absensi,
-                            iconBg = Color(0xFFBBF7D0),
-                            badgeColor = StatusHadir,
-                            badgeBg = Color(0xFFDCFCE7),
-                            cardContainerColor = Color(0xFFF0FDF4),
-                            cardBorderColor = Color(0xFFBBF7D0),
-                            onClick = onNavigateAttendance,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("hero_card_attendance")
-                        )
-                        HeroServiceCard(
-                            title = "Nilai Kelas",
-                            badgeText = if (summary.totalGrades > 0) "Rata ${String.format("%.1f", summary.averageScore)}" else "Kosong",
-                            imageRes = R.drawable.img_menu_nilai,
-                            iconBg = Color(0xFFBFDBFE),
-                            badgeColor = Color(0xFF1D4ED8),
-                            badgeBg = Color(0xFFDBEAFE),
-                            cardContainerColor = Color(0xFFEFF6FF),
-                            cardBorderColor = Color(0xFFBFDBFE),
-                            onClick = onNavigateGrades,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("hero_card_grades")
-                        )
-                        HeroServiceCard(
-                            title = "Kalender",
-                            badgeText = if (calendarNotesCount > 0) "$calendarNotesCount Agenda" else "Hari Ini",
-                            imageRes = R.drawable.img_menu_kalender,
-                            iconBg = Color(0xFFFDE68A),
-                            badgeColor = Color(0xFFB45309),
-                            badgeBg = Color(0xFFFEF3C7),
-                            cardContainerColor = Color(0xFFFFFBEB),
-                            cardBorderColor = Color(0xFFFDE68A),
-                            onClick = onNavigateCalendar,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("hero_card_calendar")
-                        )
-                    }
                 }
+
+                // Overlapping curved cream sheet top edge matching School Admin theme
+                Surface(
+                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                    color = teacherSheetCreamBg,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(22.dp)
+                ) {}
+            }
+        }
+
+        // 2. 3 Soft-Pastel Hero Feature Cards (matching Admin pastel surface palette)
+        item {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            ) {
+                HeroServiceCard(
+                    title = "Kehadiran",
+                    badgeText = "${summary.attendancePercent}% Hadir",
+                    imageRes = R.drawable.img_menu_absensi,
+                    iconBg = Color(0xFFD1FAE5),
+                    badgeColor = Color(0xFF047857),
+                    badgeBg = Color(0xFFD1FAE5),
+                    cardContainerColor = Color(0xFFECFDF5),
+                    cardBorderColor = Color(0xFFA7F3D0),
+                    onClick = onNavigateAttendance,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("hero_card_attendance")
+                )
+                HeroServiceCard(
+                    title = "Nilai Kelas",
+                    badgeText = if (summary.totalGrades > 0) "Rata ${String.format("%.1f", summary.averageScore)}" else "Kosong",
+                    imageRes = R.drawable.img_menu_nilai,
+                    iconBg = Color(0xFFE0F2FE),
+                    badgeColor = Color(0xFF0369A1),
+                    badgeBg = Color(0xFFE0F2FE),
+                    cardContainerColor = Color(0xFFF0F9FF),
+                    cardBorderColor = Color(0xFFBAE6FD),
+                    onClick = onNavigateGrades,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("hero_card_grades")
+                )
+                HeroServiceCard(
+                    title = "Kalender",
+                    badgeText = if (calendarNotesCount > 0) "$calendarNotesCount Agenda" else "Hari Ini",
+                    imageRes = R.drawable.img_menu_kalender,
+                    iconBg = Color(0xFFFEF3C7),
+                    badgeColor = Color(0xFFB45309),
+                    badgeBg = Color(0xFFFEF3C7),
+                    cardContainerColor = Color(0xFFFFFBEB),
+                    cardBorderColor = Color(0xFFFDE68A),
+                    onClick = onNavigateCalendar,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("hero_card_calendar")
+                )
             }
         }
 
@@ -585,9 +596,9 @@ fun DashboardScreen(
             )
 
             Card(
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = BorderStroke(1.dp, Color(0xFFE6ECE8)),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -628,7 +639,7 @@ fun DashboardScreen(
                             .width(48.dp)
                             .height(4.dp)
                             .clip(RoundedCornerShape(50))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .background(Color(0xFFE2E8F0))
                     ) {
                         Box(
                             modifier = Modifier
@@ -636,7 +647,7 @@ fun DashboardScreen(
                                 .width(24.dp)
                                 .height(4.dp)
                                 .clip(RoundedCornerShape(50))
-                                .background(MaterialTheme.colorScheme.primary)
+                                .background(Color(0xFF0F766E))
                         )
                     }
                 }
@@ -873,7 +884,7 @@ private fun SchoolInfoBannerSection(
                 Icon(
                     imageVector = Icons.Filled.Campaign,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = Color(0xFFB45309),
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
@@ -881,18 +892,18 @@ private fun SchoolInfoBannerSection(
                     text = "Info Sekolah",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
+                    color = Color(0xFF1E293B)
                 )
             }
             Surface(
                 shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                color = Color(0xFFFEF3C7)
             ) {
                 Text(
                     text = "Info Superadmin",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = Color(0xFF78350F),
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                 )
             }
