@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.DownloadForOffline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.School
@@ -76,6 +77,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
+import com.example.auth.ChangeOwnPasswordSheet
 import com.example.data.model.AttendanceStatus
 import com.example.data.model.GradeRecord
 import com.example.data.model.LiaisonNote
@@ -83,6 +85,7 @@ import com.example.data.model.SavingsTransaction
 import com.example.data.model.Student
 import com.example.data.model.TeacherProfile
 import com.example.data.model.UiState
+import com.example.data.pocketbase.PocketBaseClient
 import com.example.ui.components.PortalModalBottomSheet
 import com.example.ui.components.formatRupiah
 import com.example.ui.components.formatTimestampShort
@@ -105,12 +108,14 @@ private enum class ProfileSheetState {
     STUDENT_ROSTER,
     CLASS_RECAP,
     MARK_ALL_PRESENT,
+    CHANGE_PASSWORD,
     PRIVACY_SECURITY,
     ABOUT_APP
 }
 
 @Composable
 fun ProfileScreen(
+    pbClient: PocketBaseClient,
     isAuthenticated: Boolean,
     userEmail: String?,
     todayLabel: String,
@@ -771,6 +776,26 @@ fun ProfileScreen(
                 modifier = Modifier.padding(horizontal = 16.dp)
             ) {
                 ProfileDetailItem(
+                    icon = Icons.Filled.Key,
+                    iconBg = StatusHadirBg,
+                    iconTint = StatusHadir,
+                    title = "Ganti Kata Sandi",
+                    subtitle = if (isAuthenticated) {
+                        "Perbarui kata sandi akun guru Anda kapan saja"
+                    } else {
+                        "Masuk ke akun cloud terlebih dahulu untuk mengganti kata sandi"
+                    },
+                    onClick = {
+                        if (isAuthenticated) {
+                            activeSheet = ProfileSheetState.CHANGE_PASSWORD
+                        } else {
+                            onCloudActionClick()
+                        }
+                    },
+                    testTag = "profile_menu_change_password"
+                )
+                ProfileDivider()
+                ProfileDetailItem(
                     icon = Icons.Filled.Lock,
                     iconBg = StatusSakitBg,
                     iconTint = StatusSakit,
@@ -884,6 +909,17 @@ fun ProfileScreen(
                     }
                 }
             }
+        }
+        ProfileSheetState.CHANGE_PASSWORD -> {
+            ChangeOwnPasswordSheet(
+                pbClient = pbClient,
+                session = pbClient.session.value,
+                onDismiss = { activeSheet = null },
+                onPasswordChanged = {
+                    activeSheet = null
+                    onShowFeedback("Kata sandi akun guru berhasil diperbarui!")
+                }
+            )
         }
         ProfileSheetState.PRIVACY_SECURITY -> {
             ProfilePrivacySecuritySheet(

@@ -38,6 +38,7 @@ import com.example.data.pocketbase.PocketBaseClient
 import com.example.data.pocketbase.PocketBaseClient.Companion.escapeFilter
 import com.example.data.pocketbase.PocketBaseClient.Companion.parseTimestampMillis
 import com.example.data.pocketbase.PocketBaseException
+import com.example.update.RemoteAppVersionPolicy
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.SecureRandom
@@ -71,6 +72,67 @@ class MultiTenantRepository(
     suspend fun toggleSchoolActive(schoolId: String, active: Boolean): Result<Unit> = runCatching {
         require(schoolId.isNotBlank()) { "ID sekolah tidak valid." }
         pb.updateRecord("schools", schoolId, JSONObject().put("active", active))
+    }
+
+    suspend fun fetchAppVersionPolicy(): Result<RemoteAppVersionPolicy?> = runCatching {
+        val res = try {
+            pb.listRecords(
+                collection = "app_config",
+                filter = "configKey='${escapeFilter(RemoteAppVersionPolicy.DEFAULT_CONFIG_KEY)}'",
+                perPage = 1,
+                includeAuth = false
+            )
+        } catch (e: PocketBaseException) {
+            if (e.statusCode == 404) return@runCatching null
+            throw e
+        }
+        val obj = res.optJSONArray("items")?.optJSONObject(0) ?: return@runCatching null
+        RemoteAppVersionPolicy.fromJson(obj, ::parseTimestampMillis)
+    }
+
+    suspend fun saveAppVersionPolicy(
+        existingId: String?,
+        minVersionCode: Int,
+        latestVersionCode: Int,
+        latestVersionName: String,
+        releaseNotes: String,
+        playStoreUrl: String,
+        updateEnabled: Boolean
+    ): Result<RemoteAppVersionPolicy> = runCatching {
+        require(minVersionCode >= 1) { "Min VersionCode minimal 1." }
+        require(latestVersionCode >= minVersionCode) { "Latest VersionCode harus >= Min VersionCode." }
+
+        val payload = JSONObject()
+            .put("configKey", RemoteAppVersionPolicy.DEFAULT_CONFIG_KEY)
+            .put("minVersionCode", minVersionCode)
+            .put("latestVersionCode", latestVersionCode)
+            .put("latestVersionName", latestVersionName.trim())
+            .put("releaseNotes", releaseNotes.trim())
+            .put("playStoreUrl", playStoreUrl.trim())
+            .put("updateEnabled", updateEnabled)
+
+        val resolvedId = existingId?.takeIf { it.isNotBlank() } ?: runCatching {
+            val res = pb.listRecords(
+                collection = "app_config",
+                filter = "configKey='${escapeFilter(RemoteAppVersionPolicy.DEFAULT_CONFIG_KEY)}'",
+                perPage = 1
+            )
+            res.optJSONArray("items")?.optJSONObject(0)?.optString("id", "").orEmpty()
+        }.getOrDefault("")
+
+        val saved = try {
+            if (resolvedId.isNotBlank()) {
+                pb.updateRecord("app_config", resolvedId, payload)
+            } else {
+                pb.createRecord("app_config", payload)
+            }
+        } catch (e: PocketBaseException) {
+            if (e.statusCode == 404) {
+                throw IllegalStateException("Tabel 'app_config' belum disinkronkan. Jalankan Sinkronisasi Database di tab Codebase terlebih dahulu.")
+            }
+            throw e
+        }
+        RemoteAppVersionPolicy.fromJson(saved, ::parseTimestampMillis)
     }
 
     suspend fun resetSchoolAdminPasswordBySuperadmin(

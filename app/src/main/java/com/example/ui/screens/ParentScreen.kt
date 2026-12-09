@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
@@ -73,6 +74,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.auth.ChangeOwnPasswordSheet
 import com.example.data.calendar.IndonesiaHolidayRepository
 import com.example.data.calendar.JavaneseCalendarHelper
 import com.example.data.export.SchoolSubjectsStore
@@ -150,6 +152,7 @@ fun ParentScreen(
     var messages by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
     var chatDraft by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(true) }
+    var showChangePasswordSheet by remember { mutableStateOf(false) }
     var showSignOutDialog by remember { mutableStateOf(false) }
     var showAllCalendarSheet by remember { mutableStateOf(false) }
 
@@ -465,9 +468,15 @@ fun ParentScreen(
                                             color = Color(0xFFD1FAE5)
                                         )
                                     }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                         IconButton(onClick = { scope.launch { reloadAll() } }) {
                                             Icon(Icons.Filled.Refresh, contentDescription = "Muat ulang", tint = Color.White)
+                                        }
+                                        IconButton(
+                                            onClick = { showChangePasswordSheet = true },
+                                            modifier = Modifier.testTag("parent_header_change_pw_btn")
+                                        ) {
+                                            Icon(Icons.Filled.Key, contentDescription = "Ganti kata sandi", tint = Color.White)
                                         }
                                         IconButton(onClick = { showSignOutDialog = true }) {
                                             Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Keluar", tint = Color.White)
@@ -937,6 +946,18 @@ fun ParentScreen(
                 Text("Tutup")
             }
         }
+    }
+
+    if (showChangePasswordSheet) {
+        ChangeOwnPasswordSheet(
+            pbClient = pbClient,
+            session = pbClient.session.value ?: session,
+            onDismiss = { showChangePasswordSheet = false },
+            onPasswordChanged = {
+                showChangePasswordSheet = false
+                scope.launch { snackbarHostState.showSnackbar("Kata sandi akun berhasil diperbarui!") }
+            }
+        )
     }
 
     if (showSignOutDialog) {

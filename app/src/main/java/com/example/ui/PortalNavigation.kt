@@ -483,6 +483,7 @@ fun TeacherPortalApp(
 
                             composable(ROUTE_PROFILE) {
                                 ProfileScreen(
+                                    pbClient = pbClient,
                                     isAuthenticated = isAuthenticated,
                                     userEmail = userEmail,
                                     todayLabel = viewModel.todayDisplayLabel,

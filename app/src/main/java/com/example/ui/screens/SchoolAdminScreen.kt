@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.EscalatorWarning
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LockReset
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PictureAsPdf
@@ -82,6 +83,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.auth.ChangeOwnPasswordSheet
 import com.example.data.csv.SchoolCsvHelper
 import com.example.data.export.SchoolLetterheadStore
 import com.example.data.export.SchoolSubjectsStore
@@ -172,6 +174,7 @@ fun SchoolAdminScreen(
     var targetStudentForParent by remember { mutableStateOf<Student?>(null) }
     var showCreateBannerSheet by remember { mutableStateOf(false) }
     var showEditSchoolSheet by remember { mutableStateOf(false) }
+    var showChangePasswordSheet by remember { mutableStateOf(false) }
     var showSignOutDialog by remember { mutableStateOf(false) }
     var credentialBatchResult by remember { mutableStateOf<CredentialBatchResult?>(null) }
     var resetPasswordTarget by remember { mutableStateOf<TeacherProfile?>(null) }
@@ -406,6 +409,7 @@ fun SchoolAdminScreen(
                         classesCount = classes.size,
                         studentsCount = students.size,
                         onRefresh = { scope.launch { reloadSchoolData() } },
+                        onChangePasswordClick = { showChangePasswordSheet = true },
                         onSignOutClick = { showSignOutDialog = true }
                     )
                     if (isLoading) {
@@ -534,6 +538,17 @@ fun SchoolAdminScreen(
                                             Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text("Atur Kop Surat, Logo & Kepala Sekolah")
+                                        }
+                                        OutlinedButton(
+                                            onClick = { showChangePasswordSheet = true },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 48.dp)
+                                                .testTag("adm_overview_change_pw_btn")
+                                        ) {
+                                            Icon(Icons.Filled.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Ganti Kata Sandi Akun Admin")
                                         }
                                     }
                                 }
@@ -1692,6 +1707,18 @@ fun SchoolAdminScreen(
                         }
                     isActionBusy = false
                 }
+            }
+        )
+    }
+
+    if (showChangePasswordSheet) {
+        ChangeOwnPasswordSheet(
+            pbClient = pbClient,
+            session = pbClient.session.value ?: session,
+            onDismiss = { showChangePasswordSheet = false },
+            onPasswordChanged = {
+                showChangePasswordSheet = false
+                scope.launch { snackbarHostState.showSnackbar("Kata sandi akun Admin Sekolah berhasil diperbarui!") }
             }
         )
     }

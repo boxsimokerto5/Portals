@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
@@ -128,6 +129,7 @@ fun SchoolAdminHeroHeader(
     classesCount: Int,
     studentsCount: Int,
     onRefresh: () -> Unit,
+    onChangePasswordClick: () -> Unit = {},
     onSignOutClick: () -> Unit
 ) {
     val logoBitmap = remember(school.logoBase64) {
@@ -218,23 +220,45 @@ fun SchoolAdminHeroHeader(
                     }
                 }
 
-                Surface(
-                    shape = CircleShape,
-                    color = Color.White.copy(alpha = 0.96f),
-                    shadowElevation = 3.dp,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onSignOutClick)
-                        .testTag("adm_header_logout_btn")
-                ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Logout,
-                            contentDescription = "Keluar akun admin sekolah",
-                            tint = AdminNoticeIconTint,
-                            modifier = Modifier.size(20.dp)
-                        )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = 0.96f),
+                        shadowElevation = 3.dp,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onChangePasswordClick)
+                            .testTag("adm_header_change_pw_btn")
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                            Icon(
+                                imageVector = Icons.Filled.Key,
+                                contentDescription = "Ganti kata sandi akun admin",
+                                tint = Color(0xFF0F172A),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = 0.96f),
+                        shadowElevation = 3.dp,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onSignOutClick)
+                            .testTag("adm_header_logout_btn")
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Logout,
+                                contentDescription = "Keluar akun admin sekolah",
+                                tint = AdminNoticeIconTint,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
             }

@@ -2428,5 +2428,144 @@
         "type": "autodate"
       }
     ]
+  },
+  {
+    "id": "pbc_app_config_01",
+    "name": "app_config",
+    "type": "base",
+    "system": false,
+    "listRule": "",
+    "viewRule": "",
+    "createRule": "@request.auth.id != \"\" && @collection.app_superadmins.userId ?= @request.auth.id",
+    "updateRule": "@request.auth.id != \"\" && @collection.app_superadmins.userId ?= @request.auth.id",
+    "deleteRule": "@request.auth.id != \"\" && @collection.app_superadmins.userId ?= @request.auth.id",
+    "indexes": [
+      "CREATE UNIQUE INDEX idx_app_config_key ON app_config (configKey)"
+    ],
+    "fields": [
+      {
+        "autogeneratePattern": "[a-z0-9]{15}",
+        "hidden": false,
+        "id": "text3208210256",
+        "max": 15,
+        "min": 15,
+        "name": "id",
+        "pattern": "^[a-z0-9]+$",
+        "presentable": false,
+        "primaryKey": true,
+        "required": true,
+        "system": true,
+        "type": "text"
+      },
+      {
+        "autogeneratePattern": "",
+        "hidden": false,
+        "id": "txt_cfg_key",
+        "max": 60,
+        "min": 2,
+        "name": "configKey",
+        "pattern": "^[a-z0-9_-]+$",
+        "presentable": true,
+        "primaryKey": false,
+        "required": true,
+        "system": false,
+        "type": "text"
+      },
+      {
+        "hidden": false,
+        "id": "num_cfg_min_ver",
+        "max": 999999,
+        "min": 1,
+        "name": "minVersionCode",
+        "onlyInt": true,
+        "presentable": false,
+        "required": true,
+        "system": false,
+        "type": "number"
+      },
+      {
+        "hidden": false,
+        "id": "num_cfg_latest_ver",
+        "max": 999999,
+        "min": 1,
+        "name": "latestVersionCode",
+        "onlyInt": true,
+        "presentable": false,
+        "required": true,
+        "system": false,
+        "type": "number"
+      },
+      {
+        "autogeneratePattern": "",
+        "hidden": false,
+        "id": "txt_cfg_latest_name",
+        "max": 40,
+        "min": 0,
+        "name": "latestVersionName",
+        "pattern": "",
+        "presentable": false,
+        "primaryKey": false,
+        "required": false,
+        "system": false,
+        "type": "text"
+      },
+      {
+        "autogeneratePattern": "",
+        "hidden": false,
+        "id": "txt_cfg_release_notes",
+        "max": 800,
+        "min": 0,
+        "name": "releaseNotes",
+        "pattern": "",
+        "presentable": false,
+        "primaryKey": false,
+        "required": false,
+        "system": false,
+        "type": "text"
+      },
+      {
+        "autogeneratePattern": "",
+        "hidden": false,
+        "id": "txt_cfg_store_url",
+        "max": 300,
+        "min": 0,
+        "name": "playStoreUrl",
+        "pattern": "",
+        "presentable": false,
+        "primaryKey": false,
+        "required": false,
+        "system": false,
+        "type": "text"
+      },
+      {
+        "hidden": false,
+        "id": "bool_cfg_enabled",
+        "name": "updateEnabled",
+        "presentable": false,
+        "required": false,
+        "system": false,
+        "type": "bool"
+      },
+      {
+        "hidden": false,
+        "id": "autodate2990389176",
+        "name": "created",
+        "onCreate": true,
+        "onUpdate": false,
+        "presentable": false,
+        "system": false,
+        "type": "autodate"
+      },
+      {
+        "hidden": false,
+        "id": "autodate3332085495",
+        "name": "updated",
+        "onCreate": true,
+        "onUpdate": true,
+        "presentable": false,
+        "system": false,
+        "type": "autodate"
+      }
+    ]
   }
 ]

@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -113,6 +114,8 @@ import com.example.ui.theme.StatusIzin
 import com.example.ui.theme.StatusIzinBg
 import com.example.ui.theme.StatusSakit
 import com.example.ui.theme.StatusSakitBg
+import com.example.update.AppVersionControlSheet
+import com.example.update.RemoteAppVersionPolicy
 import kotlinx.coroutines.launch
 
 private enum class SuperadminTab(val label: String) {
@@ -164,6 +167,9 @@ fun SuperadminScreen(
     var isAccountResetBusy by remember { mutableStateOf(false) }
     var showCreateBannerSheet by remember { mutableStateOf(false) }
     var showDatabaseSyncSheet by remember { mutableStateOf(false) }
+    var showAppVersionSheet by remember { mutableStateOf(false) }
+    var isSavingVersionPolicy by remember { mutableStateOf(false) }
+    var appVersionPolicy by remember { mutableStateOf<RemoteAppVersionPolicy?>(null) }
     var showSignOutDialog by remember { mutableStateOf(false) }
 
     suspend fun reloadAll() {
@@ -173,6 +179,7 @@ fun SuperadminScreen(
         repo.fetchSchoolRegistrations().onSuccess { registrations = it }
         repo.fetchAllProfiles().onSuccess { profiles = it }
         repo.fetchAllInfoBanners().onSuccess { banners = it }
+        repo.fetchAppVersionPolicy().onSuccess { appVersionPolicy = it }
         totalStudents = repo.fetchAllStudentsCount()
         isLoading = false
     }
@@ -943,6 +950,70 @@ fun SuperadminScreen(
                                     }
                                 }
 
+                                Card(
+                                    shape = RoundedCornerShape(20.dp),
+                                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                                    border = BorderStroke(1.dp, SuperadminCardBorder),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.padding(16.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = SaMintBg,
+                                                modifier = Modifier.size(44.dp)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(Icons.Filled.SystemUpdate, contentDescription = null, tint = SaMintAccent)
+                                                }
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "Kontrol Update & Versi Play Store",
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                val policySummary = appVersionPolicy?.let { pol ->
+                                                    if (pol.updateEnabled) {
+                                                        "Aktif • Min Build ${pol.minVersionCode} • Latest v${pol.latestVersionName.ifBlank { "?" }} (${pol.latestVersionCode})"
+                                                    } else {
+                                                        "Nonaktif • Semua versi diizinkan masuk"
+                                                    }
+                                                } ?: "Belum dikonfigurasi (mengikuti Play Store)"
+                                                Text(
+                                                    text = policySummary,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (appVersionPolicy?.updateEnabled == true) SaMintAccent else Color(0xFF64748B)
+                                                )
+                                            }
+                                        }
+
+                                        Text(
+                                            text = "Gabungan Play In-App Update (latar belakang / wajib) dan batas versi server agar pengguna selalu aman tanpa terganggu.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color(0xFF475569)
+                                        )
+
+                                        OutlinedButton(
+                                            onClick = { showAppVersionSheet = true },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 48.dp)
+                                                .testTag("sa_codebase_version_btn")
+                                        ) {
+                                            Icon(Icons.Filled.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text("Atur Kebijakan Update Aplikasi")
+                                        }
+                                    }
+                                }
+
                                 Text(
                                     text = "Skema Tabel Terbundel (${schemaCollections.size} Koleksi)",
                                     style = MaterialTheme.typography.titleSmall,
@@ -1020,6 +1091,35 @@ fun SuperadminScreen(
                     reloadAll()
                     val totalSynced = report.createdCollections.size + report.updatedCollections.size
                     snackbarHostState.showSnackbar("$totalSynced koleksi berhasil disinkronkan ke PocketBase!")
+                }
+            }
+        )
+    }
+
+    if (showAppVersionSheet) {
+        AppVersionControlSheet(
+            initialPolicy = appVersionPolicy,
+            isBusy = isSavingVersionPolicy,
+            onDismiss = { showAppVersionSheet = false },
+            onSave = { minVer, latestVer, latestName, notes, storeUrl, enabled ->
+                scope.launch {
+                    isSavingVersionPolicy = true
+                    repo.saveAppVersionPolicy(
+                        existingId = appVersionPolicy?.id,
+                        minVersionCode = minVer,
+                        latestVersionCode = latestVer,
+                        latestVersionName = latestName,
+                        releaseNotes = notes,
+                        playStoreUrl = storeUrl,
+                        updateEnabled = enabled
+                    ).onSuccess { saved ->
+                        appVersionPolicy = saved
+                        showAppVersionSheet = false
+                        snackbarHostState.showSnackbar("Kebijakan update aplikasi berhasil disimpan.")
+                    }.onFailure { err ->
+                        snackbarHostState.showSnackbar(err.message ?: "Gagal menyimpan kebijakan update.")
+                    }
+                    isSavingVersionPolicy = false
                 }
             }
         )

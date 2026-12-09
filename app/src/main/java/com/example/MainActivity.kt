@@ -33,6 +33,7 @@ import com.example.ui.screens.SchoolAdminScreen
 import com.example.ui.screens.SuperadminScreen
 import com.example.ui.theme.PortalSekolahTheme
 import com.example.ui.viewmodel.TeacherPortalViewModel
+import com.example.update.AppUpdateHost
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -55,6 +56,13 @@ fun AppContent() {
         pbClient.refreshSessionIfPresent()
     }
 
+    AppUpdateHost(pbClient = pbClient) {
+        AppSessionRouter(pbClient = pbClient)
+    }
+}
+
+@Composable
+private fun AppSessionRouter(pbClient: PocketBaseClient) {
     val session by pbClient.session.collectAsStateWithLifecycle()
     var useLocalTeacherPreview by rememberSaveable { mutableStateOf(false) }
 
