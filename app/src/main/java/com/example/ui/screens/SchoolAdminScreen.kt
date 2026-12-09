@@ -58,6 +58,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -108,6 +109,8 @@ import com.example.ui.components.PortalModalBottomSheet
 import com.example.ui.components.StatusPill
 import com.example.ui.components.StudentAvatar
 import com.example.ui.components.formatRupiah
+import com.example.ui.theme.EmeraldPrimary
+import com.example.ui.theme.EmeraldPrimaryContainer
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.StatusAlpha
 import com.example.ui.theme.StatusHadir
@@ -116,6 +119,7 @@ import com.example.ui.theme.StatusIzin
 import com.example.ui.theme.StatusIzinBg
 import com.example.ui.theme.StatusSakit
 import com.example.ui.theme.StatusSakitBg
+import com.example.ui.theme.WarmIvoryBackground
 import kotlinx.coroutines.launch
 
 private enum class SchoolAdminTab(val label: String) {
@@ -329,7 +333,16 @@ fun SchoolAdminScreen(
         }
     }
 
+    val navItemColors = NavigationBarItemDefaults.colors(
+        selectedIconColor = EmeraldPrimary,
+        selectedTextColor = EmeraldPrimary,
+        indicatorColor = EmeraldPrimaryContainer,
+        unselectedIconColor = Color(0xFF64748B),
+        unselectedTextColor = Color(0xFF64748B)
+    )
+
     Scaffold(
+        containerColor = WarmIvoryBackground,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
@@ -372,16 +385,22 @@ fun SchoolAdminScreen(
             }
         },
         bottomBar = {
-            NavigationBar(modifier = Modifier.navigationBarsPadding()) {
+            NavigationBar(
+                containerColor = Color.White,
+                tonalElevation = 0.dp,
+                modifier = Modifier.navigationBarsPadding()
+            ) {
                 NavigationBarItem(
                     selected = activeTab == SchoolAdminTab.OVERVIEW,
                     onClick = { activeTab = SchoolAdminTab.OVERVIEW },
+                    colors = navItemColors,
                     icon = { Icon(Icons.Filled.Home, contentDescription = "Beranda") },
                     label = { Text(SchoolAdminTab.OVERVIEW.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 )
                 NavigationBarItem(
                     selected = activeTab == SchoolAdminTab.CLASSES,
                     onClick = { activeTab = SchoolAdminTab.CLASSES },
+                    colors = navItemColors,
                     icon = { Icon(Icons.Filled.Class, contentDescription = "Kelas") },
                     label = { Text(SchoolAdminTab.CLASSES.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.testTag("adm_nav_classes")
@@ -389,6 +408,7 @@ fun SchoolAdminScreen(
                 NavigationBarItem(
                     selected = activeTab == SchoolAdminTab.TEACHERS,
                     onClick = { activeTab = SchoolAdminTab.TEACHERS },
+                    colors = navItemColors,
                     icon = { Icon(Icons.Filled.Groups, contentDescription = "Guru") },
                     label = { Text(SchoolAdminTab.TEACHERS.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.testTag("adm_nav_teachers")
@@ -396,6 +416,7 @@ fun SchoolAdminScreen(
                 NavigationBarItem(
                     selected = activeTab == SchoolAdminTab.STUDENTS_PARENTS,
                     onClick = { activeTab = SchoolAdminTab.STUDENTS_PARENTS },
+                    colors = navItemColors,
                     icon = { Icon(Icons.Filled.EscalatorWarning, contentDescription = "Siswa & Wali") },
                     label = { Text(SchoolAdminTab.STUDENTS_PARENTS.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.testTag("adm_nav_students")
@@ -403,6 +424,7 @@ fun SchoolAdminScreen(
                 NavigationBarItem(
                     selected = activeTab == SchoolAdminTab.BANNERS,
                     onClick = { activeTab = SchoolAdminTab.BANNERS },
+                    colors = navItemColors,
                     icon = { Icon(Icons.Filled.Campaign, contentDescription = "Info Sekolah") },
                     label = { Text(SchoolAdminTab.BANNERS.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 )
@@ -413,7 +435,7 @@ fun SchoolAdminScreen(
             contentAlignment = Alignment.TopCenter,
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFFFDFCFB))
+                .background(WarmIvoryBackground)
                 .padding(innerPadding)
         ) {
             LazyColumn(
@@ -423,7 +445,7 @@ fun SchoolAdminScreen(
                     .widthIn(max = 900.dp)
                     .fillMaxSize()
             ) {
-                // Emerald-to-Amber Curved Hero Header
+                // Fresh Gojek-Inspired Green Hero Header matching Teacher dashboard
                 item {
                     SchoolAdminHeroHeader(
                         school = school,

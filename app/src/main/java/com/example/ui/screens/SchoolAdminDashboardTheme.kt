@@ -54,20 +54,29 @@ import com.example.data.model.SchoolMonitoringTotals
 import com.example.data.model.SchoolTenant
 import com.example.data.pocketbase.PocketBaseSession
 import com.example.ui.components.formatRupiah
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shadow
+import com.example.ui.theme.EmeraldBright
+import com.example.ui.theme.EmeraldOnPrimaryContainer
+import com.example.ui.theme.EmeraldPrimary
+import com.example.ui.theme.EmeraldPrimaryContainer
 import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.StarPillBg
+import com.example.ui.theme.StarPillText
+import com.example.ui.theme.WarmIvoryBackground
 
-// Warm Emerald-to-Amber Hero & Pastel Surface Palette for School Admin
-private val AdminHeroGradientStart = Color(0xFF047857)
-private val AdminHeroGradientMid = Color(0xFF0F766E)
-private val AdminHeroGradientEnd = Color(0xFFB45309)
+// Fresh Bright Gojek-Inspired Green Hero & Clean Pastel Surface Palette for School Admin
+private val AdminHeroGradientStart = Color(0xFF006629)
+private val AdminHeroGradientMid = EmeraldPrimary
+private val AdminHeroGradientSoft = EmeraldBright
 
-private val AdminSheetCreamBg = Color(0xFFFDFCFB)
+private val AdminSheetBg = WarmIvoryBackground
 private val AdminNoticeBg = Color(0xFFFFFBEB)
 private val AdminNoticeBorder = Color(0xFFF59E0B)
 private val AdminNoticeBadgeBg = Color(0xFFD97706)
 private val AdminNoticeIconBg = Color(0xFFFEF3C7)
 private val AdminNoticeIconTint = Color(0xFFB45309)
-private val AdminWarmHeadline = Color(0xFF9A3412)
+private val AdminEmeraldHeadline = Color(0xFF047857)
 
 private val MintTileBg = Color(0xFFECFDF5)
 private val MintTileBorder = Color(0xFFA7F3D0)
@@ -148,34 +157,63 @@ fun SchoolAdminHeroHeader(
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        AdminHeroGradientStart,
-                        AdminHeroGradientMid,
-                        AdminHeroGradientEnd
-                    )
+                Brush.verticalGradient(
+                    0.0f to AdminHeroGradientStart,
+                    0.54f to AdminHeroGradientMid,
+                    0.86f to AdminHeroGradientSoft.copy(alpha = 0.45f),
+                    1.0f to AdminSheetBg
                 )
             )
     ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp)
         ) {
-            // Top bar: Circular White Refresh, Dark Translucent School Pill, Circular White Logout
+            // Top bar: White School Pill + Translucent Circular Action Buttons (matching Teacher header)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = Color.White.copy(alpha = 0.96f),
-                    shadowElevation = 3.dp,
+                    color = Color.White,
+                    shadowElevation = 2.dp,
                     modifier = Modifier
-                        .size(48.dp)
+                        .weight(1f)
+                        .height(42.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(horizontal = 13.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.LocationOn,
+                            contentDescription = null,
+                            tint = EmeraldPrimary,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Text(
+                            text = pillText.uppercase(),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF0F291E),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = CircleShape,
+                    color = Color.White.copy(alpha = 0.24f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                    modifier = Modifier
+                        .size(44.dp)
                         .clip(CircleShape)
                         .clickable(onClick = onRefresh)
                         .testTag("adm_header_refresh_btn")
@@ -184,99 +222,131 @@ fun SchoolAdminHeroHeader(
                         Icon(
                             imageVector = Icons.Filled.Refresh,
                             contentDescription = "Muat ulang data sekolah",
-                            tint = Color(0xFF0F172A),
-                            modifier = Modifier.size(21.dp)
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
 
                 Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = Color.Black.copy(alpha = 0.34f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                    shape = CircleShape,
+                    color = Color.White.copy(alpha = 0.24f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
                     modifier = Modifier
-                        .weight(1f, fill = false)
-                        .padding(horizontal = 10.dp)
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onChangePasswordClick)
+                        .testTag("adm_header_change_pw_btn")
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                    ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                         Icon(
-                            imageVector = Icons.Filled.LocationOn,
-                            contentDescription = null,
-                            tint = Color(0xFFFDE68A),
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = pillText.uppercase(),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            imageVector = Icons.Filled.Key,
+                            contentDescription = "Ganti kata sandi akun admin",
+                            tint = Color.White,
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(
-                        shape = CircleShape,
-                        color = Color.White.copy(alpha = 0.96f),
-                        shadowElevation = 3.dp,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .clickable(onClick = onChangePasswordClick)
-                            .testTag("adm_header_change_pw_btn")
-                    ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                            Icon(
-                                imageVector = Icons.Filled.Key,
-                                contentDescription = "Ganti kata sandi akun admin",
-                                tint = Color(0xFF0F172A),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-
-                    Surface(
-                        shape = CircleShape,
-                        color = Color.White.copy(alpha = 0.96f),
-                        shadowElevation = 3.dp,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .clickable(onClick = onSignOutClick)
-                            .testTag("adm_header_logout_btn")
-                    ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Logout,
-                                contentDescription = "Keluar akun admin sekolah",
-                                tint = AdminNoticeIconTint,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                Surface(
+                    shape = CircleShape,
+                    color = Color.White.copy(alpha = 0.24f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onSignOutClick)
+                        .testTag("adm_header_logout_btn")
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Logout,
+                            contentDescription = "Keluar akun admin sekolah",
+                            tint = Color.White,
+                            modifier = Modifier.size(19.dp)
+                        )
                     }
                 }
             }
 
-            // School identity row: Circular avatar + School Name & Admin subtitle
+            // School identity row matching Teacher's "Portal Sekolah" + translucent info badge + rounded thumbnail
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 22.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = school.name.ifBlank { "Portal Sekolah" },
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                shadow = Shadow(
+                                    color = Color(0xFF003D18).copy(alpha = 0.5f),
+                                    offset = Offset(0f, 2f),
+                                    blurRadius = 6f
+                                )
+                            ),
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = StarPillBg,
+                            shadowElevation = 2.dp
+                        ) {
+                            Text(
+                                text = "ADMIN",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = StarPillText,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFF00451C).copy(alpha = 0.42f),
+                        border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.22f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "Admin: ${session.displayName}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "$classesCount Kelas • $studentsCount Siswa terdaftar",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFFD1FAE5),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
                 Surface(
-                    shape = CircleShape,
-                    color = Color.White.copy(alpha = 0.95f),
-                    border = BorderStroke(2.dp, Color.White.copy(alpha = 0.65f)),
-                    shadowElevation = 4.dp,
-                    modifier = Modifier.size(58.dp)
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color.White.copy(alpha = 0.96f),
+                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.75f)),
+                    shadowElevation = 3.dp,
+                    modifier = Modifier.size(62.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                         if (logoBitmap != null) {
@@ -284,55 +354,20 @@ fun SchoolAdminHeroHeader(
                                 bitmap = logoBitmap.asImageBitmap(),
                                 contentDescription = "Logo ${school.name}",
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(CircleShape)
+                                modifier = Modifier.fillMaxSize()
                             )
                         } else {
                             Image(
                                 painter = painterResource(id = R.drawable.logo_portal_sekolah),
                                 contentDescription = "Logo Portal Sekolah",
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(CircleShape)
+                                modifier = Modifier.fillMaxSize()
                             )
                         }
                     }
                 }
-
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        text = school.name.ifBlank { "Portal Sekolah Indonesia" },
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "Admin: ${session.displayName} • $classesCount Kelas • $studentsCount Siswa",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFFECFDF5),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
             }
         }
-
-        // Overlapping curved cream sheet top edge matching reference design
-        Surface(
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            color = AdminSheetCreamBg,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(22.dp)
-        ) {}
     }
 }
 
@@ -366,10 +401,17 @@ fun SchoolAdminNoticeBanner(
         )
     }
 
+    val isAllComplete = totals.totalClasses > 0 && totals.pendingClassesCount == 0 && kopReady
+    val cardBg = if (isAllComplete) MintTileBg else AdminNoticeBg
+    val cardBorder = if (isAllComplete) MintTileBorder else AdminNoticeBorder.copy(alpha = 0.55f)
+    val badgeBg = if (isAllComplete) EmeraldPrimary else AdminNoticeBadgeBg
+    val iconBg = if (isAllComplete) MintPillBg else AdminNoticeIconBg
+    val iconTint = if (isAllComplete) MintAccent else AdminNoticeIconTint
+
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = AdminNoticeBg,
-        border = BorderStroke(1.dp, AdminNoticeBorder.copy(alpha = 0.55f)),
+        color = cardBg,
+        border = BorderStroke(1.dp, cardBorder),
         modifier = modifier
             .fillMaxWidth()
             .then(
@@ -387,7 +429,7 @@ fun SchoolAdminNoticeBanner(
         ) {
             Surface(
                 shape = CircleShape,
-                color = AdminNoticeIconBg,
+                color = iconBg,
                 modifier = Modifier.size(38.dp)
             ) {
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
@@ -398,7 +440,7 @@ fun SchoolAdminNoticeBanner(
                             Icons.Filled.CheckCircle
                         },
                         contentDescription = null,
-                        tint = AdminNoticeIconTint,
+                        tint = iconTint,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -409,7 +451,7 @@ fun SchoolAdminNoticeBanner(
             ) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = AdminNoticeBadgeBg
+                    color = badgeBg
                 ) {
                     Text(
                         text = badgeLabel,
@@ -422,7 +464,7 @@ fun SchoolAdminNoticeBanner(
                 Text(
                     text = bodyText,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF451A03),
+                    color = Color(0xFF334155),
                     lineHeight = 18.sp
                 )
             }
@@ -472,7 +514,7 @@ fun SchoolAdminSummaryCard(
                         text = formatRupiah(totals.totalSavings),
                         style = MaterialTheme.typography.headlineSmall.copy(fontFamily = JetBrainsMonoFamily),
                         fontWeight = FontWeight.ExtraBold,
-                        color = AdminWarmHeadline,
+                        color = AdminEmeraldHeadline,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -485,7 +527,7 @@ fun SchoolAdminSummaryCard(
 
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = CreamPillBg,
+                    color = EmeraldPrimaryContainer,
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
                         .clickable(onClick = onOpenClasses)
@@ -498,14 +540,14 @@ fun SchoolAdminSummaryCard(
                         Icon(
                             imageVector = Icons.Filled.AccountBalanceWallet,
                             contentDescription = null,
-                            tint = CreamAccent,
+                            tint = EmeraldPrimary,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
                             text = "$classesCount Kelas",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF78350F)
+                            color = EmeraldOnPrimaryContainer
                         )
                     }
                 }

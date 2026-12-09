@@ -42,7 +42,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -212,10 +211,10 @@ fun CalendarScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFFF6FBF8)),
-        contentPadding = PaddingValues(bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(bottom = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        // 1. Light-Themed School Campus Illustrated Header (wraps cleanly below status bar)
+        // 1. Light-Themed School Campus Illustrated Header (compact so holidays & notes remain visible below)
         item {
             Box(modifier = Modifier.fillMaxWidth()) {
                 Image(
@@ -239,11 +238,11 @@ fun CalendarScreen(
                 )
 
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
                 ) {
                     // Top Control Row: "Hari Ini" pill + Quick Add & Back buttons
                     Row(
@@ -257,25 +256,25 @@ fun CalendarScreen(
                             border = BorderStroke(1.dp, Color(0xFFD1FAE5)),
                             shadowElevation = 2.dp,
                             modifier = Modifier
-                                .heightIn(min = 42.dp)
+                                .heightIn(min = 38.dp)
                                 .clip(CircleShape)
                                 .clickable { jumpToToday() }
                                 .testTag("calendar_today_button")
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.CalendarMonth,
                                     contentDescription = null,
                                     tint = Color(0xFF047857),
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = "Hari Ini",
-                                    style = MaterialTheme.typography.labelLarge,
+                                    style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFF0F291E)
                                 )
@@ -289,8 +288,7 @@ fun CalendarScreen(
                                 border = BorderStroke(1.dp, Color(0xFFD1FAE5)),
                                 shadowElevation = 2.dp,
                                 modifier = Modifier
-                                    .size(44.dp)
-                                    .minimumInteractiveComponentSize()
+                                    .size(40.dp)
                                     .clip(CircleShape)
                                     .clickable { showDateNoteSheet = true }
                                     .testTag("calendar_quick_add_button")
@@ -300,7 +298,7 @@ fun CalendarScreen(
                                         imageVector = Icons.Filled.Add,
                                         contentDescription = "Tambah catatan kalender",
                                         tint = Color(0xFF047857),
-                                        modifier = Modifier.size(22.dp)
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
@@ -311,8 +309,7 @@ fun CalendarScreen(
                                 border = BorderStroke(1.dp, Color(0xFFD1FAE5)),
                                 shadowElevation = 2.dp,
                                 modifier = Modifier
-                                    .size(44.dp)
-                                    .minimumInteractiveComponentSize()
+                                    .size(40.dp)
                                     .clip(CircleShape)
                                     .clickable(onClick = onBack)
                                     .testTag("calendar_back_button")
@@ -322,7 +319,7 @@ fun CalendarScreen(
                                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                         contentDescription = "Kembali ke Beranda",
                                         tint = Color(0xFF0F291E),
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(19.dp)
                                     )
                                 }
                             }
@@ -332,19 +329,21 @@ fun CalendarScreen(
                     // Center Hero Date & Javanese Weton Display
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
                             text = "KALENDER AKADEMIK & JAWA",
-                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 10.sp,
+                            lineHeight = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.4.sp,
+                            letterSpacing = 1.1.sp,
                             color = Color(0xFF047857)
                         )
                         Text(
                             text = heroDateFormatted,
-                            style = MaterialTheme.typography.titleLarge,
+                            fontSize = 18.sp,
+                            lineHeight = 22.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = Color(0xFF0F291E),
                             textAlign = TextAlign.Center,
@@ -358,17 +357,19 @@ fun CalendarScreen(
                         ) {
                             Text(
                                 text = "${todayJavanese.day} ${todayJavanese.monthName} ${todayJavanese.year} • ${todayJavanese.pasaran} | $className",
-                                style = MaterialTheme.typography.labelMedium,
+                                fontSize = 11.5.sp,
+                                lineHeight = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color(0xFF065F46),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
                             )
                         }
                         Text(
                             text = schoolName,
-                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
                             fontWeight = FontWeight.Medium,
                             color = Color(0xFF1E3A2F),
                             maxLines = 1,
@@ -378,7 +379,7 @@ fun CalendarScreen(
 
                     // Bottom Action Pills Row
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -388,7 +389,7 @@ fun CalendarScreen(
                             shadowElevation = 2.dp,
                             modifier = Modifier
                                 .weight(1.1f)
-                                .heightIn(min = 44.dp)
+                                .heightIn(min = 38.dp)
                                 .clip(RoundedCornerShape(50))
                                 .clickable { showAgendaOverviewSheet = true }
                                 .testTag("calendar_agenda_pill")
@@ -396,13 +397,13 @@ fun CalendarScreen(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.EventAvailable,
                                     contentDescription = null,
                                     tint = Color(0xFFFDE047),
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(15.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
@@ -423,7 +424,7 @@ fun CalendarScreen(
                             shadowElevation = 2.dp,
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 44.dp)
+                                .heightIn(min = 38.dp)
                                 .clip(RoundedCornerShape(50))
                                 .clickable { showImportantDatesSheet = true }
                                 .testTag("calendar_important_dates_pill")
@@ -431,13 +432,13 @@ fun CalendarScreen(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Star,
                                     contentDescription = null,
                                     tint = Color(0xFFD97706),
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(15.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
@@ -455,22 +456,22 @@ fun CalendarScreen(
             }
         }
 
-        // 2. Month & Year Navigator Pill Card (compact nav buttons so full month name fits cleanly)
+        // 2. Month & Year Navigator Pill Card (compact bar)
         item {
             Card(
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = Color.White),
                 border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
+                    .padding(horizontal = 14.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 6.dp)
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
                 ) {
                     CompactNavIconButton(
                         icon = Icons.Filled.KeyboardDoubleArrowLeft,
@@ -495,7 +496,8 @@ fun CalendarScreen(
                     ) {
                         Text(
                             text = monthTitleUppercase,
-                            fontSize = 15.sp,
+                            fontSize = 14.5.sp,
+                            lineHeight = 18.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = Color(0xFF0F172A),
                             maxLines = 1,
@@ -505,7 +507,8 @@ fun CalendarScreen(
                         )
                         Text(
                             text = monthJavaSpan,
-                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 11.sp,
+                            lineHeight = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color(0xFF047857),
                             maxLines = 1,
@@ -532,8 +535,9 @@ fun CalendarScreen(
             }
         }
 
-        // 3. Colorful Day-of-Week Header Pills (MIN, SEN, SEL, RAB, KAM, JUM, SAB)
+        // 3. Unified Calendar Card (Day-of-Week Strip + Month Grid for tighter vertical flow)
         item {
+            val weeks = remember(dayCells) { dayCells.chunked(7) }
             val dayHeaders = listOf(
                 "MIN" to Color(0xFFB91C1C),
                 "SEN" to Color(0xFF334155),
@@ -543,52 +547,48 @@ fun CalendarScreen(
                 "JUM" to Color(0xFF15803D),
                 "SAB" to Color(0xFF1D4ED8)
             )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-            ) {
-                dayHeaders.forEach { (label, bgColor) ->
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = bgColor,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(34.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 4. Full Month Calendar Grid with Javanese Date & Pasaran + Automatic Indonesian Holiday Colors
-        item {
-            val weeks = remember(dayCells) { dayCells.chunked(7) }
             Card(
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = Color.White),
                 border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
+                    .padding(horizontal = 14.dp)
             ) {
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 10.dp)
+                        .padding(horizontal = 7.dp, vertical = 7.dp)
                 ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 2.dp)
+                    ) {
+                        dayHeaders.forEach { (label, bgColor) ->
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = bgColor,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(26.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = label,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     weeks.forEach { week ->
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -663,8 +663,8 @@ fun CalendarScreen(
                                     verticalArrangement = Arrangement.Center,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(64.dp)
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
                                         .background(cellBg)
                                         .then(cellBorderModifier)
                                         .clickable {
@@ -675,12 +675,12 @@ fun CalendarScreen(
                                             }
                                             showDateNoteSheet = true
                                         }
-                                        .padding(horizontal = 1.dp, vertical = 4.dp)
+                                        .padding(horizontal = 1.dp, vertical = 2.dp)
                                         .testTag("calendar_day_${cell.dateKey}")
                                 ) {
                                     Text(
                                         text = "${cell.dayNumber}",
-                                        fontSize = 15.sp,
+                                        fontSize = 14.sp,
                                         fontFamily = JetBrainsMonoFamily,
                                         fontWeight = if (isToday || hasNationalOrCuti || hasCommemoration || cellNotes.isNotEmpty()) {
                                             FontWeight.ExtraBold
@@ -688,7 +688,7 @@ fun CalendarScreen(
                                             FontWeight.SemiBold
                                         },
                                         color = dayNumberColor,
-                                        lineHeight = 18.sp
+                                        lineHeight = 16.sp
                                     )
 
                                     Text(
@@ -699,10 +699,10 @@ fun CalendarScreen(
                                         maxLines = 1,
                                         softWrap = false,
                                         overflow = TextOverflow.Clip,
-                                        lineHeight = 11.sp
+                                        lineHeight = 10.sp
                                     )
 
-                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Spacer(modifier = Modifier.height(2.dp))
 
                                     if (cellNotes.isNotEmpty()) {
                                         Row(
@@ -715,7 +715,7 @@ fun CalendarScreen(
                                                 ).accent
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(5.dp)
+                                                        .size(4.5.dp)
                                                         .clip(CircleShape)
                                                         .background(
                                                             if (cell.isCurrentMonth) dotColor
@@ -727,14 +727,14 @@ fun CalendarScreen(
                                     } else if ((hasNationalOrCuti || hasCommemoration) && cell.isCurrentMonth) {
                                         Box(
                                             modifier = Modifier
-                                                .size(5.dp)
+                                                .size(4.5.dp)
                                                 .clip(CircleShape)
                                                 .background(
                                                     if (hasNationalOrCuti) Color(0xFFDC2626) else Color(0xFFC026D3)
                                                 )
                                         )
                                     } else {
-                                        Spacer(modifier = Modifier.height(5.dp))
+                                        Spacer(modifier = Modifier.height(4.5.dp))
                                     }
                                 }
                             }
@@ -744,21 +744,21 @@ fun CalendarScreen(
             }
         }
 
-        // 5. Info Hari & Libur Nasional Card (Synced from Indonesian Holiday Database)
+        // 4. Info Hari & Libur Nasional Card (Synced from Indonesian Holiday Database)
         item {
             Card(
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = Color.White),
                 border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
+                    .padding(horizontal = 14.dp)
                     .testTag("calendar_info_hari_card")
             ) {
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(16.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(12.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -766,7 +766,7 @@ fun CalendarScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
@@ -787,7 +787,7 @@ fun CalendarScreen(
                                     color = Color(0xFF047857),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 1.dp)
                                 )
                             }
                         }
@@ -796,7 +796,7 @@ fun CalendarScreen(
                             shape = CircleShape,
                             color = Color(0xFFF1F5F9),
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(34.dp)
                                 .clip(CircleShape)
                                 .clickable(enabled = !isHolidayLoading) {
                                     forceHolidayRefresh = true
@@ -809,14 +809,14 @@ fun CalendarScreen(
                                     CircularProgressIndicator(
                                         strokeWidth = 2.dp,
                                         color = Color(0xFF047857),
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 } else {
                                     Icon(
                                         imageVector = Icons.Filled.Refresh,
                                         contentDescription = "Perbarui database libur Indonesia",
                                         tint = Color(0xFF047857),
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(17.dp)
                                     )
                                 }
                             }
@@ -832,7 +832,7 @@ fun CalendarScreen(
                             color = Color(0xFF64748B)
                         )
                     } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             monthHolidays.forEach { holiday ->
                                 val dayPart = holiday.dateKey.takeLast(2).toIntOrNull()?.toString() ?: holiday.dateKey
                                 val isHolidayOrCuti = holiday.isNationalHoliday || holiday.isCutiBersama
@@ -846,27 +846,27 @@ fun CalendarScreen(
 
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .clip(RoundedCornerShape(10.dp))
                                         .clickable {
                                             selectedDateKey = holiday.dateKey
                                             showDateNoteSheet = true
                                         }
-                                        .padding(vertical = 4.dp, horizontal = 2.dp)
+                                        .padding(vertical = 2.dp, horizontal = 2.dp)
                                 ) {
                                     Surface(
-                                        shape = RoundedCornerShape(10.dp),
+                                        shape = RoundedCornerShape(8.dp),
                                         color = pillBg,
-                                        modifier = Modifier.size(width = 36.dp, height = 34.dp)
+                                        modifier = Modifier.size(width = 32.dp, height = 30.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Text(
                                                 text = dayPart,
                                                 fontFamily = JetBrainsMonoFamily,
                                                 fontWeight = FontWeight.ExtraBold,
-                                                fontSize = 14.sp,
+                                                fontSize = 13.sp,
                                                 color = accentColor
                                             )
                                         }
@@ -875,13 +875,14 @@ fun CalendarScreen(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = holiday.name,
-                                            style = MaterialTheme.typography.bodyMedium,
+                                            style = MaterialTheme.typography.bodySmall,
                                             fontWeight = FontWeight.SemiBold,
                                             color = Color(0xFF0F172A)
                                         )
                                         Text(
                                             text = tagLabel,
-                                            style = MaterialTheme.typography.labelSmall,
+                                            fontSize = 11.sp,
+                                            lineHeight = 14.sp,
                                             fontWeight = FontWeight.Medium,
                                             color = accentColor
                                         )
@@ -894,13 +895,13 @@ fun CalendarScreen(
             }
         }
 
-        // 6. Teacher's Agenda & Catatan List for Selected Month
+        // 5. Teacher's Agenda & Catatan List for Selected Month
         item {
             Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
+                    .padding(horizontal = 14.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -922,8 +923,9 @@ fun CalendarScreen(
                     }
                     OutlinedButton(
                         onClick = { showDateNoteSheet = true },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         modifier = Modifier
-                            .heightIn(min = 42.dp)
+                            .heightIn(min = 36.dp)
                             .testTag("calendar_add_below_button")
                     ) {
                         Icon(
@@ -938,7 +940,7 @@ fun CalendarScreen(
 
                 if (monthNotes.isEmpty()) {
                     Card(
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = Color.White),
                         border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
                         modifier = Modifier.fillMaxWidth()
@@ -947,11 +949,11 @@ fun CalendarScreen(
                             text = "Belum ada catatan pada bulan ini. Ketuk salah satu tanggal di kalender untuk menambahkan agenda atau pengingat kelas.",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color(0xFF64748B),
-                            modifier = Modifier.padding(16.dp)
+                            modifier = Modifier.padding(12.dp)
                         )
                     }
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         monthNotes.forEach { note ->
                             val isOfficialEvent = note.isOfficial ||
                                 (currentUserId.isNotBlank() && note.userId != currentUserId)
@@ -1034,7 +1036,7 @@ private fun CompactNavIconButton(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(width = 34.dp, height = 48.dp)
+            .size(width = 34.dp, height = 40.dp)
             .clip(CircleShape)
             .clickable(
                 role = Role.Button,
@@ -1047,7 +1049,7 @@ private fun CompactNavIconButton(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = tint,
-            modifier = Modifier.size(22.dp)
+            modifier = Modifier.size(21.dp)
         )
     }
 }
