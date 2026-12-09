@@ -598,6 +598,8 @@ fun SchoolAdminPastelMenuGrid(
     onOpenSubjects: () -> Unit,
     onOpenCalendar: () -> Unit,
     onOpenExportCenter: () -> Unit,
+    onOpenNewsGallery: () -> Unit = {},
+    onOpenBanners: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val items = listOf(
@@ -696,6 +698,30 @@ fun SchoolAdminPastelMenuGrid(
             accentColor = IndigoAccent,
             testTag = "adm_overview_export_btn",
             onClick = onOpenExportCenter
+        ),
+        AdminPastelMenuItem(
+            title = "Berita & Galeri",
+            subtitle = "Kurasi, album & buletin",
+            pillLabel = "Buka Galeri",
+            imageRes = R.drawable.img_menu_berita_1796841774470,
+            cardBg = CreamTileBg,
+            borderColor = CreamTileBorder,
+            pillBg = CreamPillBg,
+            accentColor = CreamAccent,
+            testTag = "adm_overview_news_gallery_btn",
+            onClick = onOpenNewsGallery
+        ),
+        AdminPastelMenuItem(
+            title = "Banner Info",
+            subtitle = "Slider pengumuman",
+            pillLabel = "Kelola Info",
+            imageRes = R.drawable.img_menu_buat_catatan,
+            cardBg = MintTileBg,
+            borderColor = MintTileBorder,
+            pillBg = MintPillBg,
+            accentColor = MintAccent,
+            testTag = "adm_overview_banners_btn",
+            onClick = onOpenBanners
         )
     )
 

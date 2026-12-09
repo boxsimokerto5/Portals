@@ -86,6 +86,8 @@ import com.example.data.model.Student
 import com.example.data.model.UiState
 import com.example.data.pocketbase.PocketBaseClient
 import com.example.ui.components.PortalModalBottomSheet
+import com.example.data.model.NewsAudienceRole
+import com.example.data.model.SchoolTenant
 import com.example.ui.screens.AcademicsScreen
 import com.example.ui.screens.AcademicsTab
 import com.example.ui.screens.CalendarScreen
@@ -93,6 +95,7 @@ import com.example.ui.screens.ChatRoomScreen
 import com.example.ui.screens.ChatThreadsScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.LiaisonScreen
+import com.example.ui.screens.NewsGalleryHubScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.SavingsScreen
 import com.example.ui.screens.StudentDetailSheet
@@ -107,6 +110,7 @@ const val ROUTE_SAVINGS = "savings"
 const val ROUTE_LIAISON = "liaison"
 const val ROUTE_CHAT = "chat"
 const val ROUTE_PROFILE = "profile"
+const val ROUTE_NEWS_GALLERY = "news_gallery"
 const val ROUTE_CHAT_ROOM = "chat_room/{threadId}"
 
 private data class NavTab(
@@ -168,7 +172,8 @@ fun TeacherPortalApp(
         currentRoute == ROUTE_SAVINGS ||
         currentRoute == ROUTE_PROFILE ||
         currentRoute == ROUTE_LIAISON ||
-        currentRoute == ROUTE_CALENDAR
+        currentRoute == ROUTE_CALENDAR ||
+        currentRoute == ROUTE_NEWS_GALLERY
 
     val navTabs = remember {
         listOf(
@@ -451,6 +456,7 @@ fun TeacherPortalApp(
                                     onNavigateSavings = { navigateToTab(ROUTE_SAVINGS) },
                                     onNavigateLiaison = { navigateToTab(ROUTE_LIAISON) },
                                     onNavigateChat = { navigateToTab(ROUTE_CHAT) },
+                                    onNavigateNewsGallery = { navigateToTab(ROUTE_NEWS_GALLERY) },
                                     onOpenStudentDetail = { selectedStudentForDetail = it },
                                     onOpenStudentChat = { openStudentChat(it) },
                                     onPopulateStarterClass = { viewModel.populateStarterClass() },
@@ -487,6 +493,31 @@ fun TeacherPortalApp(
                                     onDeleteCalendarNote = { noteId ->
                                         viewModel.deleteCalendarNote(noteId)
                                     }
+                                )
+                            }
+
+                            composable(ROUTE_NEWS_GALLERY) {
+                                val calNotes = (calendarState as? UiState.Success)?.data.orEmpty()
+                                val schoolTenant = remember(profile) {
+                                    SchoolTenant(
+                                        id = profile?.schoolId.orEmpty(),
+                                        schoolCode = profile?.schoolCode ?: "SDN-NUSANTARA-01",
+                                        name = profile?.schoolName ?: "SDN Nusantara 01",
+                                        principalName = profile?.displayName.orEmpty()
+                                    )
+                                }
+                                NewsGalleryHubScreen(
+                                    school = schoolTenant,
+                                    className = profile?.className ?: "Kelas 5A",
+                                    userId = profile?.userId ?: "local_teacher",
+                                    authorName = profile?.displayName ?: "Wali Kelas",
+                                    viewerRole = NewsAudienceRole.TEACHER,
+                                    liveInfoBanners = infoBanners,
+                                    liveCalendarNotes = calNotes,
+                                    onShowMessage = { msg ->
+                                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                                    },
+                                    onBack = { navigateToTab(ROUTE_DASHBOARD) }
                                 )
                             }
 

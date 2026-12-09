@@ -125,6 +125,7 @@ fun DashboardScreen(
     onNavigateSavings: () -> Unit,
     onNavigateLiaison: () -> Unit,
     onNavigateChat: () -> Unit,
+    onNavigateNewsGallery: () -> Unit = {},
     onOpenStudentDetail: (Student) -> Unit,
     onOpenStudentChat: (Student) -> Unit,
     onPopulateStarterClass: () -> Unit,
@@ -509,6 +510,13 @@ fun DashboardScreen(
                     onClick = onNavigateLiaison
                 ),
                 SwipeMenuItem(
+                    id = "news_gallery",
+                    label = "Berita & Galeri",
+                    imageRes = R.drawable.img_menu_berita_1796841774470,
+                    background = StatusIzinBg,
+                    onClick = onNavigateNewsGallery
+                ),
+                SwipeMenuItem(
                     id = "grades",
                     label = "Nilai",
                     imageRes = R.drawable.img_menu_nilai,
@@ -694,7 +702,8 @@ fun DashboardScreen(
             item {
                 SchoolInfoBannerSection(
                     banners = activeBanners,
-                    onBannerClick = { selectedBanner = it }
+                    onBannerClick = { selectedBanner = it },
+                    onOpenNewsGallery = onNavigateNewsGallery
                 )
             }
         }
@@ -851,7 +860,8 @@ fun DashboardScreen(
 @Composable
 private fun SchoolInfoBannerSection(
     banners: List<SchoolInfoBanner>,
-    onBannerClick: (SchoolInfoBanner) -> Unit
+    onBannerClick: (SchoolInfoBanner) -> Unit,
+    onOpenNewsGallery: () -> Unit = {}
 ) {
     val pagerState = rememberPagerState(pageCount = { banners.size })
 
@@ -897,14 +907,18 @@ private fun SchoolInfoBannerSection(
             }
             Surface(
                 shape = RoundedCornerShape(50),
-                color = Color(0xFFFEF3C7)
+                color = Color(0xFFFEF3C7),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(onClick = onOpenNewsGallery)
+                    .testTag("dashboard_open_news_gallery_pill")
             ) {
                 Text(
-                    text = "Info Superadmin",
+                    text = "Berita & Galeri →",
                     style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     color = Color(0xFF78350F),
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                 )
             }
         }

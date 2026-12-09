@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -69,11 +70,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.auth.ChangeOwnPasswordSheet
 import com.example.data.calendar.IndonesiaHolidayRepository
 import com.example.data.calendar.JavaneseCalendarHelper
@@ -87,10 +91,12 @@ import com.example.data.model.ChatSenderRole
 import com.example.data.model.ChatThread
 import com.example.data.model.GradeRecord
 import com.example.data.model.LiaisonNote
+import com.example.data.model.NewsAudienceRole
 import com.example.data.model.SavingsTransaction
 import com.example.data.model.SavingsTxType
 import com.example.data.model.SchoolInfoBanner
 import com.example.data.model.SchoolSubject
+import com.example.data.model.SchoolTenant
 import com.example.data.model.Student
 import com.example.data.pocketbase.PocketBaseClient
 import com.example.data.pocketbase.PocketBaseSession
@@ -157,6 +163,7 @@ fun ParentScreen(
     var showAllCalendarSheet by remember { mutableStateOf(false) }
     var showChildDetailSheet by remember { mutableStateOf(false) }
     var showLeaveRequestSheet by remember { mutableStateOf(false) }
+    var showNewsGalleryHub by remember { mutableStateOf(false) }
 
     val selectedChild = remember(children, selectedChildId) {
         children.firstOrNull { it.id == selectedChildId } ?: children.firstOrNull()
@@ -228,31 +235,33 @@ fun ParentScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
-            NavigationBar(modifier = Modifier.navigationBarsPadding()) {
-                NavigationBarItem(
-                    selected = activeTab == ParentTab.HOME,
-                    onClick = { activeTab = ParentTab.HOME },
-                    icon = { Icon(Icons.Filled.Home, contentDescription = "Beranda") },
-                    label = { Text("Beranda") }
-                )
-                NavigationBarItem(
-                    selected = activeTab == ParentTab.ACADEMICS,
-                    onClick = { activeTab = ParentTab.ACADEMICS },
-                    icon = { Icon(Icons.AutoMirrored.Filled.FactCheck, contentDescription = "Akademik") },
-                    label = { Text("Akademik") }
-                )
-                NavigationBarItem(
-                    selected = activeTab == ParentTab.SAVINGS_LIAISON,
-                    onClick = { activeTab = ParentTab.SAVINGS_LIAISON },
-                    icon = { Icon(Icons.Filled.AccountBalanceWallet, contentDescription = "Tabungan & Info") },
-                    label = { Text("Tabungan") }
-                )
-                NavigationBarItem(
-                    selected = activeTab == ParentTab.CHAT,
-                    onClick = { activeTab = ParentTab.CHAT },
-                    icon = { Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "Chat Guru") },
-                    label = { Text("Chat Guru") }
-                )
+            if (!showNewsGalleryHub) {
+                NavigationBar(modifier = Modifier.navigationBarsPadding()) {
+                    NavigationBarItem(
+                        selected = activeTab == ParentTab.HOME,
+                        onClick = { activeTab = ParentTab.HOME },
+                        icon = { Icon(Icons.Filled.Home, contentDescription = "Beranda") },
+                        label = { Text("Beranda") }
+                    )
+                    NavigationBarItem(
+                        selected = activeTab == ParentTab.ACADEMICS,
+                        onClick = { activeTab = ParentTab.ACADEMICS },
+                        icon = { Icon(Icons.AutoMirrored.Filled.FactCheck, contentDescription = "Akademik") },
+                        label = { Text("Akademik") }
+                    )
+                    NavigationBarItem(
+                        selected = activeTab == ParentTab.SAVINGS_LIAISON,
+                        onClick = { activeTab = ParentTab.SAVINGS_LIAISON },
+                        icon = { Icon(Icons.Filled.AccountBalanceWallet, contentDescription = "Tabungan & Info") },
+                        label = { Text("Tabungan") }
+                    )
+                    NavigationBarItem(
+                        selected = activeTab == ParentTab.CHAT,
+                        onClick = { activeTab = ParentTab.CHAT },
+                        icon = { Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "Chat Guru") },
+                        label = { Text("Chat Guru") }
+                    )
+                }
             }
         }
     ) { innerPadding ->
@@ -263,7 +272,29 @@ fun ParentScreen(
                 .background(MaterialTheme.colorScheme.background)
                 .padding(innerPadding)
         ) {
-            if (activeTab == ParentTab.CHAT && selectedChild != null) {
+            if (showNewsGalleryHub && selectedChild != null) {
+                val parentSchool = remember(selectedChild, session) {
+                    SchoolTenant(
+                        id = selectedChild.schoolId.ifBlank { session.schoolId },
+                        schoolCode = selectedChild.schoolCode.ifBlank { session.schoolCode },
+                        name = session.schoolName.ifBlank { "Portal Sekolah" }
+                    )
+                }
+                Box(modifier = Modifier.widthIn(max = 900.dp).fillMaxSize()) {
+                    NewsGalleryHubScreen(
+                        school = parentSchool,
+                        className = selectedChild.className,
+                        userId = session.userId,
+                        authorName = session.displayName.ifBlank { "Wali Murid" },
+                        viewerRole = NewsAudienceRole.PARENT,
+                        liveInfoBanners = banners,
+                        liveCalendarNotes = calendarNotes,
+                        handleSystemBack = true,
+                        onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+                        onBack = { showNewsGalleryHub = false }
+                    )
+                }
+            } else if (activeTab == ParentTab.CHAT && selectedChild != null) {
                 Column(
                     modifier = Modifier
                         .widthIn(max = 900.dp)
@@ -638,6 +669,52 @@ fun ParentScreen(
                                                     )
                                                 }
                                                 StatusPill("Kirim Surat", Color(0xFF78350F), Color(0xFFFEF3C7))
+                                            }
+                                        }
+
+                                        Card(
+                                            shape = RoundedCornerShape(18.dp),
+                                            colors = CardDefaults.cardColors(containerColor = Color(0xFFECFDF5)),
+                                            border = BorderStroke(1.dp, Color(0xFFA7F3D0)),
+                                            onClick = { showNewsGalleryHub = true },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("parent_open_news_gallery_card")
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                                            ) {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = Color.White,
+                                                    shadowElevation = 2.dp,
+                                                    modifier = Modifier.size(44.dp)
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Image(
+                                                            painter = painterResource(id = R.drawable.img_menu_berita_1796841774470),
+                                                            contentDescription = "Berita & Galeri Sekolah",
+                                                            contentScale = ContentScale.Fit,
+                                                            modifier = Modifier.size(36.dp)
+                                                        )
+                                                    }
+                                                }
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = "Berita, Album Foto & Mading Sekolah",
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color(0xFF065F46)
+                                                    )
+                                                    Text(
+                                                        text = "Lihat dokumentasi kegiatan, papan prestasi, karya siswa & buletin",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = Color(0xFF047857)
+                                                    )
+                                                }
+                                                StatusPill("Buka Galeri", Color(0xFF047857), Color(0xFFD1FAE5))
                                             }
                                         }
 

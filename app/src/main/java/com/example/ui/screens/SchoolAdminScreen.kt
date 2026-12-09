@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LockReset
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.School
@@ -91,6 +92,7 @@ import com.example.data.model.AttendanceRecord
 import com.example.data.model.CalendarNote
 import com.example.data.model.ClassDailyMonitoringSummary
 import com.example.data.model.GeneratedAccountCredential
+import com.example.data.model.NewsAudienceRole
 import com.example.data.model.PortalRole
 import com.example.data.model.SchoolClassRoom
 import com.example.data.model.SchoolInfoBanner
@@ -206,6 +208,7 @@ fun SchoolAdminScreen(
     var detailSummary by remember { mutableStateOf(StudentActivitySummary()) }
     var isDetailSummaryLoading by remember { mutableStateOf(false) }
     var isStudentPhotoUploading by remember { mutableStateOf(false) }
+    var showNewsGalleryHub by remember { mutableStateOf(false) }
 
     fun openStudentDetail(student: Student) {
         selectedStudentForDetail = student
@@ -333,79 +336,83 @@ fun SchoolAdminScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
-            when (activeTab) {
-                SchoolAdminTab.CLASSES -> FloatingActionButton(
-                    onClick = {
-                        editingClass = null
-                        showClassFormSheet = true
-                    },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = Color.White,
-                    modifier = Modifier.testTag("adm_add_class_fab")
-                ) {
-                    Icon(Icons.Filled.Add, contentDescription = "Buat kelas baru")
+            if (!showNewsGalleryHub) {
+                when (activeTab) {
+                    SchoolAdminTab.CLASSES -> FloatingActionButton(
+                        onClick = {
+                            editingClass = null
+                            showClassFormSheet = true
+                        },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = Color.White,
+                        modifier = Modifier.testTag("adm_add_class_fab")
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = "Buat kelas baru")
+                    }
+                    SchoolAdminTab.TEACHERS -> FloatingActionButton(
+                        onClick = { showCreateTeacherSheet = true },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = Color.White,
+                        modifier = Modifier.testTag("adm_add_teacher_fab")
+                    ) {
+                        Icon(Icons.Filled.PersonAdd, contentDescription = "Buat akun guru")
+                    }
+                    SchoolAdminTab.STUDENTS_PARENTS -> FloatingActionButton(
+                        onClick = { showCreateStudentSheet = true },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = Color.White,
+                        modifier = Modifier.testTag("adm_add_student_fab")
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = "Tambah siswa")
+                    }
+                    SchoolAdminTab.BANNERS -> FloatingActionButton(
+                        onClick = { showCreateBannerSheet = true },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = Color.White
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = "Buat pengumuman sekolah")
+                    }
+                    else -> Unit
                 }
-                SchoolAdminTab.TEACHERS -> FloatingActionButton(
-                    onClick = { showCreateTeacherSheet = true },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = Color.White,
-                    modifier = Modifier.testTag("adm_add_teacher_fab")
-                ) {
-                    Icon(Icons.Filled.PersonAdd, contentDescription = "Buat akun guru")
-                }
-                SchoolAdminTab.STUDENTS_PARENTS -> FloatingActionButton(
-                    onClick = { showCreateStudentSheet = true },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = Color.White,
-                    modifier = Modifier.testTag("adm_add_student_fab")
-                ) {
-                    Icon(Icons.Filled.Add, contentDescription = "Tambah siswa")
-                }
-                SchoolAdminTab.BANNERS -> FloatingActionButton(
-                    onClick = { showCreateBannerSheet = true },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = Color.White
-                ) {
-                    Icon(Icons.Filled.Add, contentDescription = "Buat pengumuman sekolah")
-                }
-                else -> Unit
             }
         },
         bottomBar = {
-            NavigationBar(modifier = Modifier.navigationBarsPadding()) {
-                NavigationBarItem(
-                    selected = activeTab == SchoolAdminTab.OVERVIEW,
-                    onClick = { activeTab = SchoolAdminTab.OVERVIEW },
-                    icon = { Icon(Icons.Filled.Home, contentDescription = "Beranda") },
-                    label = { Text(SchoolAdminTab.OVERVIEW.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                )
-                NavigationBarItem(
-                    selected = activeTab == SchoolAdminTab.CLASSES,
-                    onClick = { activeTab = SchoolAdminTab.CLASSES },
-                    icon = { Icon(Icons.Filled.Class, contentDescription = "Kelas") },
-                    label = { Text(SchoolAdminTab.CLASSES.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    modifier = Modifier.testTag("adm_nav_classes")
-                )
-                NavigationBarItem(
-                    selected = activeTab == SchoolAdminTab.TEACHERS,
-                    onClick = { activeTab = SchoolAdminTab.TEACHERS },
-                    icon = { Icon(Icons.Filled.Groups, contentDescription = "Guru") },
-                    label = { Text(SchoolAdminTab.TEACHERS.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    modifier = Modifier.testTag("adm_nav_teachers")
-                )
-                NavigationBarItem(
-                    selected = activeTab == SchoolAdminTab.STUDENTS_PARENTS,
-                    onClick = { activeTab = SchoolAdminTab.STUDENTS_PARENTS },
-                    icon = { Icon(Icons.Filled.EscalatorWarning, contentDescription = "Siswa & Wali") },
-                    label = { Text(SchoolAdminTab.STUDENTS_PARENTS.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    modifier = Modifier.testTag("adm_nav_students")
-                )
-                NavigationBarItem(
-                    selected = activeTab == SchoolAdminTab.BANNERS,
-                    onClick = { activeTab = SchoolAdminTab.BANNERS },
-                    icon = { Icon(Icons.Filled.Campaign, contentDescription = "Info Sekolah") },
-                    label = { Text(SchoolAdminTab.BANNERS.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                )
+            if (!showNewsGalleryHub) {
+                NavigationBar(modifier = Modifier.navigationBarsPadding()) {
+                    NavigationBarItem(
+                        selected = activeTab == SchoolAdminTab.OVERVIEW,
+                        onClick = { activeTab = SchoolAdminTab.OVERVIEW },
+                        icon = { Icon(Icons.Filled.Home, contentDescription = "Beranda") },
+                        label = { Text(SchoolAdminTab.OVERVIEW.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    )
+                    NavigationBarItem(
+                        selected = activeTab == SchoolAdminTab.CLASSES,
+                        onClick = { activeTab = SchoolAdminTab.CLASSES },
+                        icon = { Icon(Icons.Filled.Class, contentDescription = "Kelas") },
+                        label = { Text(SchoolAdminTab.CLASSES.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        modifier = Modifier.testTag("adm_nav_classes")
+                    )
+                    NavigationBarItem(
+                        selected = activeTab == SchoolAdminTab.TEACHERS,
+                        onClick = { activeTab = SchoolAdminTab.TEACHERS },
+                        icon = { Icon(Icons.Filled.Groups, contentDescription = "Guru") },
+                        label = { Text(SchoolAdminTab.TEACHERS.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        modifier = Modifier.testTag("adm_nav_teachers")
+                    )
+                    NavigationBarItem(
+                        selected = activeTab == SchoolAdminTab.STUDENTS_PARENTS,
+                        onClick = { activeTab = SchoolAdminTab.STUDENTS_PARENTS },
+                        icon = { Icon(Icons.Filled.EscalatorWarning, contentDescription = "Siswa & Wali") },
+                        label = { Text(SchoolAdminTab.STUDENTS_PARENTS.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        modifier = Modifier.testTag("adm_nav_students")
+                    )
+                    NavigationBarItem(
+                        selected = activeTab == SchoolAdminTab.BANNERS,
+                        onClick = { activeTab = SchoolAdminTab.BANNERS },
+                        icon = { Icon(Icons.Filled.Campaign, contentDescription = "Info Sekolah") },
+                        label = { Text(SchoolAdminTab.BANNERS.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    )
+                }
             }
         }
     ) { innerPadding ->
@@ -416,6 +423,35 @@ fun SchoolAdminScreen(
                 .background(Color(0xFFFDFCFB))
                 .padding(innerPadding)
         ) {
+            if (showNewsGalleryHub) {
+                Box(modifier = Modifier.widthIn(max = 1000.dp).fillMaxSize()) {
+                    NewsGalleryHubScreen(
+                        school = school,
+                        className = "Semua Kelas",
+                        userId = session.userId,
+                        authorName = session.displayName.ifBlank { "Admin Sekolah" },
+                        viewerRole = NewsAudienceRole.SCHOOL_ADMIN,
+                        liveInfoBanners = banners,
+                        liveCalendarNotes = officialCalendarEvents,
+                        handleSystemBack = true,
+                        onPublishOfficialBanner = { bTitle, bSubtitle, bBadge ->
+                            scope.launch {
+                                repo.createInfoBanner(
+                                    schoolCode = school.schoolCode,
+                                    badge = bBadge,
+                                    title = bTitle,
+                                    subtitle = bSubtitle,
+                                    dateLabel = "Info Resmi",
+                                    themeStyle = "EMERALD",
+                                    schoolId = school.id
+                                ).onSuccess { reloadSchoolData() }
+                            }
+                        },
+                        onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+                        onBack = { showNewsGalleryHub = false }
+                    )
+                }
+            } else {
             LazyColumn(
                 contentPadding = PaddingValues(bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -482,7 +518,9 @@ fun SchoolAdminScreen(
                                     },
                                     onOpenSubjects = { showSubjectsSheet = true },
                                     onOpenCalendar = { showOfficialCalendarSheet = true },
-                                    onOpenExportCenter = { openExportCenter(AdminExportCategory.ATTENDANCE_MONTHLY) }
+                                    onOpenExportCenter = { openExportCenter(AdminExportCategory.ATTENDANCE_MONTHLY) },
+                                    onOpenNewsGallery = { showNewsGalleryHub = true },
+                                    onOpenBanners = { activeTab = SchoolAdminTab.BANNERS }
                                 )
                             }
                         }
@@ -1266,6 +1304,54 @@ fun SchoolAdminScreen(
                         item {
                             Card(
                                 shape = RoundedCornerShape(18.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFBEB)),
+                                border = BorderStroke(1.dp, Color(0xFFFDE68A)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                            ) {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.padding(14.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(Icons.Filled.PhotoLibrary, contentDescription = null, tint = Color(0xFFB45309))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Pusat Berita, Album Foto & Mading Sekolah",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFF78350F)
+                                            )
+                                            Text(
+                                                text = "Kelola berita kegiatan, kurasi draf guru, papan prestasi, mading siswa, & ekspor buletin PDF.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = Color(0xFF92400E)
+                                            )
+                                        }
+                                    }
+                                    Button(
+                                        onClick = { showNewsGalleryHub = true },
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB45309)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("adm_banners_news_gallery_btn")
+                                    ) {
+                                        Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text("Buka Pusat Berita & Galeri Sekolah")
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            Card(
+                                shape = RoundedCornerShape(18.dp),
                                 colors = CardDefaults.cardColors(containerColor = StatusHadirBg.copy(alpha = 0.55f)),
                                 border = BorderStroke(1.dp, StatusHadir.copy(alpha = 0.25f)),
                                 modifier = Modifier
@@ -1354,6 +1440,7 @@ fun SchoolAdminScreen(
                         }
                     }
                 }
+            }
             }
         }
     }
