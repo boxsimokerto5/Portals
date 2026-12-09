@@ -19,17 +19,16 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
-import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.Chat
-import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.CloudUpload
@@ -45,18 +44,16 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -228,7 +225,7 @@ fun TeacherPortalApp(
         Row(modifier = Modifier.fillMaxSize()) {
             if (isWideScreen && !isInChatRoom) {
                 NavigationRail(
-                    containerColor = MaterialTheme.colorScheme.surface,
+                    containerColor = Color(0xFFFDFCFB),
                     modifier = Modifier.fillMaxHeight()
                 ) {
                     Spacer(modifier = Modifier.padding(top = 12.dp))
@@ -242,6 +239,13 @@ fun TeacherPortalApp(
                         NavigationRailItem(
                             selected = selected,
                             onClick = { navigateToTab(tab.route) },
+                            colors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = Color(0xFF78350F),
+                                selectedTextColor = Color(0xFF78350F),
+                                indicatorColor = Color(0xFFFEF3C7),
+                                unselectedIconColor = Color(0xFF475569),
+                                unselectedTextColor = Color(0xFF475569)
+                            ),
                             icon = {
                                 BadgedBox(
                                     badge = {
@@ -266,66 +270,128 @@ fun TeacherPortalApp(
             }
 
             Scaffold(
+                containerColor = Color(0xFFFDFCFB),
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 topBar = {
                     if (!usesCustomHeader && !isInChatRoom) {
-                        TopAppBar(
-                            colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                titleContentColor = MaterialTheme.colorScheme.onSurface
-                            ),
-                            title = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Filled.School,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = listOf(
+                                            Color(0xFF047857),
+                                            Color(0xFF0F766E),
+                                            Color(0xFFB45309)
+                                        )
                                     )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column {
+                                )
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .statusBarsPadding()
+                                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = Color.White.copy(alpha = 0.96f),
+                                        shadowElevation = 3.dp,
+                                        modifier = Modifier.size(44.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Filled.School,
+                                                contentDescription = null,
+                                                tint = Color(0xFF047857),
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "Portal Sekolah",
+                                            text = if (currentRoute == ROUTE_CHAT) "Chat Wali Murid" else "Portal Sekolah",
                                             style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = Color.White,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
                                             text = "Dasbor Guru • ${profile?.className ?: "Kelas 5A"}",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color(0xFFFDE68A),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
-                            },
-                            actions = {
-                                if (!isAuthenticated) {
-                                    IconButton(
-                                        onClick = { handleCloudAction() },
-                                        modifier = Modifier.testTag("cloud_sync_button")
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (!isAuthenticated) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = Color.White.copy(alpha = 0.96f),
+                                            shadowElevation = 3.dp,
+                                            modifier = Modifier
+                                                .size(42.dp)
+                                                .clip(CircleShape)
+                                                .clickable { handleCloudAction() }
+                                                .testTag("cloud_sync_button")
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.CloudUpload,
+                                                    contentDescription = "Hubungkan ke PocketBase",
+                                                    tint = Color(0xFF0F172A),
+                                                    modifier = Modifier.size(19.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = Color.White.copy(alpha = 0.96f),
+                                        shadowElevation = 3.dp,
+                                        modifier = Modifier
+                                            .size(42.dp)
+                                            .clip(CircleShape)
+                                            .clickable { handleExitAction() }
+                                            .testTag(if (isAuthenticated) "sign_out_button" else "topbar_exit_button")
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.CloudUpload,
-                                            contentDescription = "Hubungkan ke PocketBase",
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.Logout,
+                                                contentDescription = if (isAuthenticated) "Keluar akun PocketBase" else "Keluar ke halaman login",
+                                                tint = Color(0xFFB45309),
+                                                modifier = Modifier.size(19.dp)
+                                            )
+                                        }
                                     }
                                 }
-                                IconButton(
-                                    onClick = { handleExitAction() },
-                                    modifier = Modifier.testTag(if (isAuthenticated) "sign_out_button" else "topbar_exit_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.Logout,
-                                        contentDescription = if (isAuthenticated) "Keluar akun PocketBase" else "Keluar ke halaman login",
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                }
                             }
-                        )
+
+                            Surface(
+                                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                                color = Color(0xFFFDFCFB),
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .height(18.dp)
+                            ) {}
+                        }
                     }
                 },
                 bottomBar = {

@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Grade
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenuItem
@@ -106,17 +108,20 @@ fun AcademicsScreen(
     var selectedSubject by remember { mutableStateOf("Semua") }
     var showAddGradeDialog by remember { mutableStateOf(false) }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFFFDFCFB))
+    ) {
         // Top Segmented Switch: Kehadiran | Nilai
         Surface(
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 1.dp,
+            color = Color(0xFFFDFCFB),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     AcademicsTab.entries.forEachIndexed { index, tab ->
@@ -127,6 +132,14 @@ fun AcademicsScreen(
                                 index = index,
                                 count = AcademicsTab.entries.size
                             ),
+                            colors = SegmentedButtonDefaults.colors(
+                                activeContainerColor = Color(0xFFFEF3C7),
+                                activeContentColor = Color(0xFF78350F),
+                                activeBorderColor = Color(0xFFF59E0B),
+                                inactiveContainerColor = Color.White,
+                                inactiveContentColor = Color(0xFF475569),
+                                inactiveBorderColor = Color(0xFFE2E8F0)
+                            ),
                             icon = {
                                 Icon(
                                     imageVector = if (tab == AcademicsTab.ATTENDANCE) Icons.AutoMirrored.Filled.FactCheck else Icons.Filled.Grade,
@@ -136,7 +149,7 @@ fun AcademicsScreen(
                             },
                             modifier = Modifier.testTag("academics_tab_${tab.name.lowercase()}")
                         ) {
-                            Text(tab.label)
+                            Text(tab.label, fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Medium)
                         }
                     }
                 }
@@ -198,9 +211,10 @@ private fun AttendanceContent(
     ) {
         item {
             Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = BorderStroke(1.dp, Color(0xFFE6ECE8)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(
@@ -211,18 +225,24 @@ private fun AttendanceContent(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Absensi Hari Ini",
-                                style = MaterialTheme.typography.titleMedium
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF0F172A)
                             )
                             Text(
                                 text = todayLabel,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = Color(0xFF475569)
                             )
                         }
                         if (students.isNotEmpty()) {
                             FilledTonalButton(
                                 onClick = onMarkAllPresent,
                                 enabled = !isBusy,
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = Color(0xFFFEF3C7),
+                                    contentColor = Color(0xFF78350F)
+                                ),
                                 modifier = Modifier.testTag("mark_all_present_button")
                             ) {
                                 Icon(
@@ -231,7 +251,7 @@ private fun AttendanceContent(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Hadirkan Semua")
+                                Text("Hadirkan Semua", fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -261,9 +281,10 @@ private fun AttendanceContent(
             items(students, key = { "att_${it.id}" }) { student ->
                 val currentStatus = AttendanceStatus.fromRaw(student.attendanceToday)
                 Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, Color(0xFFE6ECE8)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                 ) {
                     Column(
                         modifier = Modifier
@@ -404,16 +425,25 @@ private fun GradesContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Buku Nilai Akademik", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = "Buku Nilai Akademik",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF0F172A)
+                    )
                     Text(
                         text = "${filteredGrades.size} catatan nilai tersimpan",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = Color(0xFF475569)
                     )
                 }
                 Button(
                     onClick = onOpenAddGrade,
                     enabled = students.isNotEmpty(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF047857),
+                        contentColor = Color.White
+                    ),
                     modifier = Modifier.testTag("add_grade_button")
                 ) {
                     Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -431,10 +461,28 @@ private fun GradesContent(
                     .horizontalScroll(rememberScrollState())
             ) {
                 filterOptions.forEach { subject ->
+                    val isSelected = selectedSubject.equals(subject, ignoreCase = true)
                     FilterChip(
-                        selected = selectedSubject.equals(subject, ignoreCase = true),
+                        selected = isSelected,
                         onClick = { onSelectSubject(subject) },
-                        label = { Text(subject) }
+                        label = {
+                            Text(
+                                text = subject,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = Color.White,
+                            labelColor = Color(0xFF475569),
+                            selectedContainerColor = Color(0xFFFEF3C7),
+                            selectedLabelColor = Color(0xFF78350F)
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = isSelected,
+                            borderColor = Color(0xFFE2E8F0),
+                            selectedBorderColor = Color(0xFFF59E0B)
+                        )
                     )
                 }
             }
@@ -460,9 +508,10 @@ private fun GradesContent(
                 val scoreBg = if (isPassing) StatusHadirBg else StatusAlphaBg
 
                 Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, Color(0xFFE6ECE8)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                 ) {
                     Row(
                         modifier = Modifier
@@ -492,8 +541,8 @@ private fun GradesContent(
                             ) {
                                 StatusPill(
                                     text = grade.subject,
-                                    textColor = MaterialTheme.colorScheme.primary,
-                                    backgroundColor = MaterialTheme.colorScheme.primaryContainer
+                                    textColor = Color(0xFF047857),
+                                    backgroundColor = Color(0xFFECFDF5)
                                 )
                                 StatusPill(
                                     text = if (isPassing) "Tuntas (KKM $subjectKkm)" else "Di Bawah KKM ($subjectKkm)",
@@ -726,6 +775,10 @@ private fun AddGradeDialog(
                     onConfirm(selectedStudent, selectedMasterSubject.name, title, safeScore, notes.ifBlank { null })
                 },
                 enabled = title.isNotBlank() && scoreValue != null && scoreValue in 0L..100L,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF047857),
+                    contentColor = Color.White
+                ),
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)

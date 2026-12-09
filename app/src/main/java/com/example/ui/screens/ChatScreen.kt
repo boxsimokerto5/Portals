@@ -37,8 +37,10 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -52,6 +54,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,7 +83,9 @@ fun ChatThreadsScreen(
     val threads = (threadsState as? UiState.Success)?.data.orEmpty()
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFFFDFCFB)),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -87,12 +93,14 @@ fun ChatThreadsScreen(
             Column {
                 Text(
                     text = "Komunikasi Akademik Real-Time",
-                    style = MaterialTheme.typography.titleMedium
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF0F172A)
                 )
                 Text(
                     text = "Terhubung langsung dengan orang tua / wali murid",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = Color(0xFF475569)
                 )
             }
         }
@@ -108,12 +116,13 @@ fun ChatThreadsScreen(
         } else {
             items(threads, key = { it.id }) { thread ->
                 Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, Color(0xFFE6ECE8)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(18.dp))
                         .clickable { onOpenThread(thread) }
                         .testTag("chat_thread_${thread.id}")
                 ) {
@@ -134,6 +143,8 @@ fun ChatThreadsScreen(
                                 Text(
                                     text = thread.parentName,
                                     style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF0F172A),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
@@ -141,13 +152,14 @@ fun ChatThreadsScreen(
                                 Text(
                                     text = formatTimestampShort(thread.updatedAt),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = Color(0xFF64748B)
                                 )
                             }
                             Text(
                                 text = "Wali dari ${thread.studentName}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF047857)
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Row(
@@ -158,7 +170,7 @@ fun ChatThreadsScreen(
                                 Text(
                                     text = thread.lastMessage,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = Color(0xFF475569),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
@@ -166,8 +178,8 @@ fun ChatThreadsScreen(
                                 if (thread.unreadCount > 0L) {
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Badge(
-                                        containerColor = MaterialTheme.colorScheme.secondary,
-                                        contentColor = MaterialTheme.colorScheme.onSecondary
+                                        containerColor = Color(0xFFD97706),
+                                        contentColor = Color.White
                                     ) {
                                         Text("${thread.unreadCount}")
                                     }
@@ -201,42 +213,86 @@ fun ChatRoomScreen(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Thread Header
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 2.dp,
-            modifier = Modifier.fillMaxWidth()
+    val warmCreamBg = Color(0xFFFDFCFB)
+    val warmEmerald = Color(0xFF047857)
+    val warmAmber = Color(0xFFB45309)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(warmCreamBg)
+    ) {
+        // Warm Emerald-to-Amber Curved Thread Header
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            warmEmerald,
+                            Color(0xFF0F766E),
+                            warmAmber
+                        )
+                    )
+                )
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 10.dp)
+                    .padding(start = 14.dp, end = 16.dp, top = 12.dp, bottom = 26.dp)
             ) {
-                IconButton(onClick = onBack, modifier = Modifier.testTag("chat_back_button")) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Kembali ke daftar chat"
-                    )
+                Surface(
+                    shape = CircleShape,
+                    color = Color.White.copy(alpha = 0.96f),
+                    shadowElevation = 3.dp,
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onBack)
+                        .testTag("chat_back_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Kembali ke daftar chat",
+                            tint = Color(0xFF0F172A),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
-                StudentAvatar(name = thread.parentName, modifier = Modifier.size(40.dp))
+                Spacer(modifier = Modifier.width(12.dp))
+                StudentAvatar(name = thread.parentName, modifier = Modifier.size(42.dp))
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = thread.parentName,
                         style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "Wali dari ${thread.studentName} • Real-time",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
+                        fontWeight = FontWeight.Medium,
+                        color = Color(0xFFFDE68A),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
+
+            Surface(
+                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                color = warmCreamBg,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(16.dp)
+            ) {}
         }
 
         // Messages Stream
@@ -256,16 +312,14 @@ fun ChatRoomScreen(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(
-                            topStart = 16.dp,
-                            topEnd = 16.dp,
-                            bottomStart = if (isTeacher) 16.dp else 4.dp,
-                            bottomEnd = if (isTeacher) 4.dp else 16.dp
+                            topStart = 18.dp,
+                            topEnd = 18.dp,
+                            bottomStart = if (isTeacher) 18.dp else 4.dp,
+                            bottomEnd = if (isTeacher) 4.dp else 18.dp
                         ),
-                        color = if (isTeacher) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant
-                        },
+                        color = if (isTeacher) warmEmerald else Color.White,
+                        border = if (isTeacher) null else BorderStroke(1.dp, Color(0xFFE6ECE8)),
+                        shadowElevation = 1.dp,
                         modifier = Modifier.widthIn(max = 300.dp)
                     ) {
                         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
@@ -273,30 +327,22 @@ fun ChatRoomScreen(
                                 text = msg.senderName,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (isTeacher) {
-                                    MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f)
-                                } else {
-                                    MaterialTheme.colorScheme.primary
-                                }
+                                color = if (isTeacher) Color(0xFFD1FAE5) else warmAmber
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = msg.text,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = if (isTeacher) {
-                                    MaterialTheme.colorScheme.onPrimary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                }
+                                color = if (isTeacher) Color.White else Color(0xFF0F172A)
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = formatTimeOnly(msg.createdAt),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (isTeacher) {
-                                    MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f)
+                                    Color.White.copy(alpha = 0.78f)
                                 } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                    Color(0xFF64748B)
                                 }
                             )
                         }
@@ -307,80 +353,95 @@ fun ChatRoomScreen(
 
         // Quick Academic Reply Templates & Composer
         Surface(
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 3.dp,
+            color = Color.White,
+            shadowElevation = 4.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.horizontalScroll(rememberScrollState())
+            Column(modifier = Modifier.fillMaxWidth()) {
+                HorizontalDivider(color = Color(0xFFE6ECE8))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
                 ) {
-                    FilterChip(
-                        selected = activeRole == ChatSenderRole.TEACHER,
-                        onClick = { activeRole = ChatSenderRole.TEACHER },
-                        label = { Text("Kirim sbg Guru", style = MaterialTheme.typography.labelSmall) }
-                    )
-                    FilterChip(
-                        selected = activeRole == ChatSenderRole.PARENT,
-                        onClick = { activeRole = ChatSenderRole.PARENT },
-                        label = { Text("Simulasi Balas Wali", style = MaterialTheme.typography.labelSmall) }
-                    )
-                    quickTeacherTemplates.forEachIndexed { idx, tpl ->
-                        AssistChip(
-                            onClick = { messageInput = tpl },
-                            label = {
-                                Text(
-                                    text = "Template ${idx + 1}",
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                            }
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    OutlinedTextField(
-                        value = messageInput,
-                        onValueChange = { messageInput = it },
-                        placeholder = { Text("Tulis pesan kegiatan akademik...") },
-                        maxLines = 3,
-                        shape = RoundedCornerShape(24.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("chat_message_input")
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    FilledIconButton(
-                        onClick = {
-                            val trimmed = messageInput.trim()
-                            if (trimmed.isNotEmpty()) {
-                                onSendMessage(activeRole, trimmed)
-                                messageInput = ""
-                            }
-                        },
-                        enabled = messageInput.isNotBlank(),
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .testTag("chat_send_button")
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Send,
-                            contentDescription = "Kirim pesan"
+                        FilterChip(
+                            selected = activeRole == ChatSenderRole.TEACHER,
+                            onClick = { activeRole = ChatSenderRole.TEACHER },
+                            label = { Text("Kirim sbg Guru", style = MaterialTheme.typography.labelSmall) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Color(0xFFECFDF5),
+                                selectedLabelColor = warmEmerald
+                            )
                         )
+                        FilterChip(
+                            selected = activeRole == ChatSenderRole.PARENT,
+                            onClick = { activeRole = ChatSenderRole.PARENT },
+                            label = { Text("Simulasi Balas Wali", style = MaterialTheme.typography.labelSmall) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Color(0xFFFEF3C7),
+                                selectedLabelColor = Color(0xFF78350F)
+                            )
+                        )
+                        quickTeacherTemplates.forEachIndexed { idx, tpl ->
+                            AssistChip(
+                                onClick = { messageInput = tpl },
+                                label = {
+                                    Text(
+                                        text = "Template ${idx + 1}",
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedTextField(
+                            value = messageInput,
+                            onValueChange = { messageInput = it },
+                            placeholder = { Text("Tulis pesan kegiatan akademik...") },
+                            maxLines = 3,
+                            shape = RoundedCornerShape(24.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("chat_message_input")
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        FilledIconButton(
+                            onClick = {
+                                val trimmed = messageInput.trim()
+                                if (trimmed.isNotEmpty()) {
+                                    onSendMessage(activeRole, trimmed)
+                                    messageInput = ""
+                                }
+                            },
+                            enabled = messageInput.isNotBlank(),
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = warmEmerald,
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .testTag("chat_send_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Send,
+                                contentDescription = "Kirim pesan"
+                            )
+                        }
                     }
                 }
             }

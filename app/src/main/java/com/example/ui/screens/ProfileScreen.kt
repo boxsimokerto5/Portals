@@ -89,13 +89,8 @@ import com.example.data.pocketbase.PocketBaseClient
 import com.example.ui.components.PortalModalBottomSheet
 import com.example.ui.components.formatRupiah
 import com.example.ui.components.formatTimestampShort
-import com.example.ui.theme.EmeraldBright
 import com.example.ui.theme.JetBrainsMonoFamily
-import com.example.ui.theme.StarPillBg
-import com.example.ui.theme.StarPillText
 import com.example.ui.theme.StatusAlpha
-import com.example.ui.theme.StatusHadir
-import com.example.ui.theme.StatusHadirBg
 import com.example.ui.theme.StatusIzin
 import com.example.ui.theme.StatusIzinBg
 import com.example.ui.theme.StatusSakit
@@ -201,29 +196,49 @@ fun ProfileScreen(
         onShowFeedback("Ringkasan laporan kelas disalin ke papan klip.")
     }
 
+    val warmCreamBg = Color(0xFFFDFCFB)
+    val warmHeroStart = Color(0xFF047857)
+    val warmHeroMid = Color(0xFF0F766E)
+    val warmHeroEnd = Color(0xFFB45309)
+    val warmMintBg = Color(0xFFECFDF5)
+    val warmMintBorder = Color(0xFFA7F3D0)
+    val warmMintAccent = Color(0xFF047857)
+    val warmCreamPillBg = Color(0xFFFEF3C7)
+    val warmCreamPillText = Color(0xFF78350F)
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(warmCreamBg),
         contentPadding = PaddingValues(bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Gojek-inspired Deep Green Header + Elevated Teacher Identity Card
+        // 1. Warm Emerald-to-Amber Curved Hero Header + Elevated Teacher Identity Card
         item {
             Box(modifier = Modifier.fillMaxWidth()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(215.dp)
+                        .height(190.dp)
                         .background(
-                            Brush.verticalGradient(
-                                0.0f to Color(0xFF006629),
-                                0.55f to MaterialTheme.colorScheme.primary,
-                                0.84f to EmeraldBright.copy(alpha = 0.52f),
-                                1.0f to MaterialTheme.colorScheme.background
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    warmHeroStart,
+                                    warmHeroMid,
+                                    warmHeroEnd
+                                )
                             )
                         )
-                )
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                        color = warmCreamBg,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(26.dp)
+                    ) {}
+                }
 
                 Column(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -237,40 +252,47 @@ fun ProfileScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Profil Guru & Kelas",
-                                style = MaterialTheme.typography.headlineSmall,
+                                style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = Color.White
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "Pusat identitas, akun cloud, & laporan kelas",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFD1FAE5)
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFFFDE68A),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
+
+                        Spacer(modifier = Modifier.width(8.dp))
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(50),
-                                color = if (isAuthenticated) Color(0xFF052E16).copy(alpha = 0.55f) else StarPillBg,
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (isAuthenticated) Color.Black.copy(alpha = 0.34f) else warmCreamPillBg,
                                 border = BorderStroke(
                                     1.dp,
-                                    if (isAuthenticated) Color.White.copy(alpha = 0.35f) else Color.Transparent
+                                    if (isAuthenticated) Color.White.copy(alpha = 0.16f) else Color.Transparent
                                 )
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                                 ) {
                                     Icon(
                                         imageVector = if (isAuthenticated) Icons.Filled.CloudDone else Icons.Filled.CloudOff,
                                         contentDescription = null,
-                                        tint = if (isAuthenticated) Color(0xFF86EFAC) else StarPillText,
+                                        tint = if (isAuthenticated) Color(0xFFFDE68A) else warmCreamPillText,
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Spacer(modifier = Modifier.width(5.dp))
@@ -278,15 +300,16 @@ fun ProfileScreen(
                                         text = if (isAuthenticated) "Cloud Aktif" else "Mode Lokal",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isAuthenticated) Color.White else StarPillText
+                                        color = if (isAuthenticated) Color.White else warmCreamPillText
                                     )
                                 }
                             }
                             Surface(
                                 shape = CircleShape,
-                                color = Color.White.copy(alpha = 0.24f),
+                                color = Color.White.copy(alpha = 0.96f),
+                                shadowElevation = 3.dp,
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .size(44.dp)
                                     .clip(CircleShape)
                                     .clickable(onClick = onExitToLogin)
                                     .testTag("profile_header_exit_button")
@@ -295,8 +318,8 @@ fun ProfileScreen(
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.Logout,
                                         contentDescription = "Keluar",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(18.dp)
+                                        tint = Color(0xFFB45309),
+                                        modifier = Modifier.size(19.dp)
                                     )
                                 }
                             }
@@ -306,9 +329,9 @@ fun ProfileScreen(
                     // Elevated Teacher Profile Hero Card
                     Card(
                         shape = RoundedCornerShape(22.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        border = BorderStroke(1.dp, Color(0xFFE6ECE8)),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -328,25 +351,25 @@ fun ProfileScreen(
                                     ) {
                                         Surface(
                                             shape = RoundedCornerShape(6.dp),
-                                            color = StatusHadirBg
+                                            color = warmMintBg
                                         ) {
                                             Text(
                                                 text = "WALI KELAS",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
-                                                color = StatusHadir,
+                                                color = warmMintAccent,
                                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                             )
                                         }
                                         Surface(
                                             shape = RoundedCornerShape(6.dp),
-                                            color = StarPillBg
+                                            color = warmCreamPillBg
                                         ) {
                                             Text(
                                                 text = className,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
-                                                color = StarPillText,
+                                                color = warmCreamPillText,
                                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                             )
                                         }
@@ -356,14 +379,14 @@ fun ProfileScreen(
                                         text = teacherName,
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        color = Color(0xFF0F172A),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = schoolName,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = Color(0xFF475569),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -371,7 +394,8 @@ fun ProfileScreen(
                                         Text(
                                             text = resolvedEmail,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.Medium,
+                                            color = warmMintAccent,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -379,7 +403,7 @@ fun ProfileScreen(
                                 }
                             }
 
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            HorizontalDivider(color = Color(0xFFE6ECE8))
 
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -387,6 +411,8 @@ fun ProfileScreen(
                             ) {
                                 OutlinedButton(
                                     onClick = { activeSheet = ProfileSheetState.EDIT_TEACHER },
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = warmMintAccent),
+                                    border = BorderStroke(1.dp, warmMintAccent.copy(alpha = 0.45f)),
                                     modifier = Modifier
                                         .weight(1f)
                                         .heightIn(min = 48.dp)
@@ -402,6 +428,10 @@ fun ProfileScreen(
                                 }
                                 Button(
                                     onClick = { shareDailyReport() },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = warmMintAccent,
+                                        contentColor = Color.White
+                                    ),
                                     modifier = Modifier
                                         .weight(1f)
                                         .heightIn(min = 48.dp)
@@ -432,7 +462,7 @@ fun ProfileScreen(
                     text = "Ringkasan Kinerja Kelas",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
+                    color = Color(0xFF1E293B)
                 )
 
                 Row(
@@ -443,9 +473,9 @@ fun ProfileScreen(
                         title = "Kehadiran Hari Ini",
                         value = "${summary.attendancePercent}%",
                         subtitle = "${summary.presentCount}/${summary.totalStudents} siswa hadir",
-                        accent = StatusHadir,
-                        bg = Color(0xFFF0FDF4),
-                        border = Color(0xFFBBF7D0),
+                        accent = warmMintAccent,
+                        bg = warmMintBg,
+                        border = warmMintBorder,
                         icon = Icons.AutoMirrored.Filled.FactCheck,
                         onClick = onNavigateAttendance,
                         modifier = Modifier
@@ -456,9 +486,9 @@ fun ProfileScreen(
                         title = "Rata-Rata Nilai",
                         value = if (summary.totalGrades > 0) String.format("%.1f", summary.averageScore) else "-",
                         subtitle = "${summary.totalGrades} nilai tercatat",
-                        accent = Color(0xFF1D4ED8),
-                        bg = Color(0xFFEFF6FF),
-                        border = Color(0xFFBFDBFE),
+                        accent = Color(0xFF0369A1),
+                        bg = Color(0xFFF0F9FF),
+                        border = Color(0xFFBAE6FD),
                         icon = Icons.Filled.Star,
                         onClick = onNavigateGrades,
                         modifier = Modifier
@@ -475,9 +505,9 @@ fun ProfileScreen(
                         title = "Tabungan Kelas",
                         value = formatRupiah(summary.totalSavings),
                         subtitle = "${savingsTx.size} mutasi tercatat",
-                        accent = Color(0xFF0369A1),
-                        bg = Color(0xFFE0F2FE),
-                        border = Color(0xFFBAE6FD),
+                        accent = Color(0xFF0F766E),
+                        bg = Color(0xFFF0FDFA),
+                        border = Color(0xFF99F6E4),
                         icon = Icons.Filled.AccountBalanceWallet,
                         onClick = onNavigateSavings,
                         modifier = Modifier
@@ -488,7 +518,7 @@ fun ProfileScreen(
                         title = "Komunikasi Wali",
                         value = "${summary.pendingLiaisonCount + summary.unreadChatCount}",
                         subtitle = "${summary.pendingLiaisonCount} penghubung • ${summary.unreadChatCount} chat",
-                        accent = StatusSakit,
+                        accent = Color(0xFFB45309),
                         bg = Color(0xFFFFFBEB),
                         border = Color(0xFFFDE68A),
                         icon = Icons.AutoMirrored.Filled.MenuBook,
@@ -509,8 +539,8 @@ fun ProfileScreen(
             ) {
                 ProfileDetailItem(
                     icon = Icons.Filled.Badge,
-                    iconBg = StatusHadirBg,
-                    iconTint = StatusHadir,
+                    iconBg = warmMintBg,
+                    iconTint = warmMintAccent,
                     title = "Nama Pengajar",
                     subtitle = teacherName,
                     onClick = { activeSheet = ProfileSheetState.EDIT_TEACHER }
@@ -536,8 +566,8 @@ fun ProfileScreen(
                 ProfileDivider()
                 ProfileDetailItem(
                     icon = Icons.Filled.CalendarToday,
-                    iconBg = MaterialTheme.colorScheme.surfaceVariant,
-                    iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    iconBg = Color(0xFFF1F5F9),
+                    iconTint = Color(0xFF475569),
                     title = "Tanggal Operasional",
                     subtitle = todayLabel,
                     showChevron = false,
@@ -565,12 +595,12 @@ fun ProfileScreen(
                             modifier = Modifier
                                 .size(44.dp)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(if (isAuthenticated) StatusHadirBg else StatusSakitBg)
+                                .background(if (isAuthenticated) warmMintBg else StatusSakitBg)
                         ) {
                             Icon(
                                 imageVector = if (isAuthenticated) Icons.Filled.CloudDone else Icons.Filled.CloudUpload,
                                 contentDescription = null,
-                                tint = if (isAuthenticated) StatusHadir else StatusSakit,
+                                tint = if (isAuthenticated) warmMintAccent else StatusSakit,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -596,7 +626,8 @@ fun ProfileScreen(
                     Button(
                         onClick = onCloudActionClick,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isAuthenticated) StatusAlpha else MaterialTheme.colorScheme.primary
+                            containerColor = if (isAuthenticated) StatusAlpha else warmMintAccent,
+                            contentColor = Color.White
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -681,8 +712,8 @@ fun ProfileScreen(
             ) {
                 ProfileDetailItem(
                     icon = Icons.Filled.Groups,
-                    iconBg = StatusHadirBg,
-                    iconTint = StatusHadir,
+                    iconBg = warmMintBg,
+                    iconTint = warmMintAccent,
                     title = "Daftar Siswa ($className)",
                     subtitle = "${students.size} siswa terdaftar • ketuk untuk detail & chat wali",
                     onClick = { activeSheet = ProfileSheetState.STUDENT_ROSTER },
@@ -701,8 +732,8 @@ fun ProfileScreen(
                 ProfileDivider()
                 ProfileDetailItem(
                     icon = Icons.Filled.CheckCircle,
-                    iconBg = StatusHadirBg,
-                    iconTint = StatusHadir,
+                    iconBg = warmMintBg,
+                    iconTint = warmMintAccent,
                     title = "Tandai Semua Siswa Hadir",
                     subtitle = "Presensi massal hari ini (${summary.presentCount}/${summary.totalStudents} sudah hadir)",
                     onClick = { activeSheet = ProfileSheetState.MARK_ALL_PRESENT },
@@ -749,8 +780,8 @@ fun ProfileScreen(
                 ProfileDivider()
                 ProfileDetailItem(
                     icon = Icons.Filled.Share,
-                    iconBg = StatusHadirBg,
-                    iconTint = StatusHadir,
+                    iconBg = warmMintBg,
+                    iconTint = warmMintAccent,
                     title = "Bagikan Laporan Harian Kelas",
                     subtitle = "Kirim rekap kelas via WhatsApp, Email, atau aplikasi lain",
                     onClick = { shareDailyReport() },
@@ -759,8 +790,8 @@ fun ProfileScreen(
                 ProfileDivider()
                 ProfileDetailItem(
                     icon = Icons.Filled.ContentCopy,
-                    iconBg = MaterialTheme.colorScheme.surfaceVariant,
-                    iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    iconBg = Color(0xFFF1F5F9),
+                    iconTint = Color(0xFF475569),
                     title = "Salin Ringkasan ke Papan Klip",
                     subtitle = "Salin teks laporan rapi untuk ditempel di grup wali murid",
                     onClick = { copyDailyReport() },
@@ -777,8 +808,8 @@ fun ProfileScreen(
             ) {
                 ProfileDetailItem(
                     icon = Icons.Filled.Key,
-                    iconBg = StatusHadirBg,
-                    iconTint = StatusHadir,
+                    iconBg = warmMintBg,
+                    iconTint = warmMintAccent,
                     title = "Ganti Kata Sandi",
                     subtitle = if (isAuthenticated) {
                         "Perbarui kata sandi akun guru Anda kapan saja"
@@ -952,8 +983,8 @@ private fun TeacherInitialsBadge(name: String) {
 
     Surface(
         shape = CircleShape,
-        color = StatusHadirBg,
-        border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+        color = Color(0xFFECFDF5),
+        border = BorderStroke(2.dp, Color(0xFF047857).copy(alpha = 0.35f)),
         modifier = Modifier.size(62.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -961,7 +992,7 @@ private fun TeacherInitialsBadge(name: String) {
                 text = initials,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.ExtraBold,
-                color = StatusHadir
+                color = Color(0xFF047857)
             )
         }
     }
@@ -1047,12 +1078,12 @@ private fun ProfileSectionCard(
             text = title,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground
+            color = Color(0xFF1E293B)
         )
         Card(
             shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            border = BorderStroke(1.dp, Color(0xFFE6ECE8)),
             elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -1130,7 +1161,7 @@ private fun ProfileDetailItem(
 @Composable
 private fun ProfileDivider() {
     HorizontalDivider(
-        color = MaterialTheme.colorScheme.outlineVariant,
+        color = Color(0xFFE6ECE8),
         modifier = Modifier.padding(horizontal = 14.dp)
     )
 }

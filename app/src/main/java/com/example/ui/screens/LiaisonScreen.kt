@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenuItem
@@ -64,10 +65,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -82,12 +81,8 @@ import com.example.data.model.Student
 import com.example.data.model.UiState
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.PortalModalBottomSheet
-import com.example.ui.components.StatusPill
 import com.example.ui.components.formatTimestampShort
-import com.example.ui.theme.EmeraldBright
 import com.example.ui.theme.JetBrainsMonoFamily
-import com.example.ui.theme.StatusHadir
-import com.example.ui.theme.StatusHadirBg
 import com.example.ui.theme.StatusSakit
 import com.example.ui.theme.StatusSakitBg
 
@@ -102,10 +97,10 @@ private data class LiaisonPastelPalette(
 
 private fun liaisonPastelPalette(category: LiaisonCategory): LiaisonPastelPalette = when (category) {
     LiaisonCategory.UMUM -> LiaisonPastelPalette(
-        cardBg = Color(0xFFF1FCF5),
-        cardBorder = Color(0xFFBBF7D0),
-        accent = Color(0xFF059669),
-        badgeBg = Color(0xFFDCFCE7),
+        cardBg = Color(0xFFECFDF5),
+        cardBorder = Color(0xFFA7F3D0),
+        accent = Color(0xFF047857),
+        badgeBg = Color(0xFFD1FAE5),
         badgeText = Color(0xFF047857),
         icon = Icons.AutoMirrored.Filled.MenuBook
     )
@@ -160,39 +155,54 @@ fun LiaisonScreen(
         if (selectedCategory == null) notes else notes.filter { it.category == selectedCategory?.name }
     }
 
+    val warmCreamBg = Color(0xFFFDFCFB)
+    val warmHeroStart = Color(0xFF047857)
+    val warmHeroMid = Color(0xFF0F766E)
+    val warmHeroEnd = Color(0xFFB45309)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(warmCreamBg)
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Attractive Gojek-Inspired Gradient Header + Pastel Summary Strip
+            // 1. Warm Emerald-to-Amber Curved Hero Header + Elevated Summary Card
             item {
                 Box(modifier = Modifier.fillMaxWidth()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(225.dp)
+                            .height(190.dp)
                             .background(
-                                Brush.verticalGradient(
-                                    0.0f to Color(0xFF006629),
-                                    0.52f to MaterialTheme.colorScheme.primary,
-                                    0.82f to EmeraldBright.copy(alpha = 0.56f),
-                                    1.0f to MaterialTheme.colorScheme.background
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        warmHeroStart,
+                                        warmHeroMid,
+                                        warmHeroEnd
+                                    )
                                 )
                             )
-                    )
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                            color = warmCreamBg,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(26.dp)
+                        ) {}
+                    }
 
                     Column(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .statusBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -206,17 +216,17 @@ fun LiaisonScreen(
                             ) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = Color.White,
-                                    border = BorderStroke(2.dp, Color(0xFFBBF7D0)),
+                                    color = Color.White.copy(alpha = 0.96f),
+                                    border = BorderStroke(2.dp, Color(0xFFFDE68A)),
                                     shadowElevation = 3.dp,
-                                    modifier = Modifier.size(48.dp)
+                                    modifier = Modifier.size(50.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Image(
                                             painter = painterResource(id = R.drawable.img_menu_penghubung),
                                             contentDescription = "Ikon Buku Penghubung",
                                             contentScale = ContentScale.Fit,
-                                            modifier = Modifier.size(34.dp)
+                                            modifier = Modifier.size(36.dp)
                                         )
                                     }
                                 }
@@ -224,13 +234,7 @@ fun LiaisonScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = "Buku Penghubung",
-                                        style = MaterialTheme.typography.titleLarge.copy(
-                                            shadow = Shadow(
-                                                color = Color(0xFF003D18).copy(alpha = 0.48f),
-                                                offset = Offset(0f, 2f),
-                                                blurRadius = 6f
-                                            )
-                                        ),
+                                        style = MaterialTheme.typography.titleLarge,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = Color.White,
                                         maxLines = 1,
@@ -239,8 +243,8 @@ fun LiaisonScreen(
                                     Text(
                                         text = "$schoolName • $className",
                                         style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.Medium,
-                                        color = Color(0xFFD1FAE5),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFFFDE68A),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -249,9 +253,10 @@ fun LiaisonScreen(
 
                             Surface(
                                 shape = CircleShape,
-                                color = Color.White.copy(alpha = 0.22f),
+                                color = Color.White.copy(alpha = 0.96f),
+                                shadowElevation = 3.dp,
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(46.dp)
                                     .clip(CircleShape)
                                     .clickable(onClick = onCloudActionClick)
                                     .testTag(if (isAuthenticated) "liaison_sign_out_button" else "liaison_cloud_sync_button")
@@ -260,7 +265,7 @@ fun LiaisonScreen(
                                     Icon(
                                         imageVector = if (isAuthenticated) Icons.AutoMirrored.Filled.Logout else Icons.Filled.CloudUpload,
                                         contentDescription = if (isAuthenticated) "Keluar cloud" else "Sinkron Cloud",
-                                        tint = Color.White,
+                                        tint = if (isAuthenticated) Color(0xFFB45309) else Color(0xFF0F172A),
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -270,8 +275,8 @@ fun LiaisonScreen(
                         // Elevated Overview Summary Card with 3 Soft Pastel Pills
                         Card(
                             shape = RoundedCornerShape(22.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            border = BorderStroke(1.dp, Color(0xFFE6ECE8)),
                             elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -288,18 +293,18 @@ fun LiaisonScreen(
                                         text = "Catatan Harian & Konfirmasi Wali",
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = Color(0xFF0F172A)
                                     )
                                     Surface(
                                         shape = RoundedCornerShape(50),
-                                        color = Color(0xFFDCFCE7)
+                                        color = Color(0xFFFEF3C7)
                                     ) {
                                         Text(
                                             text = "Digital",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF047857),
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            color = Color(0xFF78350F),
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                                         )
                                     }
                                 }
@@ -311,18 +316,18 @@ fun LiaisonScreen(
                                     LiaisonSummaryPill(
                                         label = "Total Catatan",
                                         value = "${notes.size}",
-                                        bg = Color(0xFFF0FDF4),
-                                        border = Color(0xFFBBF7D0),
-                                        valueColor = Color(0xFF059669),
+                                        bg = Color(0xFFECFDF5),
+                                        border = Color(0xFFA7F3D0),
+                                        valueColor = Color(0xFF047857),
                                         onClick = { selectedCategory = null },
                                         modifier = Modifier.weight(1f)
                                     )
                                     LiaisonSummaryPill(
                                         label = "Terkonfirmasi",
                                         value = "$confirmedCount",
-                                        bg = Color(0xFFEFF6FF),
-                                        border = Color(0xFFBFDBFE),
-                                        valueColor = Color(0xFF1D4ED8),
+                                        bg = Color(0xFFF0F9FF),
+                                        border = Color(0xFFBAE6FD),
+                                        valueColor = Color(0xFF0369A1),
                                         onClick = { selectedCategory = null },
                                         modifier = Modifier.weight(1f)
                                     )
@@ -361,16 +366,16 @@ fun LiaisonScreen(
                                 )
                             },
                             colors = FilterChipDefaults.filterChipColors(
-                                containerColor = Color(0xFFF8FAFC),
+                                containerColor = Color.White,
                                 labelColor = Color(0xFF475569),
-                                selectedContainerColor = Color(0xFFDCFCE7),
-                                selectedLabelColor = Color(0xFF047857)
+                                selectedContainerColor = Color(0xFFFEF3C7),
+                                selectedLabelColor = Color(0xFF78350F)
                             ),
                             border = FilterChipDefaults.filterChipBorder(
                                 enabled = true,
                                 selected = isSelected,
                                 borderColor = Color(0xFFE2E8F0),
-                                selectedBorderColor = Color(0xFF86EFAC)
+                                selectedBorderColor = Color(0xFFF59E0B)
                             )
                         )
                     }
@@ -572,15 +577,15 @@ fun LiaisonScreen(
                                         containerColor = StatusSakitBg,
                                         labelColor = StatusSakit,
                                         iconColor = StatusSakit,
-                                        selectedContainerColor = StatusHadirBg,
-                                        selectedLabelColor = StatusHadir,
-                                        selectedLeadingIconColor = StatusHadir
+                                        selectedContainerColor = Color(0xFFECFDF5),
+                                        selectedLabelColor = Color(0xFF047857),
+                                        selectedLeadingIconColor = Color(0xFF047857)
                                     ),
                                     border = FilterChipDefaults.filterChipBorder(
                                         enabled = true,
                                         selected = note.parentAck,
                                         borderColor = StatusSakit.copy(alpha = 0.35f),
-                                        selectedBorderColor = StatusHadir.copy(alpha = 0.35f)
+                                        selectedBorderColor = Color(0xFF047857).copy(alpha = 0.35f)
                                     ),
                                     modifier = Modifier.testTag("toggle_ack_${note.id}")
                                 )
@@ -595,7 +600,7 @@ fun LiaisonScreen(
         Surface(
             shape = CircleShape,
             shadowElevation = 8.dp,
-            border = BorderStroke(2.dp, Color.White),
+            border = BorderStroke(2.dp, Color(0xFFFDE68A)),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 18.dp, bottom = 18.dp)
@@ -610,10 +615,11 @@ fun LiaisonScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
-                        Brush.verticalGradient(
+                        Brush.linearGradient(
                             colors = listOf(
-                                EmeraldBright,
-                                MaterialTheme.colorScheme.primary
+                                warmHeroStart,
+                                warmHeroMid,
+                                warmHeroEnd
                             )
                         )
                     )
@@ -810,6 +816,10 @@ private fun AddLiaisonDialog(
                     onConfirm(selectedTarget.first, selectedTarget.second, selectedCategory, title, content)
                 },
                 enabled = title.isNotBlank() && content.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF047857),
+                    contentColor = Color.White
+                ),
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)

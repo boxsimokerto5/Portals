@@ -57,12 +57,9 @@ import com.example.data.model.SavingsTxType
 import com.example.data.model.Student
 import com.example.data.model.UiState
 import com.example.ui.components.formatRupiah
-import com.example.ui.theme.EmeraldBright
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.StatusAlpha
 import com.example.ui.theme.StatusAlphaBg
-import com.example.ui.theme.StatusHadir
-import com.example.ui.theme.StatusHadirBg
 
 private sealed interface SavingsActiveSheet {
     data class Transaction(val txType: SavingsTxType, val initialStudent: Student? = null) : SavingsActiveSheet
@@ -94,31 +91,44 @@ fun SavingsScreen(
         transactions.filter { it.txType == SavingsTxType.WITHDRAWAL.name }.sumOf { it.amount }
     }
 
+    val warmCreamBg = Color(0xFFFDFCFB)
+    val warmHeroStart = Color(0xFF047857)
+    val warmHeroMid = Color(0xFF0F766E)
+    val warmHeroEnd = Color(0xFFB45309)
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(warmCreamBg),
         contentPadding = PaddingValues(bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Gojek-inspired Green Header + Overlapping Info Banner
+        // 1. Warm Emerald-to-Amber Curved Hero Header + Notice Card
         item {
             Box(modifier = Modifier.fillMaxWidth()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(225.dp)
+                        .height(212.dp)
                         .background(
-                            Brush.verticalGradient(
+                            Brush.linearGradient(
                                 colors = listOf(
-                                    Color(0xFF006D2C),
-                                    MaterialTheme.colorScheme.primary,
-                                    EmeraldBright.copy(alpha = 0.85f),
-                                    MaterialTheme.colorScheme.background
+                                    warmHeroStart,
+                                    warmHeroMid,
+                                    warmHeroEnd
                                 )
                             )
                         )
-                )
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                        color = warmCreamBg,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(26.dp)
+                    ) {}
+                }
 
                 Column(
                     modifier = Modifier
@@ -154,8 +164,9 @@ fun SavingsScreen(
                         }
 
                         Surface(
-                            shape = RoundedCornerShape(50),
-                            color = Color.Black.copy(alpha = 0.28f),
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color.Black.copy(alpha = 0.34f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
                             modifier = Modifier.weight(1f)
                         ) {
                             Row(
@@ -166,7 +177,7 @@ fun SavingsScreen(
                                 Icon(
                                     imageVector = Icons.Filled.School,
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = Color(0xFFFDE68A),
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -214,8 +225,8 @@ fun SavingsScreen(
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = Color(0xFFDCFCE7),
-                            border = BorderStroke(2.dp, Color.White.copy(alpha = 0.85f)),
+                            color = Color(0xFFFFFBEB),
+                            border = BorderStroke(2.dp, Color(0xFFFDE68A)),
                             shadowElevation = 4.dp,
                             modifier = Modifier.size(56.dp)
                         ) {
@@ -241,7 +252,7 @@ fun SavingsScreen(
                             Text(
                                 text = "Saldo: ${formatRupiah(totalClassSavings)} • ${students.size} Siswa ($className)",
                                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFamily),
-                                color = Color.White.copy(alpha = 0.94f),
+                                color = Color(0xFFFDE68A),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -296,7 +307,7 @@ fun SavingsScreen(
                                     }
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
-                                        color = MaterialTheme.colorScheme.primary
+                                        color = Color(0xFF047857)
                                     ) {
                                         Text(
                                             text = "AKSES WALI KELAS",
@@ -323,8 +334,8 @@ fun SavingsScreen(
         item {
             Card(
                 shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = BorderStroke(1.dp, Color(0xFFE6ECE8)),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -386,8 +397,8 @@ fun SavingsScreen(
                         SavingsMetricBox(
                             value = formatRupiah(totalDeposits),
                             label = "Pemasukan (+)",
-                            valueColor = StatusHadir,
-                            containerColor = StatusHadirBg,
+                            valueColor = Color(0xFF047857),
+                            containerColor = Color(0xFFECFDF5),
                             modifier = Modifier.weight(1f)
                         )
                         SavingsMetricBox(
@@ -401,7 +412,7 @@ fun SavingsScreen(
                             value = "${transactions.size}",
                             label = "Transaksi",
                             valueColor = Color(0xFFB45309),
-                            containerColor = Color(0xFFFEF9C3),
+                            containerColor = Color(0xFFFEF3C7),
                             modifier = Modifier.weight(0.78f)
                         )
                     }
@@ -426,10 +437,10 @@ fun SavingsScreen(
                         subtitle = "Catat Uang Tabungan",
                         badgeText = "Pemasukan",
                         imageRes = R.drawable.img_savings_deposit,
-                        cardBg = Color(0xFFF0FDF4),
-                        cardBorder = Color(0xFFBBF7D0),
-                        badgeBg = Color(0xFFDCFCE7),
-                        badgeColor = StatusHadir,
+                        cardBg = Color(0xFFECFDF5),
+                        cardBorder = Color(0xFFA7F3D0),
+                        badgeBg = Color(0xFFD1FAE5),
+                        badgeColor = Color(0xFF047857),
                         onClick = { activeSheet = SavingsActiveSheet.Transaction(SavingsTxType.DEPOSIT) },
                         modifier = Modifier
                             .weight(1f)
