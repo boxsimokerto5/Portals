@@ -215,7 +215,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build Release APK and AAB
-        run: ./gradlew assembleRelease bundleRelease --no-daemon
+        run: ./gradlew assembleRelease bundleRelease --no-daemon --no-configuration-cache
 
       - name: Collect Build Outputs
         run: |
