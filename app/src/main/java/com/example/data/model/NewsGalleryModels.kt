@@ -55,6 +55,8 @@ enum class NewsGalleryHubMenu(
 
 data class NewsGalleryPost(
     val id: String = "",
+    val userId: String = "",
+    val schoolId: String = "",
     val schoolCode: String = "",
     val category: NewsGalleryCategory = NewsGalleryCategory.NEWS,
     val title: String = "",

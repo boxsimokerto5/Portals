@@ -158,6 +158,13 @@ class TeacherPortalViewModel(
         }
         if (isCloudMode && repository != null && currentUserId != null) {
             viewModelScope.launch {
+                repository.observeAttendanceRules().collect { remote ->
+                    if (remote != null) {
+                        _attendanceRules.value = remote
+                    }
+                }
+            }
+            viewModelScope.launch {
                 repository.ensureTeacherProfile(
                     displayName = initialDisplayName,
                     email = initialEmail
@@ -663,13 +670,25 @@ class TeacherPortalViewModel(
     fun updateAttendanceRules(config: AttendanceRulesConfig) {
         _attendanceRules.value = config
         val ctx = appContext
+        val profile = (teacherProfile.value as? UiState.Success)?.data
+        val sc = profile?.schoolCode ?: repository?.pb?.session?.value?.schoolCode ?: "SDN-NUSANTARA-01"
+        val uid = currentUserId.orEmpty().ifBlank { "local_teacher" }
         if (ctx != null) {
-            val profile = (teacherProfile.value as? UiState.Success)?.data
-            val sc = profile?.schoolCode ?: repository?.pb?.session?.value?.schoolCode ?: "SDN-NUSANTARA-01"
-            val uid = currentUserId.orEmpty().ifBlank { "local_teacher" }
             AttendanceRulesStore.save(ctx, sc, uid, config)
         }
-        _feedbackMessage.tryEmit("Aturan jam masuk & hari efektif disimpan.")
+        if (isCloudMode && repository != null && currentUserId != null) {
+            viewModelScope.launch {
+                repository.saveAttendanceRules(currentUserId, sc, config)
+                    .onSuccess {
+                        _feedbackMessage.tryEmit("Aturan jam masuk & hari efektif tersimpan ke PocketBase.")
+                    }
+                    .onFailure {
+                        _feedbackMessage.tryEmit("Aturan disimpan lokal (PocketBase belum sinkron).")
+                    }
+            }
+        } else {
+            _feedbackMessage.tryEmit("Aturan jam masuk & hari efektif disimpan.")
+        }
     }
 
     fun approveLeaveRequest(req: AttendanceLeaveRequest) {

@@ -431,6 +431,7 @@ fun SchoolAdminScreen(
                         userId = session.userId,
                         authorName = session.displayName.ifBlank { "Admin Sekolah" },
                         viewerRole = NewsAudienceRole.SCHOOL_ADMIN,
+                        pbClient = pbClient,
                         liveInfoBanners = banners,
                         liveCalendarNotes = officialCalendarEvents,
                         handleSystemBack = true,

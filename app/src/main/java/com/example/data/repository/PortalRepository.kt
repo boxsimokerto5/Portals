@@ -1,8 +1,10 @@
 package com.example.data.repository
 
 import android.util.Log
+import com.example.data.attendance.AttendanceRulesStore
 import com.example.data.export.SchoolSubjectsStore
 import com.example.data.model.AttendanceRecord
+import com.example.data.model.AttendanceRulesConfig
 import com.example.data.model.AttendanceStatus
 import com.example.data.model.CalendarNote
 import com.example.data.model.CalendarNoteCategory
@@ -47,6 +49,7 @@ class PortalRepository(
     private val _messagesByThread = MutableStateFlow<Map<String, List<ChatMessage>>>(emptyMap())
     private val _infoBanners = MutableStateFlow<List<SchoolInfoBanner>>(emptyList())
     private val _schoolSubjects = MutableStateFlow<List<SchoolSubject>>(emptyList())
+    private val _attendanceRules = MutableStateFlow<AttendanceRulesConfig?>(null)
 
     private fun requireUserId(): String {
         return pb.currentUserId?.takeIf { it.isNotBlank() }
@@ -126,11 +129,14 @@ class PortalRepository(
 
     fun observeSchoolSubjects(@Suppress("UNUSED_PARAMETER") uid: String): Flow<List<SchoolSubject>> = _schoolSubjects
 
+    fun observeAttendanceRules(): Flow<AttendanceRulesConfig?> = _attendanceRules
+
     // --- Initial Sync & PocketBase Realtime Loop ---
 
     suspend fun syncAll(uid: String, todayDateKey: String) {
         refreshProfile(uid)
         refreshSchoolSubjects()
+        refreshAttendanceRules(uid)
         refreshStudents(uid)
         refreshGrades(uid)
         refreshAttendance(uid, todayDateKey)
@@ -150,6 +156,7 @@ class PortalRepository(
         val collections = listOf(
             "teacher_profiles",
             "school_subjects",
+            "attendance_rules",
             "students",
             "grades",
             "attendance",
@@ -165,6 +172,7 @@ class PortalRepository(
                 when (collection) {
                     "teacher_profiles" -> refreshProfile(uid)
                     "school_subjects" -> refreshSchoolSubjects()
+                    "attendance_rules" -> refreshAttendanceRules(uid)
                     "students" -> refreshStudents(uid)
                     "grades" -> refreshGrades(uid)
                     "attendance" -> {
@@ -1211,6 +1219,94 @@ class PortalRepository(
         createdAt = parseTimestampMillis(optString("created")),
         updatedAt = parseTimestampMillis(optString("updated"))
     )
+
+    suspend fun refreshAttendanceRules(uid: String) {
+        val sid = currentSchoolId()
+        val scode = currentSchoolCode()
+        runCatching {
+            val res = pb.listRecords(
+                collection = "attendance_rules",
+                filter = if (sid.isNotBlank()) {
+                    "schoolId='${escapeFilter(sid)}' && userId='${escapeFilter(uid)}'"
+                } else {
+                    "userId='${escapeFilter(uid)}'"
+                },
+                perPage = 1
+            )
+            var item = res.optJSONArray("items")?.optJSONObject(0)
+            if (item == null && sid.isNotBlank()) {
+                val schoolDefaultRes = pb.listRecords(
+                    collection = "attendance_rules",
+                    filter = "schoolId='${escapeFilter(sid)}'",
+                    perPage = 1
+                )
+                item = schoolDefaultRes.optJSONArray("items")?.optJSONObject(0)
+            }
+            item?.toAttendanceRulesConfig()
+        }.onSuccess { parsed ->
+            if (parsed != null) {
+                AttendanceRulesStore.save(pb.appContext, scode, uid, parsed)
+                _attendanceRules.value = parsed
+            }
+        }.onFailure { err ->
+            Log.d(TAG, "refreshAttendanceRules skipped: ${err.message}")
+        }
+    }
+
+    suspend fun saveAttendanceRules(
+        uid: String,
+        schoolCode: String,
+        config: AttendanceRulesConfig
+    ): Result<Boolean> = runCatching {
+        val cleanCode = schoolCode.ifBlank { currentSchoolCode() }.ifBlank { "SDN-NUSANTARA-01" }
+        AttendanceRulesStore.save(pb.appContext, cleanCode, uid, config)
+        _attendanceRules.value = config
+
+        val sid = requireSchoolId()
+        val weekdaysCsv = config.activeWeekdays.sorted().joinToString(",")
+        val payload = JSONObject()
+            .put("userId", uid)
+            .put("schoolId", sid)
+            .put("schoolCode", cleanCode)
+            .put("entryCutoffHour", config.entryCutoffHour.coerceIn(4, 12))
+            .put("entryCutoffMinute", config.entryCutoffMinute.coerceIn(0, 59))
+            .put("graceMinutes", config.graceMinutes.coerceIn(0, 120))
+            .put("activeWeekdaysCsv", weekdaysCsv)
+            .put("excludeNationalHolidays", config.excludeNationalHolidays)
+            .put("excludeSchoolHolidays", config.excludeSchoolHolidays)
+            .put("autoDailySessionEnabled", config.autoDailySessionEnabled)
+
+        val existing = pb.listRecords(
+            collection = "attendance_rules",
+            filter = "schoolId='${escapeFilter(sid)}' && userId='${escapeFilter(uid)}'",
+            perPage = 1
+        )
+        val existingId = existing.optJSONArray("items")?.optJSONObject(0)?.optString("id", "").orEmpty()
+        if (existingId.isNotBlank()) {
+            pb.updateRecord("attendance_rules", existingId, payload)
+        } else {
+            pb.createRecord("attendance_rules", payload)
+        }
+        true
+    }
+
+    private fun JSONObject.toAttendanceRulesConfig(): AttendanceRulesConfig {
+        val rawCsv = optString("activeWeekdaysCsv", "1,2,3,4,5")
+        val weekdays = rawCsv.split(',')
+            .mapNotNull { it.trim().toIntOrNull() }
+            .filter { it in 1..7 }
+            .toSet()
+            .ifEmpty { setOf(1, 2, 3, 4, 5) }
+        return AttendanceRulesConfig(
+            entryCutoffHour = optInt("entryCutoffHour", 7).coerceIn(5, 11),
+            entryCutoffMinute = optInt("entryCutoffMinute", 15).coerceIn(0, 59),
+            graceMinutes = optInt("graceMinutes", 5).coerceIn(0, 60),
+            activeWeekdays = weekdays,
+            excludeNationalHolidays = optBoolean("excludeNationalHolidays", true),
+            excludeSchoolHolidays = optBoolean("excludeSchoolHolidays", true),
+            autoDailySessionEnabled = optBoolean("autoDailySessionEnabled", true)
+        )
+    }
 
     companion object {
         private const val TAG = "PortalRepository"

@@ -154,20 +154,58 @@ object NewsGalleryStore {
         liveInfoBanners: List<SchoolInfoBanner> = emptyList(),
         liveCalendarNotes: List<CalendarNote> = emptyList()
     ): List<NewsGalleryPost> {
+        val storedList = loadCachedOrStarterPosts(context, schoolCode, schoolName, defaultClassName)
+        return mergeWithDynamicSources(
+            context = context,
+            schoolCode = schoolCode,
+            storedList = storedList,
+            defaultClassName = defaultClassName,
+            userId = userId,
+            liveInfoBanners = liveInfoBanners,
+            liveCalendarNotes = liveCalendarNotes
+        )
+    }
+
+    internal fun loadCachedOrStarterPosts(
+        context: Context,
+        schoolCode: String,
+        schoolName: String,
+        defaultClassName: String
+    ): List<NewsGalleryPost> {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val key = schoolKey(schoolCode)
         val initKey = initializedKey(schoolCode)
-        val userMeta = loadUserMeta(context, schoolCode, userId)
-
-        val storedList = if (!prefs.getBoolean(initKey, false)) {
+        return if (!prefs.getBoolean(initKey, false)) {
             val seeded = createStarterPosts(schoolCode, schoolName, defaultClassName)
             saveRawPosts(context, schoolCode, seeded)
             prefs.edit().putBoolean(initKey, true).apply()
             seeded
         } else {
-            val raw = prefs.getString(key, null)
-            parsePostsArray(raw)
+            parsePostsArray(prefs.getString(key, null))
         }
+    }
+
+    internal fun loadCachedRawPosts(context: Context, schoolCode: String): List<NewsGalleryPost> {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return parsePostsArray(prefs.getString(schoolKey(schoolCode), null))
+    }
+
+    internal fun cacheCloudPosts(context: Context, schoolCode: String, cloudPosts: List<NewsGalleryPost>) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        saveRawPosts(context, schoolCode, cloudPosts)
+        prefs.edit().putBoolean(initializedKey(schoolCode), true).apply()
+    }
+
+    internal fun mergeWithDynamicSources(
+        context: Context,
+        schoolCode: String,
+        storedList: List<NewsGalleryPost>,
+        defaultClassName: String,
+        userId: String,
+        liveInfoBanners: List<SchoolInfoBanner> = emptyList(),
+        liveCalendarNotes: List<CalendarNote> = emptyList()
+    ): List<NewsGalleryPost> {
+        val userMeta = loadUserMeta(context, schoolCode, userId)
 
         // Merge active remote SchoolInfoBanners as official announcements (without duplicating already stored IDs)
         val storedBannerIds = storedList.mapNotNull { it.fromInfoBannerId.takeIf(String::isNotBlank) }.toSet()
@@ -269,7 +307,7 @@ object NewsGalleryStore {
         val current = parsePostsArray(prefs.getString(schoolKey(schoolCode), null))
         val target = current.firstOrNull { it.id == postId }
         target?.photoPaths?.forEach { path ->
-            if (!path.startsWith("drawable:")) {
+            if (!path.startsWith("drawable:") && !path.startsWith("http://", true) && !path.startsWith("https://", true)) {
                 runCatching { File(path).delete() }
             }
         }
@@ -277,7 +315,7 @@ object NewsGalleryStore {
         saveRawPosts(context, schoolCode, filtered)
     }
 
-    fun toggleLike(context: Context, schoolCode: String, userId: String, postId: String) {
+    fun toggleLike(context: Context, schoolCode: String, userId: String, postId: String): Int? {
         val meta = loadUserMeta(context, schoolCode, userId)
         val currentlyLiked = postId in meta.likedIds
         val nextLiked = if (currentlyLiked) meta.likedIds - postId else meta.likedIds + postId
@@ -289,9 +327,12 @@ object NewsGalleryStore {
         if (idx >= 0) {
             val item = current[idx]
             val delta = if (currentlyLiked) -1 else 1
-            current[idx] = item.copy(likesCount = (item.likesCount + delta).coerceAtLeast(0))
+            val updatedCount = (item.likesCount + delta).coerceAtLeast(0)
+            current[idx] = item.copy(likesCount = updatedCount)
             saveRawPosts(context, schoolCode, current)
+            return updatedCount
         }
+        return null
     }
 
     fun toggleBookmark(context: Context, schoolCode: String, userId: String, postId: String) {
@@ -300,9 +341,9 @@ object NewsGalleryStore {
         saveUserMeta(context, schoolCode, userId, meta.copy(bookmarkedIds = next))
     }
 
-    fun markRead(context: Context, schoolCode: String, userId: String, postId: String) {
+    fun markRead(context: Context, schoolCode: String, userId: String, postId: String): Int? {
         val meta = loadUserMeta(context, schoolCode, userId)
-        if (postId in meta.readIds) return
+        if (postId in meta.readIds) return null
         saveUserMeta(context, schoolCode, userId, meta.copy(readIds = meta.readIds + postId))
 
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -310,9 +351,12 @@ object NewsGalleryStore {
         val idx = current.indexOfFirst { it.id == postId }
         if (idx >= 0) {
             val item = current[idx]
-            current[idx] = item.copy(viewsCount = item.viewsCount + 1)
+            val updatedViews = item.viewsCount + 1
+            current[idx] = item.copy(viewsCount = updatedViews)
             saveRawPosts(context, schoolCode, current)
+            return updatedViews
         }
+        return null
     }
 
     fun updatePublishStatus(
@@ -333,17 +377,20 @@ object NewsGalleryStore {
         }
     }
 
-    fun togglePinned(context: Context, schoolCode: String, postId: String) {
+    fun togglePinned(context: Context, schoolCode: String, postId: String): Boolean? {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val current = parsePostsArray(prefs.getString(schoolKey(schoolCode), null)).toMutableList()
         val idx = current.indexOfFirst { it.id == postId }
         if (idx >= 0) {
+            val nextPinned = !current[idx].isPinned
             current[idx] = current[idx].copy(
-                isPinned = !current[idx].isPinned,
+                isPinned = nextPinned,
                 updatedAt = System.currentTimeMillis()
             )
             saveRawPosts(context, schoolCode, current)
+            return nextPinned
         }
+        return null
     }
 
     fun currentAcademicYear(): String {
@@ -367,6 +414,8 @@ object NewsGalleryStore {
             arr.put(
                 JSONObject()
                     .put("id", p.id)
+                    .put("userId", p.userId)
+                    .put("schoolId", p.schoolId)
                     .put("schoolCode", p.schoolCode)
                     .put("category", p.category.name)
                     .put("title", p.title)
@@ -417,6 +466,8 @@ object NewsGalleryStore {
                 add(
                     NewsGalleryPost(
                         id = o.optString("id"),
+                        userId = o.optString("userId"),
+                        schoolId = o.optString("schoolId"),
                         schoolCode = o.optString("schoolCode"),
                         category = NewsGalleryCategory.fromRaw(o.optString("category")),
                         title = o.optString("title"),

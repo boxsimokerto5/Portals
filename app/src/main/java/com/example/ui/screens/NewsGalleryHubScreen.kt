@@ -77,7 +77,9 @@ import com.example.data.model.NewsGalleryPost
 import com.example.data.model.NewsPublishStatus
 import com.example.data.model.SchoolInfoBanner
 import com.example.data.model.SchoolTenant
+import com.example.data.news.NewsGalleryPocketBaseSync
 import com.example.data.news.NewsGalleryStore
+import com.example.data.pocketbase.PocketBaseClient
 import com.example.ui.components.EmptyStatePanel
 import kotlinx.coroutines.launch
 
@@ -108,6 +110,7 @@ fun NewsGalleryHubScreen(
     userId: String,
     authorName: String,
     viewerRole: NewsAudienceRole,
+    pbClient: PocketBaseClient? = null,
     liveInfoBanners: List<SchoolInfoBanner> = emptyList(),
     liveCalendarNotes: List<CalendarNote> = emptyList(),
     handleSystemBack: Boolean = false,
@@ -129,17 +132,30 @@ fun NewsGalleryHubScreen(
 
     var refreshTick by remember { mutableIntStateOf(0) }
     var allPosts by remember { mutableStateOf<List<NewsGalleryPost>>(emptyList()) }
+    var isCloudSynced by remember { mutableStateOf(false) }
+    var isSyncing by remember { mutableStateOf(false) }
 
-    LaunchedEffect(effectiveSchoolCode, userId, refreshTick, liveInfoBanners, liveCalendarNotes) {
-        allPosts = NewsGalleryStore.loadPosts(
+    LaunchedEffect(effectiveSchoolCode, school.id, userId, refreshTick, liveInfoBanners, liveCalendarNotes, pbClient) {
+        isSyncing = true
+        val res = NewsGalleryPocketBaseSync.fetchPostsWithCloudSync(
             context = context,
-            schoolCode = effectiveSchoolCode,
-            schoolName = effectiveSchoolName,
+            pb = pbClient,
+            school = school,
             defaultClassName = effectiveClassName,
             userId = userId,
             liveInfoBanners = liveInfoBanners,
             liveCalendarNotes = liveCalendarNotes
         )
+        allPosts = res.posts
+        isCloudSynced = res.syncedFromCloud
+        isSyncing = false
+    }
+
+    LaunchedEffect(pbClient) {
+        val client = pbClient ?: return@LaunchedEffect
+        client.runRealtimeLoop(listOf(NewsGalleryPocketBaseSync.COLLECTION_NEWS_GALLERY)) {
+            refreshTick++
+        }
     }
 
     var selectedCategory by remember { mutableStateOf<NewsGalleryCategory?>(null) }
@@ -611,6 +627,22 @@ fun NewsGalleryHubScreen(
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                     )
                                 }
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (isCloudSynced) Color(0xFF0F766E) else Color(0xFF64748B)
+                                ) {
+                                    Text(
+                                        text = when {
+                                            isSyncing -> "SINKRON..."
+                                            isCloudSynced -> "CLOUD POCKETBASE"
+                                            else -> "CACHE LOKAL"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
                                 if (viewerRole == NewsAudienceRole.PARENT && unreadCount > 0) {
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
@@ -877,8 +909,16 @@ fun NewsGalleryHubScreen(
                     post = post,
                     onOpenDetail = { selectedPostForDetail = post },
                     onToggleLike = {
-                        NewsGalleryStore.toggleLike(context, effectiveSchoolCode, userId, post.id)
-                        refreshTick++
+                        scope.launch {
+                            NewsGalleryPocketBaseSync.toggleLikeWithCloudSync(
+                                context = context,
+                                pb = pbClient,
+                                schoolCode = effectiveSchoolCode,
+                                userId = userId,
+                                post = post
+                            )
+                            refreshTick++
+                        }
                     },
                     onToggleBookmark = {
                         NewsGalleryStore.toggleBookmark(context, effectiveSchoolCode, userId, post.id)
@@ -899,26 +939,61 @@ fun NewsGalleryHubScreen(
             viewerRole = viewerRole,
             onDismiss = { selectedPostForDetail = null },
             onMarkRead = { p ->
-                NewsGalleryStore.markRead(context, effectiveSchoolCode, userId, p.id)
-                refreshTick++
+                scope.launch {
+                    NewsGalleryPocketBaseSync.markReadWithCloudSync(
+                        context = context,
+                        pb = pbClient,
+                        schoolCode = effectiveSchoolCode,
+                        userId = userId,
+                        post = p
+                    )
+                    refreshTick++
+                }
             },
             onToggleLike = { p ->
-                NewsGalleryStore.toggleLike(context, effectiveSchoolCode, userId, p.id)
-                refreshTick++
+                scope.launch {
+                    NewsGalleryPocketBaseSync.toggleLikeWithCloudSync(
+                        context = context,
+                        pb = pbClient,
+                        schoolCode = effectiveSchoolCode,
+                        userId = userId,
+                        post = p
+                    )
+                    refreshTick++
+                }
             },
             onToggleBookmark = { p ->
                 NewsGalleryStore.toggleBookmark(context, effectiveSchoolCode, userId, p.id)
                 refreshTick++
             },
             onTogglePin = { p ->
-                NewsGalleryStore.togglePinned(context, effectiveSchoolCode, p.id)
-                refreshTick++
-                onShowMessage(if (p.isPinned) "Pin dilepas." else "Konten disematkan di atas.")
+                scope.launch {
+                    val res = NewsGalleryPocketBaseSync.togglePinnedWithCloudSync(
+                        context = context,
+                        pb = pbClient,
+                        schoolCode = effectiveSchoolCode,
+                        postId = p.id
+                    )
+                    refreshTick++
+                    val baseMsg = if (p.isPinned) "Pin dilepas." else "Konten disematkan di atas."
+                    onShowMessage(if (res.syncedToCloud) "$baseMsg (Tersinkron PocketBase)" else baseMsg)
+                }
             },
             onApprovePublish = { p ->
-                NewsGalleryStore.updatePublishStatus(context, effectiveSchoolCode, p.id, NewsPublishStatus.PUBLISHED)
-                refreshTick++
-                onShowMessage("Konten disetujui dan diterbitkan!")
+                scope.launch {
+                    val res = NewsGalleryPocketBaseSync.updatePublishStatusWithCloudSync(
+                        context = context,
+                        pb = pbClient,
+                        schoolCode = effectiveSchoolCode,
+                        postId = p.id,
+                        newStatus = NewsPublishStatus.PUBLISHED
+                    )
+                    refreshTick++
+                    onShowMessage(
+                        if (res.syncedToCloud) "Konten disetujui & diterbitkan ke PocketBase!"
+                        else "Konten diterbitkan lokal."
+                    )
+                }
             },
             onEditPost = { p ->
                 selectedPostForDetail = null
@@ -926,10 +1001,20 @@ fun NewsGalleryHubScreen(
                 composerVisible = true
             },
             onDeletePost = { p ->
-                NewsGalleryStore.deletePost(context, effectiveSchoolCode, p.id)
-                selectedPostForDetail = null
-                refreshTick++
-                onShowMessage("Konten dihapus.")
+                scope.launch {
+                    val res = NewsGalleryPocketBaseSync.deletePostWithCloudSync(
+                        context = context,
+                        pb = pbClient,
+                        schoolCode = effectiveSchoolCode,
+                        postId = p.id
+                    )
+                    selectedPostForDetail = null
+                    refreshTick++
+                    onShowMessage(
+                        if (res.syncedToCloud) "Konten dihapus dari PocketBase."
+                        else "Konten dihapus."
+                    )
+                }
             },
             onShowMessage = onShowMessage
         )
@@ -949,23 +1034,35 @@ fun NewsGalleryHubScreen(
                 editingPost = null
             },
             onSave = { postToSave, syncBanner ->
-                NewsGalleryStore.upsertPost(context, effectiveSchoolCode, postToSave)
-                if (syncBanner && onPublishOfficialBanner != null) {
-                    onPublishOfficialBanner(
-                        postToSave.title,
-                        postToSave.body,
-                        postToSave.summary.ifBlank { "PENGUMUMAN" }
-                    )
-                }
                 composerVisible = false
                 editingPost = null
-                refreshTick++
-                val label = when (postToSave.status) {
-                    NewsPublishStatus.PUBLISHED -> "Konten berhasil diterbitkan!"
-                    NewsPublishStatus.PENDING_REVIEW -> "Dikirim ke antrean kurasi sekolah."
-                    NewsPublishStatus.DRAFT -> "Tersimpan sebagai draf."
+                scope.launch {
+                    val res = NewsGalleryPocketBaseSync.upsertPostWithCloudSync(
+                        context = context,
+                        pb = pbClient,
+                        school = school,
+                        post = postToSave
+                    )
+                    if (syncBanner && onPublishOfficialBanner != null) {
+                        onPublishOfficialBanner(
+                            postToSave.title,
+                            postToSave.body,
+                            postToSave.summary.ifBlank { "PENGUMUMAN" }
+                        )
+                    }
+                    refreshTick++
+                    val label = when (postToSave.status) {
+                        NewsPublishStatus.PUBLISHED -> "Konten berhasil diterbitkan"
+                        NewsPublishStatus.PENDING_REVIEW -> "Dikirim ke antrean kurasi sekolah"
+                        NewsPublishStatus.DRAFT -> "Tersimpan sebagai draf"
+                    }
+                    val suffix = when {
+                        res.syncedToCloud -> " & tersinkron ke PocketBase!"
+                        !res.errorMessage.isNullOrBlank() -> " (Lokal; PocketBase: ${res.errorMessage})"
+                        else -> " (Lokal)."
+                    }
+                    onShowMessage("$label$suffix")
                 }
-                onShowMessage(label)
             },
             onShowMessage = onShowMessage
         )
@@ -994,9 +1091,20 @@ fun NewsGalleryHubScreen(
                     selectedPostForDetail = p
                 },
                 onApprovePost = { p ->
-                    NewsGalleryStore.updatePublishStatus(context, effectiveSchoolCode, p.id, NewsPublishStatus.PUBLISHED)
-                    refreshTick++
-                    onShowMessage("${p.title} berhasil diterbitkan.")
+                    scope.launch {
+                        val res = NewsGalleryPocketBaseSync.updatePublishStatusWithCloudSync(
+                            context = context,
+                            pb = pbClient,
+                            schoolCode = effectiveSchoolCode,
+                            postId = p.id,
+                            newStatus = NewsPublishStatus.PUBLISHED
+                        )
+                        refreshTick++
+                        onShowMessage(
+                            if (res.syncedToCloud) "${p.title} diterbitkan ke PocketBase."
+                            else "${p.title} berhasil diterbitkan."
+                        )
+                    }
                 },
                 onEditPost = { p ->
                     activeToolSheet = null
@@ -1004,17 +1112,32 @@ fun NewsGalleryHubScreen(
                     composerVisible = true
                 },
                 onDeletePost = { p ->
-                    NewsGalleryStore.deletePost(context, effectiveSchoolCode, p.id)
-                    refreshTick++
-                    onShowMessage("Draf dihapus.")
+                    scope.launch {
+                        NewsGalleryPocketBaseSync.deletePostWithCloudSync(
+                            context = context,
+                            pb = pbClient,
+                            schoolCode = effectiveSchoolCode,
+                            postId = p.id
+                        )
+                        refreshTick++
+                        onShowMessage("Draf dihapus.")
+                    }
                 },
                 onMarkAllRead = {
-                    publishedPosts.forEach { p ->
-                        NewsGalleryStore.markRead(context, effectiveSchoolCode, userId, p.id)
+                    scope.launch {
+                        publishedPosts.forEach { p ->
+                            NewsGalleryPocketBaseSync.markReadWithCloudSync(
+                                context = context,
+                                pb = pbClient,
+                                schoolCode = effectiveSchoolCode,
+                                userId = userId,
+                                post = p
+                            )
+                        }
+                        refreshTick++
+                        activeToolSheet = null
+                        onShowMessage("Semua berita & pengumuman ditandai sudah dibaca.")
                     }
-                    refreshTick++
-                    activeToolSheet = null
-                    onShowMessage("Semua berita & pengumuman ditandai sudah dibaca.")
                 },
                 onDismiss = { activeToolSheet = null }
             )

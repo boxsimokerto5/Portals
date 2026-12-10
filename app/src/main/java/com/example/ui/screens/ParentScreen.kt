@@ -287,6 +287,7 @@ fun ParentScreen(
                         userId = session.userId,
                         authorName = session.displayName.ifBlank { "Wali Murid" },
                         viewerRole = NewsAudienceRole.PARENT,
+                        pbClient = pbClient,
                         liveInfoBanners = banners,
                         liveCalendarNotes = calendarNotes,
                         handleSystemBack = true,

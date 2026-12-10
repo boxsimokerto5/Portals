@@ -126,8 +126,15 @@ fun NewsPostMediaImage(
             modifier = modifier
         )
     } else {
+        val imageModel: Any = remember(path) {
+            if (path.startsWith("http://", ignoreCase = true) || path.startsWith("https://", ignoreCase = true)) {
+                path
+            } else {
+                File(path)
+            }
+        }
         AsyncImage(
-            model = File(path),
+            model = imageModel,
             contentDescription = contentDescription,
             contentScale = contentScale,
             modifier = modifier

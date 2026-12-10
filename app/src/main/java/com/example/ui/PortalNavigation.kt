@@ -512,6 +512,7 @@ fun TeacherPortalApp(
                                     userId = profile?.userId ?: "local_teacher",
                                     authorName = profile?.displayName ?: "Wali Kelas",
                                     viewerRole = NewsAudienceRole.TEACHER,
+                                    pbClient = pbClient,
                                     liveInfoBanners = infoBanners,
                                     liveCalendarNotes = calNotes,
                                     onShowMessage = { msg ->
