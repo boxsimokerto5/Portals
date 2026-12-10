@@ -1,5 +1,10 @@
 package com.example.data.repository
 
+import com.example.data.attendance.AttendanceLeaveStore
+import com.example.data.attendance.AttendanceRulesStore
+import com.example.data.attendance.PickupLocalStore
+import com.example.data.billing.BillingFeatureHelpers
+import com.example.data.billing.BillingLocalStore
 import com.example.data.csv.StudentCsvRow
 import com.example.data.csv.TeacherCsvRow
 import com.example.data.export.SchoolSubjectsStore
@@ -7,7 +12,14 @@ import com.example.data.liaison.LiaisonFeatureHelpers
 import com.example.data.liaison.LiaisonLocalEnhancementsStore
 import com.example.data.model.ApprovedSchoolCredentials
 import com.example.data.model.AttendanceRecord
+import com.example.data.model.AttendanceRulesConfig
 import com.example.data.model.AttendanceStatus
+import com.example.data.model.BillingCategory
+import com.example.data.model.BillingInvoice
+import com.example.data.model.BillingPayment
+import com.example.data.model.BillingPaymentMethod
+import com.example.data.model.BillingPaymentStatus
+import com.example.data.model.BillingStatus
 import com.example.data.model.CalendarNote
 import com.example.data.model.CalendarNoteCategory
 import com.example.data.model.ChatMessage
@@ -23,11 +35,16 @@ import com.example.data.model.LiaisonAckRecord
 import com.example.data.model.LiaisonCategory
 import com.example.data.model.LiaisonNote
 import com.example.data.model.LiaisonReply
+import com.example.data.model.PickupCall
+import com.example.data.model.PickupPresetType
+import com.example.data.model.PickupResponse
+import com.example.data.model.PickupResponseStatus
 import com.example.data.model.PortalRole
 import com.example.data.model.RegistrationStatus
 import com.example.data.model.ResolvedSchoolAdminInfo
 import com.example.data.model.SavingsTransaction
 import com.example.data.model.SavingsTxType
+import com.example.data.model.SchoolBillingConfig
 import com.example.data.model.SchoolClassRoom
 import com.example.data.model.SchoolDeleteReport
 import com.example.data.model.SchoolInfoBanner
@@ -2845,6 +2862,486 @@ class MultiTenantRepository(
         active = optBoolean("active", true),
         createdAt = parseTimestampMillis(optString("created")),
         updatedAt = parseTimestampMillis(optString("updated"))
+    )
+
+    // =========================================================================
+    // PARENT BILLING / TAGIHAN & SPP WALI MURID
+    // =========================================================================
+
+    suspend fun fetchParentBillingConfig(
+        schoolId: String,
+        teacherUserId: String = ""
+    ): Result<SchoolBillingConfig> = runCatching {
+        val local = BillingLocalStore.loadConfig(pb.appContext, schoolId.ifBlank { teacherUserId })
+            ?: SchoolBillingConfig(tariffs = BillingFeatureHelpers.DEFAULT_TARIFF_PRESETS)
+        val remoteRes = runCatching {
+            val filter = when {
+                schoolId.isNotBlank() -> "schoolId='${escapeFilter(schoolId)}'"
+                teacherUserId.isNotBlank() -> "userId='${escapeFilter(teacherUserId)}'"
+                else -> return@runCatching local
+            }
+            val item = pb.listRecords(
+                collection = "school_billing_configs",
+                filter = filter,
+                perPage = 1
+            ).optJSONArray("items")?.optJSONObject(0)
+            item?.toSchoolBillingConfig()
+        }
+        remoteRes.fold(
+            onSuccess = { remote ->
+                if (remote != null) {
+                    BillingLocalStore.saveConfig(pb.appContext, schoolId.ifBlank { teacherUserId }, remote)
+                    remote
+                } else local
+            },
+            onFailure = { local }
+        )
+    }
+
+    suspend fun fetchParentBillingInvoices(
+        studentId: String,
+        schoolId: String
+    ): Result<List<BillingInvoice>> = runCatching {
+        if (studentId.isBlank()) return@runCatching emptyList()
+        val localAll = BillingLocalStore.loadInvoices(pb.appContext, schoolId.ifBlank { studentId })
+            .filter { it.studentId == studentId }
+        val remoteRes = runCatching {
+            pb.listAllRecords(
+                collection = "billing_invoices",
+                filter = "studentId='${escapeFilter(studentId)}'",
+                sort = "-created"
+            ).map { it.toBillingInvoice() }
+        }
+        remoteRes.fold(
+            onSuccess = { remote ->
+                val localOnly = localAll.filter { it.id.startsWith("local_binv_") }
+                (remote + localOnly).distinctBy { it.id }
+            },
+            onFailure = { localAll }
+        )
+    }
+
+    suspend fun fetchParentBillingPayments(
+        studentId: String,
+        schoolId: String
+    ): Result<List<BillingPayment>> = runCatching {
+        if (studentId.isBlank()) return@runCatching emptyList()
+        val localAll = BillingLocalStore.loadPayments(pb.appContext, schoolId.ifBlank { studentId })
+            .filter { it.studentId == studentId }
+        val remoteRes = runCatching {
+            pb.listAllRecords(
+                collection = "billing_payments",
+                filter = "studentId='${escapeFilter(studentId)}'",
+                sort = "-created"
+            ).map { it.toBillingPayment() }
+        }
+        remoteRes.fold(
+            onSuccess = { remote ->
+                val localOnly = localAll.filter { it.id.startsWith("local_bpay_") }
+                (remote + localOnly).distinctBy { it.id }
+            },
+            onFailure = { localAll }
+        )
+    }
+
+    suspend fun submitParentBillingPayment(
+        invoice: BillingInvoice,
+        student: Student,
+        parentUid: String,
+        parentName: String,
+        amount: Long,
+        method: BillingPaymentMethod,
+        notes: String,
+        proofBytes: Pair<ByteArray, String>? = null
+    ): Result<BillingPayment> = runCatching {
+        val remaining = invoice.remainingAmount
+        require(remaining > 0L) { "Tagihan ini sudah lunas." }
+        require(amount in 1L..remaining) {
+            "Nominal bayar harus antara Rp 1 hingga sisa tagihan (${BillingFeatureHelpers.formatRupiahId(remaining)})."
+        }
+        if (method == BillingPaymentMethod.TABUNGAN) {
+            require(student.savingsBalance >= amount) {
+                "Saldo tabungan ${student.name} (${BillingFeatureHelpers.formatRupiahId(student.savingsBalance)}) tidak mencukupi."
+            }
+        }
+        if (method == BillingPaymentMethod.TRANSFER || method == BillingPaymentMethod.QRIS) {
+            require(proofBytes != null && proofBytes.first.isNotEmpty()) {
+                "Mohon unggah foto bukti transfer / QRIS terlebih dahulu."
+            }
+        }
+
+        val paidAtKey = BillingFeatureHelpers.todayDateKey()
+        val safePayer = parentName.trim().ifBlank { student.parentName.ifBlank { "Wali Murid" } }.take(100)
+        val sid = student.schoolId.ifBlank { invoice.schoolId }
+        val scode = student.schoolCode.ifBlank { invoice.schoolCode }
+
+        val payload = JSONObject()
+            .put("userId", parentUid)
+            .put("teacherUserId", student.userId.ifBlank { invoice.userId })
+            .put("schoolId", sid)
+            .put("schoolCode", scode)
+            .put("invoiceId", invoice.id)
+            .put("studentId", student.id)
+            .put("studentName", student.name.take(100))
+            .put("amount", amount)
+            .put("method", method.name)
+            .put("status", BillingPaymentStatus.PENDING.name)
+            .put("payerName", safePayer)
+            .put("notes", notes.trim().take(400))
+            .put("paidAtKey", paidAtKey)
+
+        val remoteAttempt = runCatching {
+            var created = pb.createRecord("billing_payments", payload)
+            val createdId = created.optString("id", "")
+            if (createdId.isNotBlank() && proofBytes != null && proofBytes.first.isNotEmpty()) {
+                created = pb.uploadRecordFile(
+                    collection = "billing_payments",
+                    id = createdId,
+                    fieldName = "proofImage",
+                    fileName = proofBytes.second,
+                    mimeType = "image/jpeg",
+                    bytes = proofBytes.first
+                )
+            }
+            created.toBillingPayment()
+        }
+
+        remoteAttempt.fold(
+            onSuccess = { it },
+            onFailure = { err ->
+                if (err is PocketBaseException && err.statusCode == 404) {
+                    val localPay = BillingPayment(
+                        id = "local_bpay_${System.currentTimeMillis()}",
+                        userId = parentUid,
+                        teacherUserId = student.userId.ifBlank { invoice.userId },
+                        schoolId = sid,
+                        schoolCode = scode,
+                        invoiceId = invoice.id,
+                        studentId = student.id,
+                        studentName = student.name,
+                        amount = amount,
+                        method = method.name,
+                        status = BillingPaymentStatus.PENDING.name,
+                        payerName = safePayer,
+                        notes = notes.trim(),
+                        paidAtKey = paidAtKey,
+                        createdAt = System.currentTimeMillis()
+                    )
+                    val key = sid.ifBlank { student.id }
+                    val nextList = listOf(localPay) + BillingLocalStore.loadPayments(pb.appContext, key)
+                    BillingLocalStore.savePayments(pb.appContext, key, nextList)
+                    localPay
+                } else {
+                    throw err
+                }
+            }
+        )
+    }
+
+    private fun JSONObject.toSchoolBillingConfig(): SchoolBillingConfig {
+        val id = optString("id")
+        val qrisFile = optString("qrisImage").trim()
+        val qrisUrl = if (id.isNotBlank() && qrisFile.isNotBlank()) {
+            pb.buildFileUrl("school_billing_configs", id, qrisFile)
+        } else null
+        return SchoolBillingConfig(
+            id = id,
+            userId = optString("userId"),
+            schoolId = optString("schoolId"),
+            schoolCode = optString("schoolCode"),
+            bankName = optString("bankName"),
+            accountNumber = optString("accountNumber"),
+            accountHolder = optString("accountHolder"),
+            qrisImageUrl = qrisUrl,
+            defaultSppAmount = optLong("defaultSppAmount", 150000L).coerceAtLeast(0L),
+            tariffs = BillingFeatureHelpers.decodeTariffsJson(optString("tariffsJson")),
+            reminderTemplate = optString("reminderTemplate")
+        )
+    }
+
+    private fun JSONObject.toBillingInvoice() = BillingInvoice(
+        id = optString("id"),
+        userId = optString("userId"),
+        schoolId = optString("schoolId"),
+        schoolCode = optString("schoolCode"),
+        studentId = optString("studentId"),
+        studentName = optString("studentName"),
+        category = optString("category", BillingCategory.SPP.name),
+        title = optString("title"),
+        periodKey = optString("periodKey"),
+        dueDateKey = optString("dueDateKey"),
+        amount = optLong("amount", 0L),
+        discountAmount = optLong("discountAmount", 0L),
+        discountReason = optString("discountReason"),
+        paidAmount = optLong("paidAmount", 0L),
+        allowInstallment = optBoolean("allowInstallment", false),
+        status = optString("status", BillingStatus.UNPAID.name),
+        notes = optString("notes"),
+        createdAt = parseTimestampMillis(optString("created"))
+    )
+
+    private fun JSONObject.toBillingPayment(): BillingPayment {
+        val id = optString("id")
+        val proofFile = optString("proofImage").trim()
+        val proofUrl = if (id.isNotBlank() && proofFile.isNotBlank()) {
+            pb.buildFileUrl("billing_payments", id, proofFile)
+        } else null
+        return BillingPayment(
+            id = id,
+            userId = optString("userId"),
+            teacherUserId = optString("teacherUserId"),
+            schoolId = optString("schoolId"),
+            schoolCode = optString("schoolCode"),
+            invoiceId = optString("invoiceId"),
+            studentId = optString("studentId"),
+            studentName = optString("studentName"),
+            amount = optLong("amount", 0L),
+            method = optString("method", BillingPaymentMethod.TRANSFER.name),
+            status = optString("status", BillingPaymentStatus.PENDING.name),
+            receiptNumber = optString("receiptNumber"),
+            payerName = optString("payerName"),
+            proofImageUrl = proofUrl,
+            notes = optString("notes"),
+            rejectionReason = optString("rejectionReason"),
+            verifiedBy = optString("verifiedBy"),
+            paidAtKey = optString("paidAtKey"),
+            createdAt = parseTimestampMillis(optString("created"))
+        )
+    }
+
+    // =========================================================================
+    // SMART PICKUP ("JEMPUT 10 MENIT LAGI") - PARENT SIDE
+    // =========================================================================
+
+    suspend fun fetchParentAttendanceRules(
+        schoolId: String,
+        schoolCode: String,
+        teacherUserId: String
+    ): Result<AttendanceRulesConfig> = runCatching {
+        val local = AttendanceRulesStore.load(pb.appContext, schoolCode, teacherUserId)
+        val remote = runCatching {
+            val filter = when {
+                schoolId.isNotBlank() && teacherUserId.isNotBlank() ->
+                    "schoolId='${escapeFilter(schoolId)}' && userId='${escapeFilter(teacherUserId)}'"
+                schoolId.isNotBlank() -> "schoolId='${escapeFilter(schoolId)}'"
+                teacherUserId.isNotBlank() -> "userId='${escapeFilter(teacherUserId)}'"
+                else -> ""
+            }
+            if (filter.isBlank()) null
+            else {
+                pb.listRecords(
+                    collection = "attendance_rules",
+                    filter = filter,
+                    perPage = 1
+                ).optJSONArray("items")?.optJSONObject(0)?.toAttendanceRulesConfig()
+            }
+        }.getOrNull()
+        if (remote != null) {
+            AttendanceRulesStore.save(pb.appContext, schoolCode, teacherUserId, remote)
+            remote
+        } else {
+            local
+        }
+    }
+
+    suspend fun fetchParentPickupCalls(
+        studentId: String,
+        schoolId: String,
+        teacherUserId: String
+    ): Result<List<PickupCall>> = runCatching {
+        if (studentId.isBlank()) return@runCatching emptyList()
+        val scopeKey = schoolId.ifBlank { studentId }
+        val localAll = PickupLocalStore.loadCalls(pb.appContext, scopeKey)
+            .filter { it.matchesStudent(studentId) }
+        val remoteRes = runCatching {
+            val filter = when {
+                schoolId.isNotBlank() && teacherUserId.isNotBlank() ->
+                    "schoolId='${escapeFilter(schoolId)}' && userId='${escapeFilter(teacherUserId)}'"
+                schoolId.isNotBlank() -> "schoolId='${escapeFilter(schoolId)}'"
+                teacherUserId.isNotBlank() -> "userId='${escapeFilter(teacherUserId)}'"
+                else -> "targetStudentId='all_class' || targetStudentId~'${escapeFilter(studentId)}'"
+            }
+            pb.listAllRecords(
+                collection = "pickup_calls",
+                filter = filter,
+                sort = "-created"
+            ).map { it.toPickupCall() }.filter { it.matchesStudent(studentId) }
+        }
+        remoteRes.fold(
+            onSuccess = { remote ->
+                val localOnly = localAll.filter { it.id.startsWith("local_pcall_") }
+                val merged = (remote + localOnly).distinctBy { it.id }.sortedByDescending { it.createdAt ?: 0L }
+                PickupLocalStore.saveCalls(pb.appContext, scopeKey, merged)
+                merged
+            },
+            onFailure = { localAll }
+        )
+    }
+
+    suspend fun fetchParentPickupResponses(
+        studentId: String,
+        schoolId: String
+    ): Result<List<PickupResponse>> = runCatching {
+        if (studentId.isBlank()) return@runCatching emptyList()
+        val scopeKey = schoolId.ifBlank { studentId }
+        val localAll = PickupLocalStore.loadResponses(pb.appContext, scopeKey)
+            .filter { it.studentId == studentId }
+        val remoteRes = runCatching {
+            pb.listAllRecords(
+                collection = "pickup_responses",
+                filter = "studentId='${escapeFilter(studentId)}'",
+                sort = "-created"
+            ).map { it.toPickupResponse() }
+        }
+        remoteRes.fold(
+            onSuccess = { remote ->
+                val localOnly = localAll.filter { it.id.startsWith("local_presp_") }
+                val merged = (remote + localOnly).distinctBy { it.id }.sortedByDescending { it.createdAt ?: 0L }
+                PickupLocalStore.saveResponses(pb.appContext, scopeKey, merged)
+                merged
+            },
+            onFailure = { localAll }
+        )
+    }
+
+    suspend fun submitParentPickupResponse(
+        call: PickupCall,
+        student: Student,
+        parentUid: String,
+        parentName: String,
+        pickerName: String,
+        status: PickupResponseStatus,
+        etaMinutes: Int,
+        note: String = ""
+    ): Result<PickupResponse> = runCatching {
+        val sid = student.schoolId.ifBlank { call.schoolId }
+        val scode = student.schoolCode.ifBlank { call.schoolCode }
+        val scopeKey = sid.ifBlank { student.id }
+        val cleanPicker = pickerName.trim().ifBlank { parentName.ifBlank { "Orang Tua / Wali" } }.take(120)
+        val cleanNote = note.trim().take(300)
+        val safeEta = etaMinutes.coerceIn(0, 180)
+        val teacherUid = call.userId.ifBlank { student.userId }
+        val now = System.currentTimeMillis()
+
+        val payload = JSONObject()
+            .put("callId", call.id)
+            .put("userId", parentUid)
+            .put("teacherUserId", teacherUid)
+            .put("schoolId", sid)
+            .put("schoolCode", scode)
+            .put("studentId", student.id)
+            .put("studentName", student.name)
+            .put("parentName", parentName.trim().take(120))
+            .put("pickerName", cleanPicker)
+            .put("status", status.name)
+            .put("etaMinutes", safeEta)
+            .put("note", cleanNote)
+
+        val remoteAttempt = if (!call.id.startsWith("local_pcall_")) {
+            runCatching {
+                val existing = pb.listRecords(
+                    collection = "pickup_responses",
+                    filter = "callId='${escapeFilter(call.id)}' && studentId='${escapeFilter(student.id)}'",
+                    perPage = 1
+                ).optJSONArray("items")?.optJSONObject(0)
+                if (existing != null) {
+                    pb.updateRecord("pickup_responses", existing.getString("id"), payload).toPickupResponse()
+                } else {
+                    pb.createRecord("pickup_responses", payload).toPickupResponse()
+                }
+            }
+        } else {
+            Result.failure(PocketBaseException(404, "Local call"))
+        }
+
+        val savedResp = if (remoteAttempt.isSuccess) {
+            remoteAttempt.getOrThrow()
+        } else {
+            val err = remoteAttempt.exceptionOrNull()
+            if (err !is PocketBaseException || err.statusCode != 404) {
+                if (err != null) throw err
+            }
+            PickupResponse(
+                id = "local_presp_${now}_${(1000..9999).random()}",
+                callId = call.id,
+                userId = parentUid,
+                teacherUserId = teacherUid,
+                schoolId = sid,
+                schoolCode = scode,
+                studentId = student.id,
+                studentName = student.name,
+                parentName = parentName.trim().take(120),
+                pickerName = cleanPicker,
+                status = status.name,
+                etaMinutes = safeEta,
+                note = cleanNote,
+                createdAt = now
+            )
+        }
+        val currentLocal = PickupLocalStore.loadResponses(pb.appContext, scopeKey)
+        val updated = (listOf(savedResp) + currentLocal.filterNot { it.callId == call.id && it.studentId == student.id })
+            .sortedByDescending { it.createdAt ?: 0L }
+        PickupLocalStore.saveResponses(pb.appContext, scopeKey, updated)
+        savedResp
+    }
+
+    private fun JSONObject.toAttendanceRulesConfig(): AttendanceRulesConfig {
+        val rawCsv = optString("activeWeekdaysCsv", "1,2,3,4,5")
+        val weekdays = rawCsv.split(',')
+            .mapNotNull { it.trim().toIntOrNull() }
+            .filter { it in 1..7 }
+            .toSet()
+            .ifEmpty { setOf(1, 2, 3, 4, 5) }
+        return AttendanceRulesConfig(
+            entryCutoffHour = optInt("entryCutoffHour", 7).coerceIn(5, 11),
+            entryCutoffMinute = optInt("entryCutoffMinute", 15).coerceIn(0, 59),
+            graceMinutes = optInt("graceMinutes", 5).coerceIn(0, 60),
+            activeWeekdays = weekdays,
+            excludeNationalHolidays = optBoolean("excludeNationalHolidays", true),
+            excludeSchoolHolidays = optBoolean("excludeSchoolHolidays", true),
+            autoDailySessionEnabled = optBoolean("autoDailySessionEnabled", true),
+            dismissalHour = optInt("dismissalHour", 11).coerceIn(9, 17),
+            dismissalMinute = optInt("dismissalMinute", 30).coerceIn(0, 59),
+            autoPickupReminderEnabled = optBoolean("autoPickupReminderEnabled", false)
+        )
+    }
+
+    private fun JSONObject.toPickupCall(): PickupCall = PickupCall(
+        id = optString("id"),
+        userId = optString("userId"),
+        schoolId = optString("schoolId"),
+        schoolCode = optString("schoolCode"),
+        className = optString("className"),
+        teacherName = optString("teacherName"),
+        targetStudentId = optString("targetStudentId", "all_class"),
+        targetStudentName = optString("targetStudentName", "Seluruh Kelas"),
+        presetType = optString("presetType", PickupPresetType.TEN_MINUTES.name),
+        minutesUntilPickup = optInt("minutesUntilPickup", 10),
+        targetTimeMillis = optLong("targetTimeMillis", 0L),
+        pickupLocation = optString("pickupLocation", "Gerbang Depan Sekolah"),
+        note = optString("note"),
+        isActive = optBoolean("isActive", true),
+        closedAtMillis = optLong("closedAtMillis", 0L),
+        createdAt = parseTimestampMillis(optString("created"))
+    )
+
+    private fun JSONObject.toPickupResponse(): PickupResponse = PickupResponse(
+        id = optString("id"),
+        callId = optString("callId"),
+        userId = optString("userId"),
+        teacherUserId = optString("teacherUserId"),
+        schoolId = optString("schoolId"),
+        schoolCode = optString("schoolCode"),
+        studentId = optString("studentId"),
+        studentName = optString("studentName"),
+        parentName = optString("parentName"),
+        pickerName = optString("pickerName"),
+        status = optString("status", PickupResponseStatus.OTW.name),
+        etaMinutes = optInt("etaMinutes", 10),
+        note = optString("note"),
+        pickedUpAtMillis = optLong("pickedUpAtMillis", 0L),
+        verifiedByTeacher = optString("verifiedByTeacher"),
+        createdAt = parseTimestampMillis(optString("created"))
     )
 
     companion object {

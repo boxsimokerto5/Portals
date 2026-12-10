@@ -2,12 +2,22 @@ package com.example.data.repository
 
 import android.util.Log
 import com.example.data.attendance.AttendanceRulesStore
+import com.example.data.attendance.PickupLocalStore
+import com.example.data.billing.BillingFeatureHelpers
+import com.example.data.billing.BillingLocalStore
 import com.example.data.export.SchoolSubjectsStore
 import com.example.data.liaison.LiaisonFeatureHelpers
 import com.example.data.liaison.LiaisonLocalEnhancementsStore
 import com.example.data.model.AttendanceRecord
 import com.example.data.model.AttendanceRulesConfig
 import com.example.data.model.AttendanceStatus
+import com.example.data.model.BillingCategory
+import com.example.data.model.BillingInvoice
+import com.example.data.model.BillingPayment
+import com.example.data.model.BillingPaymentMethod
+import com.example.data.model.BillingPaymentStatus
+import com.example.data.model.BillingStatus
+import com.example.data.model.BillingTariffPreset
 import com.example.data.model.CalendarNote
 import com.example.data.model.CalendarNoteCategory
 import com.example.data.model.ChatMessage
@@ -18,9 +28,14 @@ import com.example.data.model.LiaisonAckRecord
 import com.example.data.model.LiaisonCategory
 import com.example.data.model.LiaisonNote
 import com.example.data.model.LiaisonReply
+import com.example.data.model.PickupCall
+import com.example.data.model.PickupPresetType
+import com.example.data.model.PickupResponse
+import com.example.data.model.PickupResponseStatus
 import com.example.data.model.PortalRole
 import com.example.data.model.SavingsTransaction
 import com.example.data.model.SavingsTxType
+import com.example.data.model.SchoolBillingConfig
 import com.example.data.model.SchoolInfoBanner
 import com.example.data.model.SchoolSubject
 import com.example.data.model.Student
@@ -56,6 +71,13 @@ class PortalRepository(
     private val _infoBanners = MutableStateFlow<List<SchoolInfoBanner>>(emptyList())
     private val _schoolSubjects = MutableStateFlow<List<SchoolSubject>>(emptyList())
     private val _attendanceRules = MutableStateFlow<AttendanceRulesConfig?>(null)
+    private val _billingConfig = MutableStateFlow(
+        SchoolBillingConfig(tariffs = BillingFeatureHelpers.DEFAULT_TARIFF_PRESETS)
+    )
+    private val _billingInvoices = MutableStateFlow<List<BillingInvoice>>(emptyList())
+    private val _billingPayments = MutableStateFlow<List<BillingPayment>>(emptyList())
+    private val _pickupCalls = MutableStateFlow<List<PickupCall>>(emptyList())
+    private val _pickupResponses = MutableStateFlow<List<PickupResponse>>(emptyList())
 
     private fun requireUserId(): String {
         return pb.currentUserId?.takeIf { it.isNotBlank() }
@@ -143,6 +165,16 @@ class PortalRepository(
 
     fun observeAttendanceRules(): Flow<AttendanceRulesConfig?> = _attendanceRules
 
+    fun observeBillingConfig(): Flow<SchoolBillingConfig> = _billingConfig
+
+    fun observeBillingInvoices(@Suppress("UNUSED_PARAMETER") uid: String): Flow<List<BillingInvoice>> = _billingInvoices
+
+    fun observeBillingPayments(@Suppress("UNUSED_PARAMETER") uid: String): Flow<List<BillingPayment>> = _billingPayments
+
+    fun observePickupCalls(@Suppress("UNUSED_PARAMETER") uid: String): Flow<List<PickupCall>> = _pickupCalls
+
+    fun observePickupResponses(@Suppress("UNUSED_PARAMETER") uid: String): Flow<List<PickupResponse>> = _pickupResponses
+
     // --- Initial Sync & PocketBase Realtime Loop ---
 
     suspend fun syncAll(uid: String, todayDateKey: String) {
@@ -160,6 +192,11 @@ class PortalRepository(
         refreshCalendarNotes(uid)
         refreshChatThreads(uid)
         refreshInfoBanners()
+        refreshBillingConfig(uid)
+        refreshBillingInvoices(uid)
+        refreshBillingPayments(uid)
+        refreshPickupCalls(uid)
+        refreshPickupResponses(uid)
     }
 
     suspend fun startRealtimeSync(
@@ -171,10 +208,15 @@ class PortalRepository(
             "teacher_profiles",
             "school_subjects",
             "attendance_rules",
+            "pickup_calls",
+            "pickup_responses",
             "students",
             "grades",
             "attendance",
             "savings",
+            "school_billing_configs",
+            "billing_invoices",
+            "billing_payments",
             "liaison_notes",
             "liaison_replies",
             "liaison_acks",
@@ -189,6 +231,11 @@ class PortalRepository(
                     "teacher_profiles" -> refreshProfile(uid)
                     "school_subjects" -> refreshSchoolSubjects()
                     "attendance_rules" -> refreshAttendanceRules(uid)
+                    "pickup_calls" -> {
+                        refreshPickupCalls(uid)
+                        refreshPickupResponses(uid)
+                    }
+                    "pickup_responses" -> refreshPickupResponses(uid)
                     "students" -> refreshStudents(uid)
                     "grades" -> refreshGrades(uid)
                     "attendance" -> {
@@ -196,6 +243,9 @@ class PortalRepository(
                         refreshAttendanceHistory(uid)
                     }
                     "savings" -> refreshSavings(uid)
+                    "school_billing_configs" -> refreshBillingConfig(uid)
+                    "billing_invoices" -> refreshBillingInvoices(uid)
+                    "billing_payments" -> refreshBillingPayments(uid)
                     "liaison_notes" -> refreshLiaisonNotes(uid)
                     "liaison_replies" -> refreshLiaisonReplies(uid)
                     "liaison_acks" -> refreshLiaisonAcks(uid)
@@ -1519,6 +1569,9 @@ class PortalRepository(
             .put("excludeNationalHolidays", config.excludeNationalHolidays)
             .put("excludeSchoolHolidays", config.excludeSchoolHolidays)
             .put("autoDailySessionEnabled", config.autoDailySessionEnabled)
+            .put("dismissalHour", config.dismissalHour.coerceIn(9, 17))
+            .put("dismissalMinute", config.dismissalMinute.coerceIn(0, 59))
+            .put("autoPickupReminderEnabled", config.autoPickupReminderEnabled)
 
         val existing = pb.listRecords(
             collection = "attendance_rules",
@@ -1548,11 +1601,878 @@ class PortalRepository(
             activeWeekdays = weekdays,
             excludeNationalHolidays = optBoolean("excludeNationalHolidays", true),
             excludeSchoolHolidays = optBoolean("excludeSchoolHolidays", true),
-            autoDailySessionEnabled = optBoolean("autoDailySessionEnabled", true)
+            autoDailySessionEnabled = optBoolean("autoDailySessionEnabled", true),
+            dismissalHour = optInt("dismissalHour", 11).coerceIn(9, 17),
+            dismissalMinute = optInt("dismissalMinute", 30).coerceIn(0, 59),
+            autoPickupReminderEnabled = optBoolean("autoPickupReminderEnabled", false)
         )
     }
+
+    // =========================================================================
+    // BILLING / TAGIHAN & SPP
+    // =========================================================================
+
+    suspend fun refreshBillingConfig(uid: String) {
+        val sid = currentSchoolId()
+        val cacheKey = sid.ifBlank { uid }
+        runCatching {
+            val filter = if (sid.isNotBlank()) "schoolId='${escapeFilter(sid)}'" else "userId='${escapeFilter(uid)}'"
+            val res = pb.listRecords(
+                collection = "school_billing_configs",
+                filter = filter,
+                perPage = 1
+            )
+            res.optJSONArray("items")?.optJSONObject(0)?.toSchoolBillingConfig()
+        }.onSuccess { remote ->
+            if (remote != null) {
+                BillingLocalStore.saveConfig(pb.appContext, cacheKey, remote)
+                _billingConfig.value = remote
+            } else {
+                BillingLocalStore.loadConfig(pb.appContext, cacheKey)?.let {
+                    _billingConfig.value = it
+                }
+            }
+        }.onFailure { err ->
+            Log.d(TAG, "refreshBillingConfig fallback local: ${err.message}")
+            BillingLocalStore.loadConfig(pb.appContext, cacheKey)?.let {
+                _billingConfig.value = it
+            }
+        }
+    }
+
+    suspend fun refreshBillingInvoices(uid: String) {
+        val sid = currentSchoolId()
+        val cacheKey = sid.ifBlank { uid }
+        val safeUid = escapeFilter(uid)
+        runCatching {
+            pb.listAllRecords(
+                collection = "billing_invoices",
+                filter = withSchoolScope("userId='$safeUid'"),
+                sort = "-created"
+            ).map { it.toBillingInvoice() }
+        }.onSuccess { remoteList ->
+            val localOnly = BillingLocalStore.loadInvoices(pb.appContext, cacheKey)
+                .filter { it.id.startsWith("local_binv_") }
+            val merged = (remoteList + localOnly).distinctBy { it.id }
+            BillingLocalStore.saveInvoices(pb.appContext, cacheKey, merged)
+            _billingInvoices.value = merged
+        }.onFailure { err ->
+            Log.d(TAG, "refreshBillingInvoices fallback local: ${err.message}")
+            _billingInvoices.value = BillingLocalStore.loadInvoices(pb.appContext, cacheKey)
+        }
+    }
+
+    suspend fun refreshBillingPayments(uid: String) {
+        val sid = currentSchoolId()
+        val cacheKey = sid.ifBlank { uid }
+        val safeUid = escapeFilter(uid)
+        runCatching {
+            pb.listAllRecords(
+                collection = "billing_payments",
+                filter = withSchoolScope("teacherUserId='$safeUid' || userId='$safeUid'"),
+                sort = "-created"
+            ).map { it.toBillingPayment() }
+        }.onSuccess { remoteList ->
+            val localOnly = BillingLocalStore.loadPayments(pb.appContext, cacheKey)
+                .filter { it.id.startsWith("local_bpay_") }
+            val merged = (remoteList + localOnly).distinctBy { it.id }
+            BillingLocalStore.savePayments(pb.appContext, cacheKey, merged)
+            _billingPayments.value = merged
+        }.onFailure { err ->
+            Log.d(TAG, "refreshBillingPayments fallback local: ${err.message}")
+            _billingPayments.value = BillingLocalStore.loadPayments(pb.appContext, cacheKey)
+        }
+    }
+
+    suspend fun saveBillingConfig(
+        bankName: String,
+        accountNumber: String,
+        accountHolder: String,
+        defaultSppAmount: Long,
+        tariffs: List<BillingTariffPreset>,
+        reminderTemplate: String,
+        qrisBytes: Pair<ByteArray, String>? = null
+    ): Result<SchoolBillingConfig> = runCatching {
+        val uid = requireUserId()
+        val sid = requireSchoolId()
+        val scode = currentSchoolCode()
+        val payload = JSONObject()
+            .put("userId", uid)
+            .put("schoolId", sid)
+            .put("schoolCode", scode)
+            .put("bankName", bankName.trim().take(80))
+            .put("accountNumber", accountNumber.trim().take(60))
+            .put("accountHolder", accountHolder.trim().take(120))
+            .put("defaultSppAmount", defaultSppAmount.coerceIn(0L, 100_000_000L))
+            .put("tariffsJson", BillingFeatureHelpers.encodeTariffsJson(tariffs))
+            .put("reminderTemplate", reminderTemplate.trim().take(1000))
+
+        val remote = runCatching {
+            val existingId = _billingConfig.value.id.takeIf { it.isNotBlank() && !it.startsWith("local_") }
+                ?: pb.listRecords(
+                    collection = "school_billing_configs",
+                    filter = "schoolId='${escapeFilter(sid)}'",
+                    perPage = 1
+                ).optJSONArray("items")?.optJSONObject(0)?.optString("id", "")?.takeIf { it.isNotBlank() }
+
+            var savedObj = if (existingId != null) {
+                pb.updateRecord("school_billing_configs", existingId, payload)
+            } else {
+                pb.createRecord("school_billing_configs", payload)
+            }
+            val recId = savedObj.optString("id", "")
+            if (recId.isNotBlank() && qrisBytes != null && qrisBytes.first.isNotEmpty()) {
+                savedObj = pb.uploadRecordFile(
+                    collection = "school_billing_configs",
+                    id = recId,
+                    fieldName = "qrisImage",
+                    fileName = qrisBytes.second,
+                    mimeType = "image/jpeg",
+                    bytes = qrisBytes.first
+                )
+            }
+            savedObj.toSchoolBillingConfig()
+        }
+
+        val finalConfig = remote.fold(
+            onSuccess = { it },
+            onFailure = { err ->
+                if (err is PocketBaseException && err.statusCode == 404) {
+                    _billingConfig.value.copy(
+                        id = _billingConfig.value.id.ifBlank { "local_bcfg_${System.currentTimeMillis()}" },
+                        userId = uid,
+                        schoolId = sid,
+                        schoolCode = scode,
+                        bankName = bankName.trim(),
+                        accountNumber = accountNumber.trim(),
+                        accountHolder = accountHolder.trim(),
+                        defaultSppAmount = defaultSppAmount.coerceAtLeast(0L),
+                        tariffs = tariffs,
+                        reminderTemplate = reminderTemplate.trim()
+                    )
+                } else {
+                    throw err
+                }
+            }
+        )
+        BillingLocalStore.saveConfig(pb.appContext, sid.ifBlank { uid }, finalConfig)
+        _billingConfig.value = finalConfig
+        finalConfig
+    }
+
+    suspend fun createBillingInvoicesBatch(
+        targetStudents: List<Student>,
+        category: BillingCategory,
+        title: String,
+        periodKey: String,
+        dueDateKey: String,
+        amount: Long,
+        discountByStudentId: Map<String, Pair<Long, String>> = emptyMap(),
+        allowInstallment: Boolean = false,
+        notes: String = "",
+        skipExistingSamePeriodSpp: Boolean = false
+    ): Result<Int> = runCatching {
+        val uid = requireUserId()
+        val sid = requireSchoolId()
+        val scode = currentSchoolCode()
+        val cleanTitle = title.trim().take(180)
+        require(cleanTitle.isNotEmpty()) { "Nama tagihan wajib diisi." }
+        require(amount in 0L..100_000_000L) { "Nominal tagihan tidak valid." }
+        require(targetStudents.isNotEmpty()) { "Pilih minimal 1 siswa." }
+
+        val existingInvoices = _billingInvoices.value
+        val newLocalItems = mutableListOf<BillingInvoice>()
+        var createdCount = 0
+
+        for (st in targetStudents) {
+            if (skipExistingSamePeriodSpp && category == BillingCategory.SPP && periodKey.isNotBlank()) {
+                val alreadyExists = existingInvoices.any {
+                    it.studentId == st.id &&
+                        it.category == BillingCategory.SPP.name &&
+                        it.periodKey.equals(periodKey.trim(), ignoreCase = true)
+                }
+                if (alreadyExists) continue
+            }
+
+            val discPair = discountByStudentId[st.id]
+            val discAmount = (discPair?.first ?: 0L).coerceIn(0L, amount)
+            val discReason = discPair?.second?.trim().orEmpty().take(120)
+            val net = (amount - discAmount).coerceAtLeast(0L)
+            val initStatus = if (net == 0L) BillingStatus.EXEMPT.name else BillingStatus.UNPAID.name
+
+            val payload = JSONObject()
+                .put("userId", uid)
+                .put("schoolId", sid)
+                .put("schoolCode", scode)
+                .put("studentId", st.id)
+                .put("studentName", st.name.take(100))
+                .put("category", category.name)
+                .put("title", cleanTitle)
+                .put("periodKey", periodKey.trim().take(40))
+                .put("dueDateKey", dueDateKey.trim().take(20))
+                .put("amount", amount)
+                .put("discountAmount", discAmount)
+                .put("discountReason", discReason)
+                .put("paidAmount", 0L)
+                .put("allowInstallment", allowInstallment)
+                .put("status", initStatus)
+                .put("notes", notes.trim().take(600))
+
+            val remoteRes = runCatching { pb.createRecord("billing_invoices", payload).toBillingInvoice() }
+            remoteRes.onSuccess {
+                createdCount++
+            }.onFailure { err ->
+                if (err is PocketBaseException && err.statusCode == 404) {
+                    newLocalItems.add(
+                        BillingInvoice(
+                            id = "local_binv_${System.currentTimeMillis()}_$createdCount",
+                            userId = uid,
+                            schoolId = sid,
+                            schoolCode = scode,
+                            studentId = st.id,
+                            studentName = st.name,
+                            category = category.name,
+                            title = cleanTitle,
+                            periodKey = periodKey.trim(),
+                            dueDateKey = dueDateKey.trim(),
+                            amount = amount,
+                            discountAmount = discAmount,
+                            discountReason = discReason,
+                            paidAmount = 0L,
+                            allowInstallment = allowInstallment,
+                            status = initStatus,
+                            notes = notes.trim(),
+                            createdAt = System.currentTimeMillis()
+                        )
+                    )
+                    createdCount++
+                } else {
+                    throw err
+                }
+            }
+        }
+
+        if (newLocalItems.isNotEmpty()) {
+            val cacheKey = sid.ifBlank { uid }
+            val merged = (newLocalItems + _billingInvoices.value).distinctBy { it.id }
+            BillingLocalStore.saveInvoices(pb.appContext, cacheKey, merged)
+            _billingInvoices.value = merged
+        } else {
+            refreshBillingInvoices(uid)
+        }
+        createdCount
+    }
+
+    suspend fun recordTeacherBillingPayment(
+        invoice: BillingInvoice,
+        student: Student?,
+        amount: Long,
+        method: BillingPaymentMethod,
+        payerName: String,
+        notes: String,
+        verifierName: String
+    ): Result<BillingPayment> = runCatching {
+        val uid = requireUserId()
+        val sid = currentSchoolId().ifBlank { invoice.schoolId }
+        val scode = currentSchoolCode().ifBlank { invoice.schoolCode }
+        val remaining = invoice.remainingAmount
+        require(remaining > 0L) { "Tagihan ini sudah lunas." }
+        require(amount in 1L..remaining) {
+            "Nominal bayar harus antara Rp 1 hingga sisa tagihan (${BillingFeatureHelpers.formatRupiahId(remaining)})."
+        }
+
+        if (method == BillingPaymentMethod.TABUNGAN) {
+            val targetStudent = student ?: _students.value.firstOrNull { it.id == invoice.studentId }
+                ?: error("Data siswa tidak ditemukan untuk pemotongan saldo tabungan.")
+            require(targetStudent.savingsBalance >= amount) {
+                "Saldo tabungan ${targetStudent.name} (${BillingFeatureHelpers.formatRupiahId(targetStudent.savingsBalance)}) tidak mencukupi."
+            }
+            recordSavingsTransaction(
+                student = targetStudent,
+                txType = SavingsTxType.WITHDRAWAL,
+                amount = amount,
+                note = "Pembayaran ${invoice.title}"
+            ).getOrThrow()
+        }
+
+        val receiptNo = BillingFeatureHelpers.generateReceiptNumber(_billingPayments.value.size + 1)
+        val paidAtKey = BillingFeatureHelpers.todayDateKey()
+        val safeVerifier = verifierName.trim().ifBlank { "Wali Kelas" }.take(100)
+        val safePayer = payerName.trim().ifBlank { student?.parentName ?: "Wali Murid" }.take(100)
+
+        val payPayload = JSONObject()
+            .put("userId", uid)
+            .put("teacherUserId", uid)
+            .put("schoolId", sid)
+            .put("schoolCode", scode)
+            .put("invoiceId", invoice.id)
+            .put("studentId", invoice.studentId)
+            .put("studentName", invoice.studentName.take(100))
+            .put("amount", amount)
+            .put("method", method.name)
+            .put("status", BillingPaymentStatus.VERIFIED.name)
+            .put("receiptNumber", receiptNo)
+            .put("payerName", safePayer)
+            .put("notes", notes.trim().take(400))
+            .put("verifiedBy", safeVerifier)
+            .put("paidAtKey", paidAtKey)
+
+        val nextPaid = (invoice.paidAmount + amount).coerceAtMost(invoice.netAmount)
+        val nextStatus = if (nextPaid >= invoice.netAmount) BillingStatus.PAID.name else BillingStatus.PARTIAL.name
+
+        val createdPay = runCatching {
+            val saved = pb.createRecord("billing_payments", payPayload).toBillingPayment()
+            if (!invoice.id.startsWith("local_binv_")) {
+                pb.updateRecord(
+                    "billing_invoices",
+                    invoice.id,
+                    JSONObject()
+                        .put("paidAmount", nextPaid)
+                        .put("status", nextStatus)
+                )
+            }
+            saved
+        }.getOrElse { err ->
+            if (err is PocketBaseException && err.statusCode == 404) {
+                val localPay = BillingPayment(
+                    id = "local_bpay_${System.currentTimeMillis()}",
+                    userId = uid,
+                    teacherUserId = uid,
+                    schoolId = sid,
+                    schoolCode = scode,
+                    invoiceId = invoice.id,
+                    studentId = invoice.studentId,
+                    studentName = invoice.studentName,
+                    amount = amount,
+                    method = method.name,
+                    status = BillingPaymentStatus.VERIFIED.name,
+                    receiptNumber = receiptNo,
+                    payerName = safePayer,
+                    notes = notes.trim(),
+                    verifiedBy = safeVerifier,
+                    paidAtKey = paidAtKey,
+                    createdAt = System.currentTimeMillis()
+                )
+                val cacheKey = sid.ifBlank { uid }
+                val updatedPays = listOf(localPay) + _billingPayments.value
+                val updatedInvs = _billingInvoices.value.map {
+                    if (it.id == invoice.id) it.copy(paidAmount = nextPaid, status = nextStatus) else it
+                }
+                BillingLocalStore.savePayments(pb.appContext, cacheKey, updatedPays)
+                BillingLocalStore.saveInvoices(pb.appContext, cacheKey, updatedInvs)
+                _billingPayments.value = updatedPays
+                _billingInvoices.value = updatedInvs
+                return@runCatching localPay
+            } else {
+                throw err
+            }
+        }
+
+        refreshBillingInvoices(uid)
+        refreshBillingPayments(uid)
+        createdPay
+    }
+
+    suspend fun verifyPendingBillingPayment(
+        payment: BillingPayment,
+        invoice: BillingInvoice,
+        verifierName: String
+    ): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        val sid = currentSchoolId().ifBlank { invoice.schoolId }
+        val safeVerifier = verifierName.trim().ifBlank { "Wali Kelas" }.take(100)
+        val receiptNo = payment.receiptNumber.ifBlank {
+            BillingFeatureHelpers.generateReceiptNumber(_billingPayments.value.size + 1)
+        }
+
+        if (payment.method == BillingPaymentMethod.TABUNGAN.name) {
+            val student = _students.value.firstOrNull { it.id == payment.studentId }
+                ?: error("Data siswa tidak ditemukan untuk potong tabungan.")
+            require(student.savingsBalance >= payment.amount) {
+                "Saldo tabungan ${student.name} (${BillingFeatureHelpers.formatRupiahId(student.savingsBalance)}) tidak mencukupi."
+            }
+            recordSavingsTransaction(
+                student = student,
+                txType = SavingsTxType.WITHDRAWAL,
+                amount = payment.amount,
+                note = "Pembayaran ${invoice.title} (${receiptNo})"
+            ).getOrThrow()
+        }
+
+        val nextPaid = (invoice.paidAmount + payment.amount).coerceAtMost(invoice.netAmount)
+        val nextStatus = if (nextPaid >= invoice.netAmount) BillingStatus.PAID.name else BillingStatus.PARTIAL.name
+
+        if (!payment.id.startsWith("local_bpay_") && !invoice.id.startsWith("local_binv_")) {
+            pb.updateRecord(
+                "billing_payments",
+                payment.id,
+                JSONObject()
+                    .put("status", BillingPaymentStatus.VERIFIED.name)
+                    .put("receiptNumber", receiptNo)
+                    .put("verifiedBy", safeVerifier)
+                    .put("rejectionReason", "")
+            )
+            pb.updateRecord(
+                "billing_invoices",
+                invoice.id,
+                JSONObject()
+                    .put("paidAmount", nextPaid)
+                    .put("status", nextStatus)
+            )
+            refreshBillingInvoices(uid)
+            refreshBillingPayments(uid)
+        } else {
+            val cacheKey = sid.ifBlank { uid }
+            val updatedPays = _billingPayments.value.map {
+                if (it.id == payment.id) {
+                    it.copy(
+                        status = BillingPaymentStatus.VERIFIED.name,
+                        receiptNumber = receiptNo,
+                        verifiedBy = safeVerifier,
+                        rejectionReason = ""
+                    )
+                } else it
+            }
+            val updatedInvs = _billingInvoices.value.map {
+                if (it.id == invoice.id) it.copy(paidAmount = nextPaid, status = nextStatus) else it
+            }
+            BillingLocalStore.savePayments(pb.appContext, cacheKey, updatedPays)
+            BillingLocalStore.saveInvoices(pb.appContext, cacheKey, updatedInvs)
+            _billingPayments.value = updatedPays
+            _billingInvoices.value = updatedInvs
+        }
+    }
+
+    suspend fun rejectPendingBillingPayment(
+        payment: BillingPayment,
+        reason: String,
+        verifierName: String
+    ): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        val sid = currentSchoolId().ifBlank { payment.schoolId }
+        val cleanReason = reason.trim().ifBlank { "Bukti pembayaran belum sesuai / tidak terbaca." }.take(300)
+        val safeVerifier = verifierName.trim().ifBlank { "Wali Kelas" }.take(100)
+
+        if (!payment.id.startsWith("local_bpay_")) {
+            pb.updateRecord(
+                "billing_payments",
+                payment.id,
+                JSONObject()
+                    .put("status", BillingPaymentStatus.REJECTED.name)
+                    .put("rejectionReason", cleanReason)
+                    .put("verifiedBy", safeVerifier)
+            )
+            refreshBillingPayments(uid)
+        } else {
+            val cacheKey = sid.ifBlank { uid }
+            val updatedPays = _billingPayments.value.map {
+                if (it.id == payment.id) {
+                    it.copy(
+                        status = BillingPaymentStatus.REJECTED.name,
+                        rejectionReason = cleanReason,
+                        verifiedBy = safeVerifier
+                    )
+                } else it
+            }
+            BillingLocalStore.savePayments(pb.appContext, cacheKey, updatedPays)
+            _billingPayments.value = updatedPays
+        }
+    }
+
+    suspend fun deleteBillingInvoice(invoiceId: String): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        val sid = currentSchoolId()
+        if (!invoiceId.startsWith("local_binv_")) {
+            pb.deleteRecord("billing_invoices", invoiceId)
+            refreshBillingInvoices(uid)
+            refreshBillingPayments(uid)
+        } else {
+            val cacheKey = sid.ifBlank { uid }
+            val updatedInvs = _billingInvoices.value.filterNot { it.id == invoiceId }
+            val updatedPays = _billingPayments.value.filterNot { it.invoiceId == invoiceId }
+            BillingLocalStore.saveInvoices(pb.appContext, cacheKey, updatedInvs)
+            BillingLocalStore.savePayments(pb.appContext, cacheKey, updatedPays)
+            _billingInvoices.value = updatedInvs
+            _billingPayments.value = updatedPays
+        }
+    }
+
+    private fun JSONObject.toSchoolBillingConfig(): SchoolBillingConfig {
+        val id = optString("id")
+        val qrisFile = optString("qrisImage").trim()
+        val qrisUrl = if (id.isNotBlank() && qrisFile.isNotBlank()) {
+            pb.buildFileUrl("school_billing_configs", id, qrisFile)
+        } else null
+        return SchoolBillingConfig(
+            id = id,
+            userId = optString("userId"),
+            schoolId = optString("schoolId"),
+            schoolCode = optString("schoolCode"),
+            bankName = optString("bankName"),
+            accountNumber = optString("accountNumber"),
+            accountHolder = optString("accountHolder"),
+            qrisImageUrl = qrisUrl,
+            defaultSppAmount = optLong("defaultSppAmount", 150000L).coerceAtLeast(0L),
+            tariffs = BillingFeatureHelpers.decodeTariffsJson(optString("tariffsJson")),
+            reminderTemplate = optString("reminderTemplate")
+        )
+    }
+
+    private fun JSONObject.toBillingInvoice(): BillingInvoice = BillingInvoice(
+        id = optString("id"),
+        userId = optString("userId"),
+        schoolId = optString("schoolId"),
+        schoolCode = optString("schoolCode"),
+        studentId = optString("studentId"),
+        studentName = optString("studentName"),
+        category = optString("category", BillingCategory.SPP.name),
+        title = optString("title"),
+        periodKey = optString("periodKey"),
+        dueDateKey = optString("dueDateKey"),
+        amount = optLong("amount", 0L),
+        discountAmount = optLong("discountAmount", 0L),
+        discountReason = optString("discountReason"),
+        paidAmount = optLong("paidAmount", 0L),
+        allowInstallment = optBoolean("allowInstallment", false),
+        status = optString("status", BillingStatus.UNPAID.name),
+        notes = optString("notes"),
+        createdAt = parseTimestampMillis(optString("created"))
+    )
+
+    private fun JSONObject.toBillingPayment(): BillingPayment {
+        val id = optString("id")
+        val proofFile = optString("proofImage").trim()
+        val proofUrl = if (id.isNotBlank() && proofFile.isNotBlank()) {
+            pb.buildFileUrl("billing_payments", id, proofFile)
+        } else null
+        return BillingPayment(
+            id = id,
+            userId = optString("userId"),
+            teacherUserId = optString("teacherUserId"),
+            schoolId = optString("schoolId"),
+            schoolCode = optString("schoolCode"),
+            invoiceId = optString("invoiceId"),
+            studentId = optString("studentId"),
+            studentName = optString("studentName"),
+            amount = optLong("amount", 0L),
+            method = optString("method", BillingPaymentMethod.TRANSFER.name),
+            status = optString("status", BillingPaymentStatus.PENDING.name),
+            receiptNumber = optString("receiptNumber"),
+            payerName = optString("payerName"),
+            proofImageUrl = proofUrl,
+            notes = optString("notes"),
+            rejectionReason = optString("rejectionReason"),
+            verifiedBy = optString("verifiedBy"),
+            paidAtKey = optString("paidAtKey"),
+            createdAt = parseTimestampMillis(optString("created"))
+        )
+    }
+
+    // =========================================================================
+    // SMART PICKUP ("JEMPUT 10 MENIT LAGI")
+    // =========================================================================
+
+    suspend fun refreshPickupCalls(uid: String) {
+        val sid = currentSchoolId()
+        val cacheKey = sid.ifBlank { uid }
+        val safeUid = escapeFilter(uid)
+        val localAll = PickupLocalStore.loadCalls(pb.appContext, cacheKey)
+        runCatching {
+            pb.listAllRecords(
+                collection = "pickup_calls",
+                filter = withSchoolScope("userId='$safeUid'"),
+                sort = "-created"
+            ).map { it.toPickupCall() }
+        }.onSuccess { remote ->
+            val localOnly = localAll.filter { it.id.startsWith("local_pcall_") }
+            val merged = (remote + localOnly).distinctBy { it.id }.sortedByDescending { it.createdAt ?: 0L }
+            PickupLocalStore.saveCalls(pb.appContext, cacheKey, merged)
+            _pickupCalls.value = merged
+        }.onFailure { err ->
+            Log.d(TAG, "refreshPickupCalls fallback local: ${err.message}")
+            _pickupCalls.value = localAll
+        }
+    }
+
+    suspend fun refreshPickupResponses(uid: String) {
+        val sid = currentSchoolId()
+        val cacheKey = sid.ifBlank { uid }
+        val safeUid = escapeFilter(uid)
+        val localAll = PickupLocalStore.loadResponses(pb.appContext, cacheKey)
+        runCatching {
+            pb.listAllRecords(
+                collection = "pickup_responses",
+                filter = withSchoolScope("teacherUserId='$safeUid' || userId='$safeUid'"),
+                sort = "-created"
+            ).map { it.toPickupResponse() }
+        }.onSuccess { remote ->
+            val localOnly = localAll.filter { it.id.startsWith("local_presp_") }
+            val merged = (remote + localOnly).distinctBy { it.id }.sortedByDescending { it.createdAt ?: 0L }
+            PickupLocalStore.saveResponses(pb.appContext, cacheKey, merged)
+            _pickupResponses.value = merged
+        }.onFailure { err ->
+            Log.d(TAG, "refreshPickupResponses fallback local: ${err.message}")
+            _pickupResponses.value = localAll
+        }
+    }
+
+    suspend fun sendPickupCall(
+        preset: PickupPresetType,
+        minutesUntilPickup: Int,
+        targetStudentIds: List<String>, // empty => all_class
+        targetLabel: String,
+        pickupLocation: String,
+        note: String
+    ): Result<Pair<PickupCall, Boolean>> = runCatching {
+        val uid = requireUserId()
+        val sid = requireSchoolId()
+        val scode = currentSchoolCode()
+        val prof = _profile.value
+        val teacherName = prof?.displayName?.ifBlank { null } ?: "Wali Kelas"
+        val className = prof?.className?.ifBlank { null } ?: "Kelas"
+        val safeMinutes = minutesUntilPickup.coerceIn(0, 180)
+        val now = System.currentTimeMillis()
+        val targetMillis = now + safeMinutes * 60_000L
+        val targetIdsStr = if (targetStudentIds.isEmpty()) "all_class" else targetStudentIds.joinToString(",").take(990)
+        val safeLabel = targetLabel.trim().ifBlank {
+            if (targetIdsStr == "all_class") "Seluruh $className" else "Siswa Terpilih"
+        }.take(200)
+        val safeLocation = pickupLocation.trim().ifBlank { "Gerbang Depan Sekolah" }.take(120)
+        val safeNote = note.trim().take(500)
+
+        val payload = JSONObject()
+            .put("userId", uid)
+            .put("schoolId", sid)
+            .put("schoolCode", scode)
+            .put("className", className)
+            .put("teacherName", teacherName)
+            .put("targetStudentId", targetIdsStr)
+            .put("targetStudentName", safeLabel)
+            .put("presetType", preset.name)
+            .put("minutesUntilPickup", safeMinutes)
+            .put("targetTimeMillis", targetMillis)
+            .put("pickupLocation", safeLocation)
+            .put("note", safeNote)
+            .put("isActive", true)
+            .put("closedAtMillis", 0L)
+
+        val cacheKey = sid.ifBlank { uid }
+        val remoteAttempt = runCatching {
+            pb.createRecord("pickup_calls", payload).toPickupCall()
+        }
+        if (remoteAttempt.isSuccess) {
+            val created = remoteAttempt.getOrThrow()
+            val updated = (listOf(created) + _pickupCalls.value.filterNot { it.id == created.id })
+                .sortedByDescending { it.createdAt ?: 0L }
+            PickupLocalStore.saveCalls(pb.appContext, cacheKey, updated)
+            _pickupCalls.value = updated
+            created to true
+        } else {
+            val err = remoteAttempt.exceptionOrNull()
+            if (err !is PocketBaseException || err.statusCode != 404) {
+                if (err != null) throw err
+            }
+            val localCall = PickupCall(
+                id = "local_pcall_${now}_${(1000..9999).random()}",
+                userId = uid,
+                schoolId = sid,
+                schoolCode = scode,
+                className = className,
+                teacherName = teacherName,
+                targetStudentId = targetIdsStr,
+                targetStudentName = safeLabel,
+                presetType = preset.name,
+                minutesUntilPickup = safeMinutes,
+                targetTimeMillis = targetMillis,
+                pickupLocation = safeLocation,
+                note = safeNote,
+                isActive = true,
+                closedAtMillis = 0L,
+                createdAt = now
+            )
+            val updated = listOf(localCall) + _pickupCalls.value
+            PickupLocalStore.saveCalls(pb.appContext, cacheKey, updated)
+            _pickupCalls.value = updated
+            localCall to false
+        }
+    }
+
+    suspend fun closePickupCall(callId: String): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        val sid = currentSchoolId()
+        val cacheKey = sid.ifBlank { uid }
+        val now = System.currentTimeMillis()
+        if (!callId.startsWith("local_pcall_")) {
+            pb.updateRecord(
+                "pickup_calls",
+                callId,
+                JSONObject()
+                    .put("isActive", false)
+                    .put("closedAtMillis", now)
+            )
+            refreshPickupCalls(uid)
+        } else {
+            val updated = _pickupCalls.value.map {
+                if (it.id == callId) it.copy(isActive = false, closedAtMillis = now) else it
+            }
+            PickupLocalStore.saveCalls(pb.appContext, cacheKey, updated)
+            _pickupCalls.value = updated
+        }
+    }
+
+    suspend fun markStudentPickedUp(
+        call: PickupCall,
+        student: Student,
+        pickerName: String,
+        teacherName: String
+    ): Result<PickupResponse> = runCatching {
+        val uid = requireUserId()
+        val sid = currentSchoolId().ifBlank { call.schoolId }
+        val scode = currentSchoolCode().ifBlank { call.schoolCode }
+        val cacheKey = sid.ifBlank { uid }
+        val now = System.currentTimeMillis()
+        val existing = _pickupResponses.value.firstOrNull {
+            it.callId == call.id && it.studentId == student.id
+        }
+        val cleanPicker = pickerName.trim().ifBlank {
+            existing?.pickerName?.ifBlank { null } ?: student.parentName.ifBlank { "Orang Tua / Wali" }
+        }.take(120)
+        val cleanTeacher = teacherName.trim().ifBlank { "Wali Kelas" }.take(120)
+
+        if (existing != null && !existing.id.startsWith("local_presp_") && !call.id.startsWith("local_pcall_")) {
+            val updated = pb.updateRecord(
+                "pickup_responses",
+                existing.id,
+                JSONObject()
+                    .put("status", PickupResponseStatus.PICKED_UP.name)
+                    .put("pickerName", cleanPicker)
+                    .put("pickedUpAtMillis", now)
+                    .put("verifiedByTeacher", cleanTeacher)
+            ).toPickupResponse()
+            val merged = (listOf(updated) + _pickupResponses.value.filterNot { it.id == updated.id })
+                .sortedByDescending { it.createdAt ?: 0L }
+            PickupLocalStore.saveResponses(pb.appContext, cacheKey, merged)
+            _pickupResponses.value = merged
+            updated
+        } else if (existing == null && !call.id.startsWith("local_pcall_")) {
+            val payload = JSONObject()
+                .put("callId", call.id)
+                .put("userId", uid)
+                .put("teacherUserId", uid)
+                .put("schoolId", sid)
+                .put("schoolCode", scode)
+                .put("studentId", student.id)
+                .put("studentName", student.name)
+                .put("parentName", student.parentName)
+                .put("pickerName", cleanPicker)
+                .put("status", PickupResponseStatus.PICKED_UP.name)
+                .put("etaMinutes", 0)
+                .put("note", "Sudah diserahkan oleh guru")
+                .put("pickedUpAtMillis", now)
+                .put("verifiedByTeacher", cleanTeacher)
+            val createdAttempt = runCatching { pb.createRecord("pickup_responses", payload).toPickupResponse() }
+            if (createdAttempt.isSuccess) {
+                val created = createdAttempt.getOrThrow()
+                val merged = (listOf(created) + _pickupResponses.value.filterNot { it.id == created.id })
+                    .sortedByDescending { it.createdAt ?: 0L }
+                PickupLocalStore.saveResponses(pb.appContext, cacheKey, merged)
+                _pickupResponses.value = merged
+                created
+            } else {
+                val err = createdAttempt.exceptionOrNull()
+                if (err !is PocketBaseException || err.statusCode != 404) {
+                    if (err != null) throw err
+                }
+                val localResp = PickupResponse(
+                    id = "local_presp_${now}_${(1000..9999).random()}",
+                    callId = call.id,
+                    userId = uid,
+                    teacherUserId = uid,
+                    schoolId = sid,
+                    schoolCode = scode,
+                    studentId = student.id,
+                    studentName = student.name,
+                    parentName = student.parentName,
+                    pickerName = cleanPicker,
+                    status = PickupResponseStatus.PICKED_UP.name,
+                    etaMinutes = 0,
+                    note = "Sudah diserahkan oleh guru",
+                    pickedUpAtMillis = now,
+                    verifiedByTeacher = cleanTeacher,
+                    createdAt = now
+                )
+                val merged = listOf(localResp) + _pickupResponses.value
+                PickupLocalStore.saveResponses(pb.appContext, cacheKey, merged)
+                _pickupResponses.value = merged
+                localResp
+            }
+        } else {
+            val nextResp = (existing ?: PickupResponse(
+                id = "local_presp_${now}_${(1000..9999).random()}",
+                callId = call.id,
+                userId = uid,
+                teacherUserId = uid,
+                schoolId = sid,
+                schoolCode = scode,
+                studentId = student.id,
+                studentName = student.name,
+                parentName = student.parentName,
+                createdAt = now
+            )).copy(
+                pickerName = cleanPicker,
+                status = PickupResponseStatus.PICKED_UP.name,
+                etaMinutes = 0,
+                pickedUpAtMillis = now,
+                verifiedByTeacher = cleanTeacher
+            )
+            val merged = (listOf(nextResp) + _pickupResponses.value.filterNot { it.callId == call.id && it.studentId == student.id })
+                .sortedByDescending { it.createdAt ?: 0L }
+            PickupLocalStore.saveResponses(pb.appContext, cacheKey, merged)
+            _pickupResponses.value = merged
+            nextResp
+        }
+    }
+
+    private fun JSONObject.toPickupCall(): PickupCall = PickupCall(
+        id = optString("id"),
+        userId = optString("userId"),
+        schoolId = optString("schoolId"),
+        schoolCode = optString("schoolCode"),
+        className = optString("className"),
+        teacherName = optString("teacherName"),
+        targetStudentId = optString("targetStudentId", "all_class"),
+        targetStudentName = optString("targetStudentName", "Seluruh Kelas"),
+        presetType = optString("presetType", PickupPresetType.TEN_MINUTES.name),
+        minutesUntilPickup = optInt("minutesUntilPickup", 10),
+        targetTimeMillis = optLong("targetTimeMillis", 0L),
+        pickupLocation = optString("pickupLocation", "Gerbang Depan Sekolah"),
+        note = optString("note"),
+        isActive = optBoolean("isActive", true),
+        closedAtMillis = optLong("closedAtMillis", 0L),
+        createdAt = parseTimestampMillis(optString("created"))
+    )
+
+    private fun JSONObject.toPickupResponse(): PickupResponse = PickupResponse(
+        id = optString("id"),
+        callId = optString("callId"),
+        userId = optString("userId"),
+        teacherUserId = optString("teacherUserId"),
+        schoolId = optString("schoolId"),
+        schoolCode = optString("schoolCode"),
+        studentId = optString("studentId"),
+        studentName = optString("studentName"),
+        parentName = optString("parentName"),
+        pickerName = optString("pickerName"),
+        status = optString("status", PickupResponseStatus.OTW.name),
+        etaMinutes = optInt("etaMinutes", 10),
+        note = optString("note"),
+        pickedUpAtMillis = optLong("pickedUpAtMillis", 0L),
+        verifiedByTeacher = optString("verifiedByTeacher"),
+        createdAt = parseTimestampMillis(optString("created"))
+    )
 
     companion object {
         private const val TAG = "PortalRepository"
     }
 }
+

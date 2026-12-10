@@ -123,6 +123,8 @@ fun DashboardScreen(
     onNavigateGrades: () -> Unit,
     onNavigateCalendar: () -> Unit,
     onNavigateSavings: () -> Unit,
+    onNavigateBilling: () -> Unit = {},
+    pendingBillingVerifyCount: Int = 0,
     onNavigateLiaison: () -> Unit,
     onNavigateChat: () -> Unit,
     onNavigateNewsGallery: () -> Unit = {},
@@ -537,6 +539,14 @@ fun DashboardScreen(
                     imageRes = R.drawable.img_menu_tabungan,
                     background = StatusAlphaBg,
                     onClick = onNavigateSavings
+                ),
+                SwipeMenuItem(
+                    id = "billing",
+                    label = "Tagihan & SPP",
+                    imageRes = R.drawable.img_menu_tagihan_1796871319208,
+                    background = Color(0xFFFEF3C7),
+                    badgeCount = pendingBillingVerifyCount,
+                    onClick = onNavigateBilling
                 ),
                 SwipeMenuItem(
                     id = "mark_all",

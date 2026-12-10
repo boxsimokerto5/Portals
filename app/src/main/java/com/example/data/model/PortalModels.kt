@@ -560,10 +560,21 @@ data class AttendanceRulesConfig(
     val activeWeekdays: Set<Int> = setOf(1, 2, 3, 4, 5), // ISO: 1=Senin .. 7=Minggu
     val excludeNationalHolidays: Boolean = true,
     val excludeSchoolHolidays: Boolean = true,
-    val autoDailySessionEnabled: Boolean = true
+    val autoDailySessionEnabled: Boolean = true,
+    val dismissalHour: Int = 11,
+    val dismissalMinute: Int = 30,
+    val autoPickupReminderEnabled: Boolean = false
 ) {
     fun formattedCutoffTime(): String =
         String.format(java.util.Locale.US, "%02d:%02d", entryCutoffHour.coerceIn(5, 11), entryCutoffMinute.coerceIn(0, 59))
+
+    fun formattedDismissalTime(): String =
+        String.format(java.util.Locale.US, "%02d:%02d", dismissalHour.coerceIn(9, 17), dismissalMinute.coerceIn(0, 59))
+
+    fun formattedPickupReminderTime(): String {
+        val totalMins = (dismissalHour.coerceIn(9, 17) * 60 + dismissalMinute.coerceIn(0, 59) - 10).coerceAtLeast(0)
+        return String.format(java.util.Locale.US, "%02d:%02d", totalMins / 60, totalMins % 60)
+    }
 }
 
 data class QrScanCheckInResult(
@@ -574,5 +585,203 @@ data class QrScanCheckInResult(
     val lateMinutes: Int,
     val note: String
 )
+
+enum class BillingCategory(val label: String, val shortLabel: String) {
+    SPP("SPP Bulanan", "SPP"),
+    UANG_GEDUNG("Uang Gedung / DPP", "Gedung"),
+    IURAN("Iuran & Kegiatan", "Iuran"),
+    BUKU_SERAGAM("Buku & Seragam", "Seragam"),
+    UJIAN("Ujian & Asesmen", "Ujian");
+
+    companion object {
+        fun fromRaw(raw: String?): BillingCategory =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: IURAN
+    }
+}
+
+enum class BillingStatus(val label: String) {
+    UNPAID("Belum Lunas"),
+    PARTIAL("Cicilan"),
+    PENDING_VERIFY("Verifikasi"),
+    PAID("Lunas"),
+    EXEMPT("Bebas / Beasiswa");
+
+    companion object {
+        fun fromRaw(raw: String?): BillingStatus =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: UNPAID
+    }
+}
+
+enum class BillingPaymentMethod(val label: String) {
+    TUNAI("Tunai ke Guru"),
+    TRANSFER("Transfer Bank"),
+    QRIS("Scan QRIS"),
+    TABUNGAN("Potong Tabungan");
+
+    companion object {
+        fun fromRaw(raw: String?): BillingPaymentMethod =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: TRANSFER
+    }
+}
+
+enum class BillingPaymentStatus(val label: String) {
+    VERIFIED("Terverifikasi"),
+    PENDING("Menunggu Verifikasi"),
+    REJECTED("Ditolak");
+
+    companion object {
+        fun fromRaw(raw: String?): BillingPaymentStatus =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: PENDING
+    }
+}
+
+data class BillingTariffPreset(
+    val id: String = "",
+    val category: String = BillingCategory.SPP.name,
+    val title: String = "",
+    val amount: Long = 0L,
+    val allowInstallment: Boolean = false
+)
+
+data class SchoolBillingConfig(
+    val id: String = "",
+    val userId: String = "",
+    val schoolId: String = "",
+    val schoolCode: String = "",
+    val bankName: String = "",
+    val accountNumber: String = "",
+    val accountHolder: String = "",
+    val qrisImageUrl: String? = null,
+    val defaultSppAmount: Long = 150000L,
+    val tariffs: List<BillingTariffPreset> = emptyList(),
+    val reminderTemplate: String = ""
+)
+
+data class BillingInvoice(
+    val id: String = "",
+    val userId: String = "",
+    val schoolId: String = "",
+    val schoolCode: String = "",
+    val studentId: String = "",
+    val studentName: String = "",
+    val category: String = BillingCategory.SPP.name,
+    val title: String = "",
+    val periodKey: String = "",
+    val dueDateKey: String = "",
+    val amount: Long = 0L,
+    val discountAmount: Long = 0L,
+    val discountReason: String = "",
+    val paidAmount: Long = 0L,
+    val allowInstallment: Boolean = false,
+    val status: String = BillingStatus.UNPAID.name,
+    val notes: String = "",
+    val createdAt: Long? = null
+) {
+    val netAmount: Long get() = (amount - discountAmount).coerceAtLeast(0L)
+    val remainingAmount: Long
+        get() = if (status == BillingStatus.EXEMPT.name) 0L else (netAmount - paidAmount).coerceAtLeast(0L)
+    val isPaidOrExempt: Boolean
+        get() = status == BillingStatus.PAID.name || status == BillingStatus.EXEMPT.name || remainingAmount <= 0L
+}
+
+data class BillingPayment(
+    val id: String = "",
+    val userId: String = "",
+    val teacherUserId: String = "",
+    val schoolId: String = "",
+    val schoolCode: String = "",
+    val invoiceId: String = "",
+    val studentId: String = "",
+    val studentName: String = "",
+    val amount: Long = 0L,
+    val method: String = BillingPaymentMethod.TUNAI.name,
+    val status: String = BillingPaymentStatus.VERIFIED.name,
+    val receiptNumber: String = "",
+    val payerName: String = "",
+    val proofImageUrl: String? = null,
+    val notes: String = "",
+    val rejectionReason: String = "",
+    val verifiedBy: String = "",
+    val paidAtKey: String = "",
+    val createdAt: Long? = null
+)
+
+data class BillingSummary(
+    val totalCollected: Long = 0L,
+    val totalUnpaidRemaining: Long = 0L,
+    val pendingVerifyCount: Int = 0,
+    val paidInvoicesCount: Int = 0,
+    val unpaidInvoicesCount: Int = 0
+)
+
+enum class PickupPresetType(val label: String, val defaultMinutes: Int, val shortBadge: String) {
+    TEN_MINUTES("Jemput 10 Menit Lagi", 10, "10 Menit"),
+    NOW("Pulang Sekarang", 0, "Sekarang"),
+    FIFTEEN_MINUTES("Jemput 15 Menit Lagi", 15, "15 Menit"),
+    EARLY_DISMISSAL("Pulang Cepat (Hujan/Rapat)", 10, "Pulang Cepat");
+
+    companion object {
+        fun fromRaw(raw: String?): PickupPresetType =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: TEN_MINUTES
+    }
+}
+
+enum class PickupResponseStatus(val label: String) {
+    OTW("Sedang OTW"),
+    ARRIVED_GATE("Sudah di Gerbang"),
+    DELAYED("Agak Terlambat"),
+    PICKED_UP("Sudah Dijemput");
+
+    companion object {
+        fun fromRaw(raw: String?): PickupResponseStatus =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: OTW
+    }
+}
+
+data class PickupCall(
+    val id: String = "",
+    val userId: String = "",
+    val schoolId: String = "",
+    val schoolCode: String = "",
+    val className: String = "",
+    val teacherName: String = "",
+    val targetStudentId: String = "all_class",
+    val targetStudentName: String = "Seluruh Kelas",
+    val presetType: String = PickupPresetType.TEN_MINUTES.name,
+    val minutesUntilPickup: Int = 10,
+    val targetTimeMillis: Long = 0L,
+    val pickupLocation: String = "Gerbang Depan Sekolah",
+    val note: String = "",
+    val isActive: Boolean = true,
+    val closedAtMillis: Long = 0L,
+    val createdAt: Long? = null
+) {
+    fun matchesStudent(studentId: String): Boolean {
+        val raw = targetStudentId.trim()
+        if (raw.isBlank() || raw.equals("all_class", ignoreCase = true)) return true
+        return raw.split(',').any { it.trim() == studentId }
+    }
+}
+
+data class PickupResponse(
+    val id: String = "",
+    val callId: String = "",
+    val userId: String = "",
+    val teacherUserId: String = "",
+    val schoolId: String = "",
+    val schoolCode: String = "",
+    val studentId: String = "",
+    val studentName: String = "",
+    val parentName: String = "",
+    val pickerName: String = "",
+    val status: String = PickupResponseStatus.OTW.name,
+    val etaMinutes: Int = 10,
+    val note: String = "",
+    val pickedUpAtMillis: Long = 0L,
+    val verifiedByTeacher: String = "",
+    val createdAt: Long? = null
+)
+
+
 
 

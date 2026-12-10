@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
@@ -78,14 +79,24 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import com.example.R
 import com.example.auth.ChangeOwnPasswordSheet
 import com.example.data.attendance.AttendanceLeaveStore
+import com.example.data.attendance.PickupLocalStore
+import com.example.data.attendance.PickupNotificationHelper
+import com.example.data.billing.BillingFeatureHelpers
 import com.example.data.calendar.IndonesiaHolidayRepository
 import com.example.data.calendar.JavaneseCalendarHelper
 import com.example.data.export.SchoolSubjectsStore
 import com.example.data.model.AttendanceRecord
+import com.example.data.model.AttendanceRulesConfig
 import com.example.data.model.AttendanceStatus
+import com.example.data.model.BillingInvoice
+import com.example.data.model.BillingPayment
 import com.example.data.model.CalendarNote
 import com.example.data.model.CalendarNoteCategory
 import com.example.data.model.ChatMessage
@@ -97,8 +108,12 @@ import com.example.data.model.LiaisonCategory
 import com.example.data.model.LiaisonNote
 import com.example.data.model.LiaisonReply
 import com.example.data.model.NewsAudienceRole
+import com.example.data.model.PickupCall
+import com.example.data.model.PickupResponse
+import com.example.data.model.PickupResponseStatus
 import com.example.data.model.SavingsTransaction
 import com.example.data.model.SavingsTxType
+import com.example.data.model.SchoolBillingConfig
 import com.example.data.model.SchoolInfoBanner
 import com.example.data.model.SchoolSubject
 import com.example.data.model.SchoolTenant
@@ -132,7 +147,7 @@ import java.util.Calendar
 private enum class ParentTab(val label: String) {
     HOME("Beranda"),
     ACADEMICS("Akademik"),
-    SAVINGS_LIAISON("Tabungan & Info"),
+    SAVINGS_LIAISON("Keuangan"),
     CHAT("Chat Guru")
 }
 
@@ -150,11 +165,31 @@ fun ParentScreen(
 
     var activeTab by remember { mutableStateOf(ParentTab.HOME) }
     var academicFilter by remember { mutableIntStateOf(0) } // 0=Absensi, 1=Nilai
+    var financeSubTab by remember { mutableIntStateOf(0) } // 0=Tagihan & SPP, 1=Tabungan & Info
     var children by remember { mutableStateOf<List<Student>>(emptyList()) }
     var selectedChildId by remember { mutableStateOf(session.linkedStudentId) }
     var attendanceList by remember { mutableStateOf<List<AttendanceRecord>>(emptyList()) }
     var gradesList by remember { mutableStateOf<List<GradeRecord>>(emptyList()) }
     var savingsList by remember { mutableStateOf<List<SavingsTransaction>>(emptyList()) }
+    var billingConfig by remember { mutableStateOf(SchoolBillingConfig()) }
+    var billingInvoices by remember { mutableStateOf<List<BillingInvoice>>(emptyList()) }
+    var billingPayments by remember { mutableStateOf<List<BillingPayment>>(emptyList()) }
+    var activePayInvoice by remember { mutableStateOf<BillingInvoice?>(null) }
+    var isSubmittingBillingPay by remember { mutableStateOf(false) }
+    var parentAttendanceRules by remember { mutableStateOf(AttendanceRulesConfig()) }
+    var pickupCalls by remember { mutableStateOf<List<PickupCall>>(emptyList()) }
+    var pickupResponses by remember { mutableStateOf<List<PickupResponse>>(emptyList()) }
+    var dismissedPickupCallIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showPickupAlertDialog by remember { mutableStateOf(false) }
+    var isSubmittingPickupResponse by remember { mutableStateOf(false) }
+    var hasNotifPermission by remember {
+        mutableStateOf(PickupNotificationHelper.hasNotificationPermission(context))
+    }
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotifPermission = granted
+    }
     var liaisonList by remember { mutableStateOf<List<LiaisonNote>>(emptyList()) }
     var liaisonRepliesByNote by remember { mutableStateOf<Map<String, List<LiaisonReply>>>(emptyMap()) }
     var liaisonAcksByNote by remember { mutableStateOf<Map<String, LiaisonAckRecord>>(emptyMap()) }
@@ -179,6 +214,18 @@ fun ParentScreen(
 
     val selectedChild = remember(children, selectedChildId) {
         children.firstOrNull { it.id == selectedChildId } ?: children.firstOrNull()
+    }
+    val activePickupCall = remember(pickupCalls, selectedChild?.id) {
+        val cid = selectedChild?.id.orEmpty()
+        if (cid.isBlank()) null else pickupCalls.firstOrNull { it.isActive && it.matchesStudent(cid) }
+    }
+    val activePickupResponse = remember(activePickupCall?.id, pickupResponses, selectedChild?.id) {
+        val callId = activePickupCall?.id ?: return@remember null
+        val cid = selectedChild?.id ?: return@remember null
+        pickupResponses.firstOrNull { it.callId == callId && it.studentId == cid }
+    }
+    val billingSummary = remember(billingInvoices, billingPayments) {
+        BillingFeatureHelpers.computeBillingSummary(billingInvoices, billingPayments)
     }
 
     val visibleLiaisonNotes = remember(liaisonList) {
@@ -245,6 +292,14 @@ fun ParentScreen(
         repo.fetchChildAttendance(child.id).onSuccess { attendanceList = it }
         repo.fetchChildGrades(child.id).onSuccess { gradesList = it }
         repo.fetchChildSavings(child.id).onSuccess { savingsList = it }
+        val sid = child.schoolId.ifBlank { session.schoolId }
+        val scode = child.schoolCode.ifBlank { session.schoolCode }
+        repo.fetchParentBillingConfig(sid, child.userId).onSuccess { billingConfig = it }
+        repo.fetchParentBillingInvoices(child.id, sid).onSuccess { billingInvoices = it }
+        repo.fetchParentBillingPayments(child.id, sid).onSuccess { billingPayments = it }
+        repo.fetchParentAttendanceRules(sid, scode, child.userId).onSuccess { parentAttendanceRules = it }
+        repo.fetchParentPickupCalls(child.id, sid, child.userId).onSuccess { pickupCalls = it }
+        repo.fetchParentPickupResponses(child.id, sid).onSuccess { pickupResponses = it }
         repo.fetchParentLiaisonNotes(child.id, child.schoolId, child.userId).onSuccess { notes ->
             liaisonList = notes
             repo.fetchParentLiaisonReplies(
@@ -284,11 +339,58 @@ fun ParentScreen(
     }
 
     LaunchedEffect(session.userId) {
+        PickupNotificationHelper.ensurePickupChannel(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !PickupNotificationHelper.hasNotificationPermission(context)) {
+            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
         reloadAll()
     }
 
-    LaunchedEffect(isLoading, popupQueueNotes) {
-        if (!isLoading && popupQueueNotes.isNotEmpty()) {
+    LaunchedEffect(parentAttendanceRules, selectedChild?.id) {
+        val child = selectedChild ?: return@LaunchedEffect
+        PickupNotificationHelper.scheduleDailyDismissalReminder(
+            context = context,
+            rules = parentAttendanceRules,
+            schoolName = session.schoolName.ifBlank { "Sekolah" },
+            childName = child.name
+        )
+    }
+
+    LaunchedEffect(activePickupCall?.id, activePickupResponse?.status, selectedChild?.id) {
+        val child = selectedChild ?: return@LaunchedEffect
+        val call = activePickupCall ?: return@LaunchedEffect
+        val scopeKey = child.schoolId.ifBlank { child.id }
+        val status = activePickupResponse?.let { PickupResponseStatus.fromRaw(it.status) }
+
+        if (status != PickupResponseStatus.PICKED_UP &&
+            !PickupLocalStore.hasNotifiedCall(context, scopeKey, call.id)
+        ) {
+            PickupNotificationHelper.showHighPriorityPickupNotification(context, call, child.name)
+            PickupLocalStore.markCallNotified(context, scopeKey, call.id)
+        }
+
+        if (status == PickupResponseStatus.PICKED_UP) {
+            val doneKey = "${call.id}_${child.id}"
+            if (!PickupLocalStore.hasNotifiedDone(context, scopeKey, doneKey)) {
+                val clock = if ((activePickupResponse?.pickedUpAtMillis ?: 0L) > 0L) {
+                    formatTimeOnly(activePickupResponse?.pickedUpAtMillis)
+                } else "baru saja"
+                PickupNotificationHelper.showPickupCompletedNotification(
+                    context = context,
+                    studentName = child.name,
+                    pickerName = activePickupResponse?.pickerName.orEmpty(),
+                    timeLabel = clock
+                )
+                PickupLocalStore.markDoneNotified(context, scopeKey, doneKey)
+            }
+            showPickupAlertDialog = false
+        } else if (activePickupResponse == null && call.id !in dismissedPickupCallIds) {
+            showPickupAlertDialog = true
+        }
+    }
+
+    LaunchedEffect(isLoading, popupQueueNotes, showPickupAlertDialog) {
+        if (!isLoading && popupQueueNotes.isNotEmpty() && !showPickupAlertDialog) {
             showLiaisonPopup = true
         }
     }
@@ -299,8 +401,14 @@ fun ParentScreen(
             listOf(
                 "students",
                 "attendance",
+                "attendance_rules",
+                "pickup_calls",
+                "pickup_responses",
                 "grades",
                 "savings",
+                "school_billing_configs",
+                "billing_invoices",
+                "billing_payments",
                 "liaison_notes",
                 "liaison_replies",
                 "liaison_acks",
@@ -337,8 +445,8 @@ fun ParentScreen(
                     NavigationBarItem(
                         selected = activeTab == ParentTab.SAVINGS_LIAISON,
                         onClick = { activeTab = ParentTab.SAVINGS_LIAISON },
-                        icon = { Icon(Icons.Filled.AccountBalanceWallet, contentDescription = "Tabungan & Info") },
-                        label = { Text("Tabungan") }
+                        icon = { Icon(Icons.Filled.AccountBalanceWallet, contentDescription = "Keuangan & Info") },
+                        label = { Text("Keuangan") }
                     )
                     NavigationBarItem(
                         selected = activeTab == ParentTab.CHAT,
@@ -644,6 +752,22 @@ fun ParentScreen(
                                         verticalArrangement = Arrangement.spacedBy(12.dp),
                                         modifier = Modifier.padding(horizontal = 16.dp)
                                     ) {
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission) {
+                                            ParentNotificationPermissionCard(
+                                                onRequestPermission = {
+                                                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                                }
+                                            )
+                                        }
+
+                                        ParentPickupHomeBanner(
+                                            child = selectedChild,
+                                            activeCall = activePickupCall,
+                                            response = activePickupResponse,
+                                            rules = parentAttendanceRules,
+                                            onOpenDialog = { showPickupAlertDialog = true }
+                                        )
+
                                         if (pendingNotes > 0) {
                                             Card(
                                                 shape = RoundedCornerShape(18.dp),
@@ -733,7 +857,77 @@ fun ParentScreen(
                                             }
                                         }
 
+                                        if (billingSummary.unpaidInvoicesCount > 0 || billingSummary.pendingVerifyCount > 0) {
+                                            Card(
+                                                shape = RoundedCornerShape(18.dp),
+                                                colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFBEB)),
+                                                border = BorderStroke(1.2.dp, Color(0xFFFDE68A)),
+                                                onClick = {
+                                                    financeSubTab = 0
+                                                    activeTab = ParentTab.SAVINGS_LIAISON
+                                                },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("parent_unpaid_billing_banner")
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                                                ) {
+                                                    Surface(
+                                                        shape = CircleShape,
+                                                        color = Color(0xFFFEF3C7),
+                                                        modifier = Modifier.size(42.dp)
+                                                    ) {
+                                                        Box(contentAlignment = Alignment.Center) {
+                                                            Icon(Icons.Filled.ReceiptLong, contentDescription = null, tint = Color(0xFFB45309))
+                                                        }
+                                                    }
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = if (billingSummary.unpaidInvoicesCount > 0) {
+                                                                "${billingSummary.unpaidInvoicesCount} Tagihan & SPP Belum Lunas"
+                                                            } else {
+                                                                "${billingSummary.pendingVerifyCount} Pembayaran Menunggu Verifikasi"
+                                                            },
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = Color(0xFF78350F)
+                                                        )
+                                                        Text(
+                                                            text = "Total sisa ${formatRupiah(billingSummary.totalUnpaidRemaining)} • Ketuk untuk bayar / lihat kuitansi",
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = Color(0xFF92400E)
+                                                        )
+                                                    }
+                                                    StatusPill("Bayar", Color(0xFF78350F), Color(0xFFFEF3C7))
+                                                }
+                                            }
+                                        }
+
                                         // Summary Tiles
+                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                            ParentStatCard(
+                                                title = "Tagihan & SPP",
+                                                value = formatRupiah(billingSummary.totalUnpaidRemaining),
+                                                subtitle = if (billingSummary.unpaidInvoicesCount > 0) "${billingSummary.unpaidInvoicesCount} belum lunas" else "semua lunas",
+                                                accent = if (billingSummary.unpaidInvoicesCount > 0) StatusAlpha else Color(0xFF047857),
+                                                bg = if (billingSummary.unpaidInvoicesCount > 0) StatusAlphaBg else Color(0xFFECFDF5),
+                                                onClick = { financeSubTab = 0; activeTab = ParentTab.SAVINGS_LIAISON },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            ParentStatCard(
+                                                title = "Tabungan Anak",
+                                                value = formatRupiah(selectedChild.savingsBalance),
+                                                subtitle = "${savingsList.size} mutasi",
+                                                accent = Color(0xFF0369A1),
+                                                bg = Color(0xFFE0F2FE),
+                                                onClick = { financeSubTab = 1; activeTab = ParentTab.SAVINGS_LIAISON },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+
                                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                                             ParentStatCard(
                                                 title = "Rata-Rata Nilai",
@@ -745,33 +939,12 @@ fun ParentScreen(
                                                 modifier = Modifier.weight(1f)
                                             )
                                             ParentStatCard(
-                                                title = "Tabungan Anak",
-                                                value = formatRupiah(selectedChild.savingsBalance),
-                                                subtitle = "${savingsList.size} mutasi",
-                                                accent = Color(0xFF0369A1),
-                                                bg = Color(0xFFE0F2FE),
-                                                onClick = { activeTab = ParentTab.SAVINGS_LIAISON },
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                        }
-
-                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                            ParentStatCard(
                                                 title = "Buku Penghubung",
                                                 value = "$pendingNotes",
                                                 subtitle = if (pendingNotes > 0) "menunggu konfirmasi" else "semua terbaca",
                                                 accent = StatusSakit,
                                                 bg = StatusSakitBg,
-                                                onClick = { activeTab = ParentTab.SAVINGS_LIAISON },
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            ParentStatCard(
-                                                title = "Kalender Jawa",
-                                                value = todayInfo.third.pasaran,
-                                                subtitle = "${todayInfo.third.day} ${todayInfo.third.monthName} ${todayInfo.third.year}",
-                                                accent = StatusHadir,
-                                                bg = StatusHadirBg,
-                                                onClick = {},
+                                                onClick = { financeSubTab = 1; activeTab = ParentTab.SAVINGS_LIAISON },
                                                 modifier = Modifier.weight(1f)
                                             )
                                         }
@@ -1059,6 +1232,65 @@ fun ParentScreen(
 
                             ParentTab.SAVINGS_LIAISON -> {
                                 item {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp)
+                                    ) {
+                                        FilterChip(
+                                            selected = financeSubTab == 0,
+                                            onClick = { financeSubTab = 0 },
+                                            label = {
+                                                Text(
+                                                    if (billingSummary.unpaidInvoicesCount > 0) {
+                                                        "Tagihan & SPP (${billingSummary.unpaidInvoicesCount})"
+                                                    } else "Tagihan & SPP"
+                                                )
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("parent_finance_tab_billing")
+                                        )
+                                        FilterChip(
+                                            selected = financeSubTab == 1,
+                                            onClick = { financeSubTab = 1 },
+                                            label = {
+                                                Text(
+                                                    if (unreadLiaisonNotes.isNotEmpty()) {
+                                                        "Tabungan & Info (${unreadLiaisonNotes.size})"
+                                                    } else "Tabungan & Info"
+                                                )
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("parent_finance_tab_savings")
+                                        )
+                                    }
+                                }
+
+                                if (financeSubTab == 0) {
+                                    item {
+                                        val parentSchool = remember(selectedChild, session) {
+                                            SchoolTenant(
+                                                id = selectedChild.schoolId.ifBlank { session.schoolId },
+                                                schoolCode = selectedChild.schoolCode.ifBlank { session.schoolCode },
+                                                name = session.schoolName.ifBlank { "Portal Sekolah" }
+                                            )
+                                        }
+                                        ParentBillingTabContent(
+                                            student = selectedChild,
+                                            school = parentSchool,
+                                            billingConfig = billingConfig,
+                                            invoices = billingInvoices,
+                                            payments = billingPayments,
+                                            onPayInvoice = { inv -> activePayInvoice = inv },
+                                            onPreviewImage = { url -> previewImageUrl = url },
+                                            onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
+                                        )
+                                    }
+                                } else {
+                                item {
                                     Column(
                                         verticalArrangement = Arrangement.spacedBy(10.dp),
                                         modifier = Modifier.padding(horizontal = 16.dp)
@@ -1212,6 +1444,7 @@ fun ParentScreen(
                                             }
                                         }
                                     }
+                                }
                                 }
                             }
 
@@ -1421,10 +1654,83 @@ fun ParentScreen(
         )
     }
 
+    if (activePayInvoice != null && selectedChild != null) {
+        val targetInv = activePayInvoice!!
+        ParentPayBillSheet(
+            invoice = targetInv,
+            student = selectedChild,
+            config = billingConfig,
+            isSubmitting = isSubmittingBillingPay,
+            onDismiss = { if (!isSubmittingBillingPay) activePayInvoice = null },
+            onPreviewImage = { url -> previewImageUrl = url },
+            onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+            onSubmit = { amt, method, payNotes, proof ->
+                scope.launch {
+                    isSubmittingBillingPay = true
+                    repo.submitParentBillingPayment(
+                        invoice = targetInv,
+                        student = selectedChild,
+                        parentUid = session.userId,
+                        parentName = session.displayName.ifBlank { selectedChild.parentName },
+                        amount = amt,
+                        method = method,
+                        notes = payNotes,
+                        proofBytes = proof
+                    ).onSuccess {
+                        activePayInvoice = null
+                        loadChildDetails(selectedChild)
+                        snackbarHostState.showSnackbar("Pembayaran terkirim! Menunggu verifikasi guru/bendahara.")
+                    }.onFailure { err ->
+                        snackbarHostState.showSnackbar(err.message ?: "Gagal mengirim pembayaran.")
+                    }
+                    isSubmittingBillingPay = false
+                }
+            }
+        )
+    }
+
     if (!previewImageUrl.isNullOrBlank()) {
         LiaisonImagePreviewDialog(
             imageUrl = previewImageUrl!!,
             onDismiss = { previewImageUrl = null }
+        )
+    }
+
+    if (showPickupAlertDialog && activePickupCall != null && selectedChild != null) {
+        ParentPickupAlertDialog(
+            call = activePickupCall,
+            child = selectedChild,
+            defaultPickerName = session.displayName,
+            existingResponse = activePickupResponse,
+            isSubmitting = isSubmittingPickupResponse,
+            onDismiss = {
+                dismissedPickupCallIds = dismissedPickupCallIds + activePickupCall.id
+                showPickupAlertDialog = false
+            },
+            onRespond = { status, etaMins, picker, respNote ->
+                scope.launch {
+                    isSubmittingPickupResponse = true
+                    repo.submitParentPickupResponse(
+                        call = activePickupCall,
+                        student = selectedChild,
+                        parentUid = session.userId,
+                        parentName = session.displayName.ifBlank { selectedChild.parentName },
+                        pickerName = picker,
+                        status = status,
+                        etaMinutes = etaMins,
+                        note = respNote
+                    ).onSuccess { saved ->
+                        pickupResponses = (listOf(saved) + pickupResponses.filterNot {
+                            it.callId == saved.callId && it.studentId == saved.studentId
+                        })
+                        showPickupAlertDialog = false
+                        snackbarHostState.showSnackbar("Status jemput \"${status.label}\" terkirim ke Wali Kelas.")
+                    }.onFailure { err ->
+                        snackbarHostState.showSnackbar(err.message ?: "Gagal mengirim konfirmasi jemput.")
+                    }
+                    isSubmittingPickupResponse = false
+                }
+            }
         )
     }
 

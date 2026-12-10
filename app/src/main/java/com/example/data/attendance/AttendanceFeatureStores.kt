@@ -10,6 +10,10 @@ import com.example.data.model.CalendarNote
 import com.example.data.model.CalendarNoteCategory
 import com.example.data.model.LeaveRequestStatus
 import com.example.data.model.LiaisonNote
+import com.example.data.model.PickupCall
+import com.example.data.model.PickupPresetType
+import com.example.data.model.PickupResponse
+import com.example.data.model.PickupResponseStatus
 import com.example.data.model.Student
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
@@ -58,7 +62,10 @@ object AttendanceRulesStore {
             activeWeekdays = weekdays,
             excludeNationalHolidays = obj.optBoolean("excludeNationalHolidays", true),
             excludeSchoolHolidays = obj.optBoolean("excludeSchoolHolidays", true),
-            autoDailySessionEnabled = obj.optBoolean("autoDailySessionEnabled", true)
+            autoDailySessionEnabled = obj.optBoolean("autoDailySessionEnabled", true),
+            dismissalHour = obj.optInt("dismissalHour", 11).coerceIn(9, 17),
+            dismissalMinute = obj.optInt("dismissalMinute", 30).coerceIn(0, 59),
+            autoPickupReminderEnabled = obj.optBoolean("autoPickupReminderEnabled", false)
         )
     }
 
@@ -78,6 +85,9 @@ object AttendanceRulesStore {
             .put("excludeNationalHolidays", config.excludeNationalHolidays)
             .put("excludeSchoolHolidays", config.excludeSchoolHolidays)
             .put("autoDailySessionEnabled", config.autoDailySessionEnabled)
+            .put("dismissalHour", config.dismissalHour.coerceIn(9, 17))
+            .put("dismissalMinute", config.dismissalMinute.coerceIn(0, 59))
+            .put("autoPickupReminderEnabled", config.autoPickupReminderEnabled)
 
         context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -332,3 +342,199 @@ object StudentQrHelper {
         }
     }
 }
+
+/**
+ * Local fallback & notification deduplication store for School Pickup ("Jemput 10 Menit Lagi").
+ */
+object PickupLocalStore {
+    private const val PREFS_NAME = "portal_pickup_prefs"
+
+    private fun callsKey(scope: String) = "pickup_calls_${scope.ifBlank { "default" }}"
+    private fun responsesKey(scope: String) = "pickup_responses_${scope.ifBlank { "default" }}"
+    private fun notifiedCallsKey(scope: String) = "notified_pickup_calls_${scope.ifBlank { "default" }}"
+    private fun notifiedDoneKey(scope: String) = "notified_pickup_done_${scope.ifBlank { "default" }}"
+
+    fun loadCalls(context: Context, scope: String): List<PickupCall> {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(callsKey(scope), null) ?: return emptyList()
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                add(
+                    PickupCall(
+                        id = o.optString("id"),
+                        userId = o.optString("userId"),
+                        schoolId = o.optString("schoolId"),
+                        schoolCode = o.optString("schoolCode"),
+                        className = o.optString("className"),
+                        teacherName = o.optString("teacherName"),
+                        targetStudentId = o.optString("targetStudentId", "all_class"),
+                        targetStudentName = o.optString("targetStudentName", "Seluruh Kelas"),
+                        presetType = o.optString("presetType", PickupPresetType.TEN_MINUTES.name),
+                        minutesUntilPickup = o.optInt("minutesUntilPickup", 10),
+                        targetTimeMillis = o.optLong("targetTimeMillis", 0L),
+                        pickupLocation = o.optString("pickupLocation", "Gerbang Depan Sekolah"),
+                        note = o.optString("note"),
+                        isActive = o.optBoolean("isActive", true),
+                        closedAtMillis = o.optLong("closedAtMillis", 0L),
+                        createdAt = o.optLong("createdAt", 0L).takeIf { it > 0L }
+                    )
+                )
+            }
+        }.sortedByDescending { it.createdAt ?: 0L }
+    }
+
+    fun saveCalls(context: Context, scope: String, list: List<PickupCall>) {
+        val arr = JSONArray()
+        list.take(60).forEach { c ->
+            arr.put(
+                JSONObject()
+                    .put("id", c.id)
+                    .put("userId", c.userId)
+                    .put("schoolId", c.schoolId)
+                    .put("schoolCode", c.schoolCode)
+                    .put("className", c.className)
+                    .put("teacherName", c.teacherName)
+                    .put("targetStudentId", c.targetStudentId)
+                    .put("targetStudentName", c.targetStudentName)
+                    .put("presetType", c.presetType)
+                    .put("minutesUntilPickup", c.minutesUntilPickup)
+                    .put("targetTimeMillis", c.targetTimeMillis)
+                    .put("pickupLocation", c.pickupLocation)
+                    .put("note", c.note)
+                    .put("isActive", c.isActive)
+                    .put("closedAtMillis", c.closedAtMillis)
+                    .put("createdAt", c.createdAt ?: 0L)
+            )
+        }
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(callsKey(scope), arr.toString())
+            .apply()
+    }
+
+    fun loadResponses(context: Context, scope: String): List<PickupResponse> {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(responsesKey(scope), null) ?: return emptyList()
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                add(
+                    PickupResponse(
+                        id = o.optString("id"),
+                        callId = o.optString("callId"),
+                        userId = o.optString("userId"),
+                        teacherUserId = o.optString("teacherUserId"),
+                        schoolId = o.optString("schoolId"),
+                        schoolCode = o.optString("schoolCode"),
+                        studentId = o.optString("studentId"),
+                        studentName = o.optString("studentName"),
+                        parentName = o.optString("parentName"),
+                        pickerName = o.optString("pickerName"),
+                        status = o.optString("status", PickupResponseStatus.OTW.name),
+                        etaMinutes = o.optInt("etaMinutes", 10),
+                        note = o.optString("note"),
+                        pickedUpAtMillis = o.optLong("pickedUpAtMillis", 0L),
+                        verifiedByTeacher = o.optString("verifiedByTeacher"),
+                        createdAt = o.optLong("createdAt", 0L).takeIf { it > 0L }
+                    )
+                )
+            }
+        }.sortedByDescending { it.createdAt ?: 0L }
+    }
+
+    fun saveResponses(context: Context, scope: String, list: List<PickupResponse>) {
+        val arr = JSONArray()
+        list.take(200).forEach { r ->
+            arr.put(
+                JSONObject()
+                    .put("id", r.id)
+                    .put("callId", r.callId)
+                    .put("userId", r.userId)
+                    .put("teacherUserId", r.teacherUserId)
+                    .put("schoolId", r.schoolId)
+                    .put("schoolCode", r.schoolCode)
+                    .put("studentId", r.studentId)
+                    .put("studentName", r.studentName)
+                    .put("parentName", r.parentName)
+                    .put("pickerName", r.pickerName)
+                    .put("status", r.status)
+                    .put("etaMinutes", r.etaMinutes)
+                    .put("note", r.note)
+                    .put("pickedUpAtMillis", r.pickedUpAtMillis)
+                    .put("verifiedByTeacher", r.verifiedByTeacher)
+                    .put("createdAt", r.createdAt ?: 0L)
+            )
+        }
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(responsesKey(scope), arr.toString())
+            .apply()
+    }
+
+    fun hasNotifiedCall(context: Context, scope: String, callId: String): Boolean {
+        val set = context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getStringSet(notifiedCallsKey(scope), emptySet())
+            .orEmpty()
+        return callId in set
+    }
+
+    fun markCallNotified(context: Context, scope: String, callId: String) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val current = prefs.getStringSet(notifiedCallsKey(scope), emptySet()).orEmpty().toMutableSet()
+        current.add(callId)
+        val trimmed = if (current.size > 80) current.toList().takeLast(60).toSet() else current
+        prefs.edit().putStringSet(notifiedCallsKey(scope), trimmed).apply()
+    }
+
+    fun hasNotifiedDone(context: Context, scope: String, responseKey: String): Boolean {
+        val set = context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getStringSet(notifiedDoneKey(scope), emptySet())
+            .orEmpty()
+        return responseKey in set
+    }
+
+    fun markDoneNotified(context: Context, scope: String, responseKey: String) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val current = prefs.getStringSet(notifiedDoneKey(scope), emptySet()).orEmpty().toMutableSet()
+        current.add(responseKey)
+        val trimmed = if (current.size > 80) current.toList().takeLast(60).toSet() else current
+        prefs.edit().putStringSet(notifiedDoneKey(scope), trimmed).apply()
+    }
+
+    fun saveScheduledReminderMeta(
+        context: Context,
+        schoolName: String,
+        childName: String,
+        rules: AttendanceRulesConfig
+    ) {
+        val daysArr = JSONArray()
+        rules.activeWeekdays.sorted().forEach { daysArr.put(it) }
+        val payload = JSONObject()
+            .put("schoolName", schoolName)
+            .put("childName", childName)
+            .put("dismissalHour", rules.dismissalHour)
+            .put("dismissalMinute", rules.dismissalMinute)
+            .put("activeWeekdays", daysArr)
+            .put("enabled", rules.autoPickupReminderEnabled)
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString("scheduled_dismissal_meta", payload.toString())
+            .apply()
+    }
+
+    fun loadScheduledReminderMeta(context: Context): JSONObject? {
+        val raw = context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString("scheduled_dismissal_meta", null) ?: return null
+        return runCatching { JSONObject(raw) }.getOrNull()
+    }
+}
+

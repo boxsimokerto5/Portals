@@ -86,10 +86,12 @@ import com.example.data.model.Student
 import com.example.data.model.UiState
 import com.example.data.pocketbase.PocketBaseClient
 import com.example.ui.components.PortalModalBottomSheet
+import com.example.data.model.LiaisonCategory
 import com.example.data.model.NewsAudienceRole
 import com.example.data.model.SchoolTenant
 import com.example.ui.screens.AcademicsScreen
 import com.example.ui.screens.AcademicsTab
+import com.example.ui.screens.BillingScreen
 import com.example.ui.screens.CalendarScreen
 import com.example.ui.screens.ChatRoomScreen
 import com.example.ui.screens.ChatThreadsScreen
@@ -107,6 +109,7 @@ const val ROUTE_DASHBOARD = "dashboard"
 const val ROUTE_ACADEMICS = "academics"
 const val ROUTE_CALENDAR = "calendar"
 const val ROUTE_SAVINGS = "savings"
+const val ROUTE_BILLING = "billing"
 const val ROUTE_LIAISON = "liaison"
 const val ROUTE_CHAT = "chat"
 const val ROUTE_PROFILE = "profile"
@@ -153,6 +156,12 @@ fun TeacherPortalApp(
     val attendanceHistoryState by viewModel.attendanceHistory.collectAsStateWithLifecycle()
     val leaveRequests by viewModel.leaveRequests.collectAsStateWithLifecycle()
     val attendanceRules by viewModel.attendanceRules.collectAsStateWithLifecycle()
+    val billingConfig by viewModel.billingConfig.collectAsStateWithLifecycle()
+    val billingInvoicesState by viewModel.billingInvoices.collectAsStateWithLifecycle()
+    val billingPayments by viewModel.billingPayments.collectAsStateWithLifecycle()
+    val billingSummary by viewModel.billingSummary.collectAsStateWithLifecycle()
+    val pickupCalls by viewModel.pickupCalls.collectAsStateWithLifecycle()
+    val pickupResponses by viewModel.pickupResponses.collectAsStateWithLifecycle()
 
     var academicsTab by remember { mutableStateOf(AcademicsTab.ATTENDANCE) }
     var selectedStudentForDetail by remember { mutableStateOf<Student?>(null) }
@@ -172,6 +181,7 @@ fun TeacherPortalApp(
     val usesCustomHeader = currentRoute == ROUTE_DASHBOARD ||
         currentRoute == ROUTE_ACADEMICS ||
         currentRoute == ROUTE_SAVINGS ||
+        currentRoute == ROUTE_BILLING ||
         currentRoute == ROUTE_PROFILE ||
         currentRoute == ROUTE_LIAISON ||
         currentRoute == ROUTE_CALENDAR ||
@@ -456,6 +466,8 @@ fun TeacherPortalApp(
                                     },
                                     onNavigateCalendar = { navigateToTab(ROUTE_CALENDAR) },
                                     onNavigateSavings = { navigateToTab(ROUTE_SAVINGS) },
+                                    onNavigateBilling = { navigateToTab(ROUTE_BILLING) },
+                                    pendingBillingVerifyCount = billingSummary.pendingVerifyCount,
                                     onNavigateLiaison = { navigateToTab(ROUTE_LIAISON) },
                                     onNavigateChat = { navigateToTab(ROUTE_CHAT) },
                                     onNavigateNewsGallery = { navigateToTab(ROUTE_NEWS_GALLERY) },
@@ -540,6 +552,8 @@ fun TeacherPortalApp(
                                     calendarNotes = calNotes,
                                     leaveRequests = leaveRequests,
                                     attendanceRules = attendanceRules,
+                                    pickupCalls = pickupCalls,
+                                    pickupResponses = pickupResponses,
                                     isBusy = isBusy,
                                     onBack = { navigateToTab(ROUTE_DASHBOARD) },
                                     onMarkAttendance = { student, status ->
@@ -560,6 +574,15 @@ fun TeacherPortalApp(
                                     },
                                     onUpdateAttendanceRules = { config ->
                                         viewModel.updateAttendanceRules(config)
+                                    },
+                                    onSendPickupCall = { preset, mins, ids, label, loc, note ->
+                                        viewModel.sendPickupCall(preset, mins, ids, label, loc, note)
+                                    },
+                                    onClosePickupCall = { callId ->
+                                        viewModel.closePickupCall(callId)
+                                    },
+                                    onMarkStudentPickedUp = { call, st, picker ->
+                                        viewModel.markStudentPickedUp(call, st, picker)
                                     },
                                     onOpenStudentChat = { openStudentChat(it) },
                                     onSendLiaisonReminder = { st, msg ->
@@ -595,6 +618,70 @@ fun TeacherPortalApp(
                                     },
                                     onDeleteSavings = { tx ->
                                         viewModel.deleteSavingsTransaction(tx)
+                                    }
+                                )
+                            }
+
+                            composable(ROUTE_BILLING) {
+                                val currentSession = pbClient.session.value
+                                val schoolTenant = remember(profile, currentSession) {
+                                    SchoolTenant(
+                                        id = profile?.schoolId?.ifBlank { currentSession?.schoolId.orEmpty() } ?: currentSession?.schoolId.orEmpty(),
+                                        schoolCode = profile?.schoolCode?.ifBlank { currentSession?.schoolCode.orEmpty() } ?: currentSession?.schoolCode.orEmpty(),
+                                        name = profile?.schoolName ?: currentSession?.schoolName?.ifBlank { "SDN Nusantara 01" } ?: "SDN Nusantara 01",
+                                        principalName = profile?.displayName.orEmpty()
+                                    )
+                                }
+                                BillingScreen(
+                                    school = schoolTenant,
+                                    className = profile?.className ?: "Kelas 5A",
+                                    teacherName = profile?.displayName ?: "Wali Kelas",
+                                    studentsState = studentsState,
+                                    invoicesState = billingInvoicesState,
+                                    payments = billingPayments,
+                                    config = billingConfig,
+                                    summary = billingSummary,
+                                    onBack = { navigateToTab(ROUTE_DASHBOARD) },
+                                    onCreateInvoices = { target, cat, title, period, due, amt, discMap, allowInst, notes, skipExisting ->
+                                        viewModel.createBillingInvoices(
+                                            targetStudents = target,
+                                            category = cat,
+                                            title = title,
+                                            periodKey = period,
+                                            dueDateKey = due,
+                                            amount = amt,
+                                            discountByStudentId = discMap,
+                                            allowInstallment = allowInst,
+                                            notes = notes,
+                                            skipExistingSamePeriodSpp = skipExisting
+                                        )
+                                    },
+                                    onRecordPayment = { inv, st, amt, method, payer, notes ->
+                                        viewModel.recordBillingPayment(inv, st, amt, method, payer, notes)
+                                    },
+                                    onVerifyPayment = { pay, inv ->
+                                        viewModel.verifyBillingPayment(pay, inv)
+                                    },
+                                    onRejectPayment = { pay, reason ->
+                                        viewModel.rejectBillingPayment(pay, reason)
+                                    },
+                                    onDeleteInvoice = { id ->
+                                        viewModel.deleteBillingInvoice(id)
+                                    },
+                                    onSaveConfig = { bank, acc, holder, sppAmt, tariffs, tmpl, qris ->
+                                        viewModel.saveBillingConfig(bank, acc, holder, sppAmt, tariffs, tmpl, qris)
+                                    },
+                                    onSendLiaisonReminder = { st, title, body ->
+                                        viewModel.addLiaisonNote(
+                                            studentId = st.id,
+                                            studentName = st.name,
+                                            category = LiaisonCategory.PERHATIAN,
+                                            title = title,
+                                            content = body
+                                        )
+                                    },
+                                    onShowMessage = { msg ->
+                                        scope.launch { snackbarHostState.showSnackbar(msg) }
                                     }
                                 )
                             }

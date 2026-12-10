@@ -652,11 +652,14 @@ fun AttendanceRulesSheet(
     var excludeNatHolidays by remember(currentConfig) { mutableStateOf(currentConfig.excludeNationalHolidays) }
     var excludeSchoolHolidays by remember(currentConfig) { mutableStateOf(currentConfig.excludeSchoolHolidays) }
     var autoDailySession by remember(currentConfig) { mutableStateOf(currentConfig.autoDailySessionEnabled) }
+    var dismissalHour by remember(currentConfig) { mutableIntStateOf(currentConfig.dismissalHour) }
+    var dismissalMinute by remember(currentConfig) { mutableIntStateOf(currentConfig.dismissalMinute) }
+    var autoPickupReminder by remember(currentConfig) { mutableStateOf(currentConfig.autoPickupReminderEnabled) }
 
     PortalModalBottomSheet(
         onDismiss = onDismiss,
         title = "Aturan Jam & Hari Efektif",
-        subtitle = "Atur batas jam masuk untuk deteksi terlambat & hari sekolah aktif"
+        subtitle = "Atur jam masuk, jam pulang & pengingat jemput otomatis"
     ) {
         Card(
             shape = RoundedCornerShape(16.dp),
@@ -772,6 +775,90 @@ fun AttendanceRulesSheet(
             }
         }
 
+        // Jam Pulang Sekolah & Pengingat Jemput Otomatis 10 Menit Sebelumnya
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFFECFDF5)),
+            border = BorderStroke(1.dp, Color(0xFFA7F3D0)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(14.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Jam Pulang Sekolah",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF065F46)
+                    )
+                    Text(
+                        text = String.format(java.util.Locale.US, "%02d:%02d", dismissalHour, dismissalMinute),
+                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = JetBrainsMonoFamily),
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFF065F46)
+                    )
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                ) {
+                    listOf(10 to 30, 11 to 0, 11 to 30, 12 to 0, 12 to 30, 13 to 30, 14 to 30).forEach { (h, m) ->
+                        val selected = dismissalHour == h && dismissalMinute == m
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                dismissalHour = h
+                                dismissalMinute = m
+                            },
+                            label = { Text(String.format(java.util.Locale.US, "%02d:%02d", h, m)) }
+                        )
+                    }
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val total = (dismissalHour * 60 + dismissalMinute - 5).coerceAtLeast(9 * 60)
+                            dismissalHour = total / 60
+                            dismissalMinute = total % 60
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                    ) { Text("-5 Menit") }
+                    OutlinedButton(
+                        onClick = {
+                            val total = (dismissalHour * 60 + dismissalMinute + 5).coerceAtMost(17 * 60 + 55)
+                            dismissalHour = total / 60
+                            dismissalMinute = total % 60
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                    ) { Text("+5 Menit") }
+                }
+
+                val remTotal = (dismissalHour * 60 + dismissalMinute - 10).coerceAtLeast(0)
+                val remClock = String.format(java.util.Locale.US, "%02d:%02d", remTotal / 60, remTotal % 60)
+                RuleToggleRow(
+                    title = "Pengingat Jemput 10 Menit Sebelum Pulang",
+                    subtitle = "HP Orang Tua otomatis berbunyi setiap hari sekolah aktif pukul $remClock",
+                    checked = autoPickupReminder,
+                    onCheckedChange = { autoPickupReminder = it }
+                )
+            }
+        }
+
         Surface(
             shape = RoundedCornerShape(14.dp),
             color = Color(0xFFF8FAFC),
@@ -825,7 +912,10 @@ fun AttendanceRulesSheet(
                             activeWeekdays = activeWeekdays,
                             excludeNationalHolidays = excludeNatHolidays,
                             excludeSchoolHolidays = excludeSchoolHolidays,
-                            autoDailySessionEnabled = autoDailySession
+                            autoDailySessionEnabled = autoDailySession,
+                            dismissalHour = dismissalHour,
+                            dismissalMinute = dismissalMinute,
+                            autoPickupReminderEnabled = autoPickupReminder
                         )
                     )
                 },

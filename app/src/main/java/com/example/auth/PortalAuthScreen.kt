@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,7 +30,6 @@ import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.Apartment
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.LocationCity
 import androidx.compose.material.icons.filled.Lock
@@ -42,6 +39,7 @@ import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -54,7 +52,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -83,24 +80,18 @@ import com.example.data.pocketbase.PocketBaseClient
 import com.example.data.pocketbase.PocketBaseSession
 import com.example.ui.components.DatabaseSyncBottomSheet
 import com.example.ui.components.PortalModalBottomSheet
-import com.example.ui.theme.EmeraldBright
 import com.example.ui.theme.JetBrainsMonoFamily
-import com.example.ui.theme.StarPillBg
-import com.example.ui.theme.StarPillText
 import com.example.ui.theme.StatusAlpha
 import com.example.ui.theme.StatusAlphaBg
 import com.example.ui.theme.StatusHadir
 import com.example.ui.theme.StatusHadirBg
-import com.example.ui.theme.StatusIzin
-import com.example.ui.theme.StatusIzinBg
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PortalAuthScreen(
     pbClient: PocketBaseClient,
     onLoginSuccess: (PocketBaseSession) -> Unit,
-    onEnterLocalPreview: () -> Unit
+    @Suppress("UNUSED_PARAMETER") onEnterLocalPreview: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     var identity by remember { mutableStateOf("") }
@@ -112,11 +103,16 @@ fun PortalAuthScreen(
     var showRegisterSchoolSheet by remember { mutableStateOf(false) }
     var showDatabaseSyncSheet by remember { mutableStateOf(false) }
 
+    val warmCreamBg = Color(0xFFFDFCFB)
+    val heroStart = Color(0xFF047857)
+    val heroMid = Color(0xFF0F766E)
+    val heroEnd = Color(0xFFB45309)
+
     Scaffold { innerPadding ->
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
+                .background(warmCreamBg)
                 .padding(bottom = innerPadding.calculateBottomPadding())
         ) {
             Column(
@@ -125,21 +121,22 @@ fun PortalAuthScreen(
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
             ) {
-                // Hero Gradient Banner
+                // Hero Gradient Banner (matching Teacher Dashboard Emerald-to-Amber)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(280.dp)
+                        .height(258.dp)
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(
-                                Brush.verticalGradient(
-                                    0.0f to Color(0xFF006629),
-                                    0.55f to MaterialTheme.colorScheme.primary,
-                                    0.86f to EmeraldBright.copy(alpha = 0.55f),
-                                    1.0f to MaterialTheme.colorScheme.background
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        heroStart,
+                                        heroMid,
+                                        heroEnd
+                                    )
                                 )
                             )
                     )
@@ -149,8 +146,17 @@ fun PortalAuthScreen(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxSize()
-                            .alpha(0.16f)
+                            .alpha(0.14f)
                     )
+
+                    Surface(
+                        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                        color = warmCreamBg,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(26.dp)
+                    ) {}
 
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -158,38 +164,12 @@ fun PortalAuthScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .statusBarsPadding()
-                            .padding(horizontal = 20.dp, vertical = 18.dp)
+                            .padding(horizontal = 20.dp, vertical = 20.dp)
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(50),
-                            color = Color(0xFF052E16).copy(alpha = 0.55f),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f))
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Dns,
-                                    contentDescription = null,
-                                    tint = Color(0xFF86EFAC),
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = pbClient.baseUrl.removePrefix("https://"),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        Surface(
                             shape = CircleShape,
-                            color = Color.White,
-                            border = BorderStroke(3.dp, Color(0xFFBBF7D0)),
+                            color = Color.White.copy(alpha = 0.96f),
+                            border = BorderStroke(2.5.dp, Color(0xFFFDE68A)),
                             shadowElevation = 6.dp,
                             modifier = Modifier.size(84.dp)
                         ) {
@@ -204,7 +184,10 @@ fun PortalAuthScreen(
                             )
                         }
 
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
                             Text(
                                 text = "Portal Sekolah Indonesia",
                                 style = MaterialTheme.typography.headlineSmall,
@@ -213,9 +196,10 @@ fun PortalAuthScreen(
                                 textAlign = TextAlign.Center
                             )
                             Text(
-                                text = "Satu sistem multi-tenant untuk Sekolah, Guru & Wali Murid",
+                                text = "Satu sistem terpadu untuk Sekolah, Guru & Wali Murid",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFD1FAE5),
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFFDE68A),
                                 textAlign = TextAlign.Center
                             )
                         }
@@ -228,15 +212,15 @@ fun PortalAuthScreen(
                     modifier = Modifier
                         .widthIn(max = 520.dp)
                         .fillMaxWidth()
-                        .offset(y = (-28).dp)
+                        .offset(y = (-24).dp)
                         .padding(horizontal = 16.dp)
                         .navigationBarsPadding()
                 ) {
                     Card(
                         shape = RoundedCornerShape(24.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        border = BorderStroke(1.dp, Color(0xFFE6ECE8)),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -248,30 +232,20 @@ fun PortalAuthScreen(
                                     text = "Masuk ke Akun Anda",
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = Color(0xFF0F172A)
                                 )
                                 Text(
-                                    text = "Gunakan akun Superadmin, Admin Sekolah, Guru, atau Orang Tua.",
+                                    text = "Masuk menggunakan akun resmi dari sekolah Anda.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = Color(0xFF64748B)
                                 )
-                            }
-
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                RoleBadgePill("Superadmin", StarPillBg, StarPillText)
-                                RoleBadgePill("Admin Sekolah", StatusIzinBg, StatusIzin)
-                                RoleBadgePill("Guru", StatusHadirBg, StatusHadir)
-                                RoleBadgePill("Orang Tua", Color(0xFFEFF6FF), Color(0xFF1D4ED8))
                             }
 
                             OutlinedTextField(
                                 value = identity,
                                 onValueChange = { identity = it; errorMessage = null },
                                 label = { Text("Username atau Email") },
-                                placeholder = { Text("superadmin / guru.nama.1 / email") },
+                                placeholder = { Text("Masukkan username atau email") },
                                 leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(
@@ -332,13 +306,17 @@ fun PortalAuthScreen(
                                         pbClient.signInWithPassword(identity, password)
                                             .onSuccess { session -> onLoginSuccess(session) }
                                             .onFailure { err ->
-                                                errorMessage = err.message ?: "Gagal masuk ke PocketBase."
+                                                errorMessage = err.message ?: "Gagal masuk ke portal."
                                             }
                                         isLoading = false
                                     }
                                 },
                                 enabled = !isLoading && identity.isNotBlank() && password.isNotBlank(),
                                 shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = heroStart,
+                                    contentColor = Color.White
+                                ),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 52.dp)
@@ -346,7 +324,7 @@ fun PortalAuthScreen(
                             ) {
                                 if (isLoading) {
                                     CircularProgressIndicator(
-                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        color = Color.White,
                                         strokeWidth = 2.dp,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -372,7 +350,7 @@ fun PortalAuthScreen(
                                 Text(
                                     text = "Pendaftaran Sekolah",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = Color(0xFF64748B)
                                 )
                                 HorizontalDivider(modifier = Modifier.weight(1f))
                             }
@@ -381,7 +359,8 @@ fun PortalAuthScreen(
                                 onClick = { showRegisterSchoolSheet = true },
                                 enabled = !isLoading,
                                 shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
+                                border = BorderStroke(1.5.dp, heroStart),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = heroStart),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 52.dp)
@@ -403,11 +382,11 @@ fun PortalAuthScreen(
                         }
                     }
 
-                    // Role Info Helper Card
+                    // Helper Card
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = StatusHadirBg.copy(alpha = 0.6f),
-                        border = BorderStroke(1.dp, StatusHadir.copy(alpha = 0.25f)),
+                        color = Color(0xFFECFDF5),
+                        border = BorderStroke(1.dp, Color(0xFFA7F3D0)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -418,7 +397,7 @@ fun PortalAuthScreen(
                             Icon(
                                 imageVector = Icons.Filled.VerifiedUser,
                                 contentDescription = null,
-                                tint = StatusHadir,
+                                tint = heroStart,
                                 modifier = Modifier.size(20.dp)
                             )
                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -426,12 +405,12 @@ fun PortalAuthScreen(
                                     text = "Alur Pengajuan Sekolah & Akun",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = Color(0xFF0F172A)
                                 )
                                 Text(
-                                    text = "Sekolah mengajukan pendaftaran lewat tombol di atas, melakukan screenshot bukti & konfirmasi ke WA Superadmin (085755735676), lalu akun Admin Sekolah dibuat otomatis setelah disetujui.",
+                                    text = "Sekolah mengajukan pendaftaran lewat tombol di atas, melakukan screenshot bukti & konfirmasi ke WA Pengelola Layanan (085755735676), lalu akun Admin Sekolah dibuat otomatis setelah disetujui.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = Color(0xFF334155)
                                 )
                             }
                         }
@@ -454,44 +433,28 @@ fun PortalAuthScreen(
                         }
                     }
 
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
+                    OutlinedButton(
+                        onClick = { showDatabaseSyncSheet = true },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF334155)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("login_codebase_sync_button")
                     ) {
-                        OutlinedButton(
-                            onClick = { showDatabaseSyncSheet = true },
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("login_codebase_sync_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Code,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Setup Database",
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        TextButton(
-                            onClick = onEnterLocalPreview,
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("login_local_preview_button")
-                        ) {
-                            Text(
-                                text = "Pratinjau Guru",
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Filled.Code,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Setup Database",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -516,22 +479,6 @@ fun PortalAuthScreen(
                 val total = report.createdCollections.size + report.updatedCollections.size
                 infoBannerMessage = "Sinkronisasi Codebase selesai ($total tabel). ${report.superadminAccountNote}"
             }
-        )
-    }
-}
-
-@Composable
-private fun RoleBadgePill(text: String, bg: Color, fg: Color) {
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = bg
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = fg,
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
         )
     }
 }

@@ -89,7 +89,12 @@ import com.example.data.model.AttendanceRulesConfig
 import com.example.data.model.AttendanceStatus
 import com.example.data.model.CalendarNote
 import com.example.data.model.GradeRecord
+import androidx.compose.material.icons.filled.NotificationsActive
 import com.example.data.model.LeaveRequestStatus
+import com.example.data.model.PickupCall
+import com.example.data.model.PickupPresetType
+import com.example.data.model.PickupResponse
+import com.example.data.model.PickupResponseStatus
 import com.example.data.model.QrScanCheckInResult
 import com.example.data.model.SchoolSubject
 import com.example.data.model.SchoolTenant
@@ -122,7 +127,8 @@ private enum class AttendanceActiveSheet {
     ALERT_MONITOR,
     STUDENT_HISTORY,
     PRINT_QR_CARDS,
-    RULES_CONFIG
+    RULES_CONFIG,
+    PICKUP_CENTER
 }
 
 @Composable
@@ -140,6 +146,8 @@ fun AcademicsScreen(
     calendarNotes: List<CalendarNote> = emptyList(),
     leaveRequests: List<AttendanceLeaveRequest> = emptyList(),
     attendanceRules: AttendanceRulesConfig = AttendanceRulesConfig(),
+    pickupCalls: List<PickupCall> = emptyList(),
+    pickupResponses: List<PickupResponse> = emptyList(),
     isBusy: Boolean,
     onBack: () -> Unit = {},
     onMarkAttendance: (Student, AttendanceStatus) -> Unit,
@@ -149,6 +157,9 @@ fun AcademicsScreen(
     onRejectLeaveRequest: (AttendanceLeaveRequest, String) -> Unit,
     onCreateManualLeave: (Student, AttendanceStatus, String, String) -> Unit,
     onUpdateAttendanceRules: (AttendanceRulesConfig) -> Unit,
+    onSendPickupCall: (PickupPresetType, Int, List<String>, String, String, String) -> Unit = { _, _, _, _, _, _ -> },
+    onClosePickupCall: (String) -> Unit = {},
+    onMarkStudentPickedUp: (PickupCall, Student, String) -> Unit = { _, _, _ -> },
     onOpenStudentChat: (Student) -> Unit,
     onSendLiaisonReminder: (Student, String) -> Unit,
     onShowMessage: (String) -> Unit,
@@ -410,10 +421,23 @@ fun AcademicsScreen(
                 attendanceHistory = attendanceHistory,
                 leaveRequests = leaveRequests,
                 rules = attendanceRules,
+                pickupCalls = pickupCalls,
+                pickupResponses = pickupResponses,
                 isEffectiveDay = isEffectiveDay,
                 nonEffectiveReason = nonEffectiveReason,
                 isBusy = isBusy,
                 onMarkAllPresent = onMarkAllPresent,
+                onQuickPickupTenMinutes = {
+                    onSendPickupCall(
+                        PickupPresetType.TEN_MINUTES,
+                        10,
+                        emptyList(),
+                        "Seluruh $className",
+                        "Gerbang Depan Sekolah",
+                        ""
+                    )
+                    activeAttendanceSheet = AttendanceActiveSheet.PICKUP_CENTER
+                },
                 onOpenMenu = { activeAttendanceSheet = it }
             )
         } else {
@@ -520,6 +544,23 @@ fun AcademicsScreen(
             )
         }
 
+        AttendanceActiveSheet.PICKUP_CENTER -> {
+            TeacherPickupSheet(
+                schoolName = schoolName,
+                className = className,
+                teacherName = profile?.displayName ?: "Wali Kelas",
+                students = students,
+                pickupCalls = pickupCalls,
+                pickupResponses = pickupResponses,
+                isBusy = isBusy,
+                onDismiss = { activeAttendanceSheet = null },
+                onSendPickupCall = onSendPickupCall,
+                onClosePickupCall = onClosePickupCall,
+                onMarkStudentPickedUp = onMarkStudentPickedUp,
+                onShowMessage = onShowMessage
+            )
+        }
+
         null -> Unit
     }
 
@@ -543,10 +584,13 @@ private fun AttendanceHubContent(
     attendanceHistory: List<AttendanceRecord>,
     leaveRequests: List<AttendanceLeaveRequest>,
     rules: AttendanceRulesConfig,
+    pickupCalls: List<PickupCall>,
+    pickupResponses: List<PickupResponse>,
     isEffectiveDay: Boolean,
     nonEffectiveReason: String?,
     isBusy: Boolean,
     onMarkAllPresent: () -> Unit,
+    onQuickPickupTenMinutes: () -> Unit,
     onOpenMenu: (AttendanceActiveSheet) -> Unit
 ) {
     val hadirCount = students.count { it.attendanceToday == AttendanceStatus.HADIR.name }
@@ -851,7 +895,7 @@ private fun AttendanceHubContent(
                     )
                     AttendanceSubMenuCard(
                         title = "Aturan & Hari Efektif",
-                        subtitle = "Jam Masuk & Libur",
+                        subtitle = "Masuk ${rules.formattedCutoffTime()} • Pulang ${rules.formattedDismissalTime()}",
                         badgeText = "${rules.activeWeekdays.size} Hari Aktif",
                         imageRes = R.drawable.img_aturan_jam_1796837064035,
                         cardBg = Color(0xFFFFF7ED),
@@ -863,6 +907,125 @@ private fun AttendanceHubContent(
                             .weight(1f)
                             .testTag("att_menu_rules")
                     )
+                }
+
+                // Featured Full-Width Card: Panggil Jemput & Notifikasi "Jemput 10 Menit Lagi"
+                val activeCall = pickupCalls.firstOrNull { it.isActive }
+                val activeGateCount = if (activeCall != null) {
+                    pickupResponses.count {
+                        it.callId == activeCall.id && it.status == PickupResponseStatus.ARRIVED_GATE.name
+                    }
+                } else 0
+                val activeOtwCount = if (activeCall != null) {
+                    pickupResponses.count {
+                        it.callId == activeCall.id && it.status == PickupResponseStatus.OTW.name
+                    }
+                } else 0
+
+                Card(
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (activeCall != null) Color(0xFFFFFBEB) else Color(0xFFECFDF5)
+                    ),
+                    border = BorderStroke(
+                        1.4.dp,
+                        if (activeCall != null) Color(0xFFF59E0B) else Color(0xFFA7F3D0)
+                    ),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                    onClick = { onOpenMenu(AttendanceActiveSheet.PICKUP_CENTER) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("att_menu_pickup")
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(14.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.White,
+                                shadowElevation = 2.dp,
+                                modifier = Modifier.size(62.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Image(
+                                        painter = painterResource(id = R.drawable.img_menu_jemput_1796874343721),
+                                        contentDescription = "Panggil Jemput Orang Tua",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.size(50.dp)
+                                    )
+                                }
+                            }
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "Panggil Jemput Anak",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = if (activeCall != null) Color(0xFF78350F) else Color(0xFF065F46),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Text(
+                                    text = if (activeCall != null) {
+                                        "Sesi aktif • $activeGateCount di gerbang, $activeOtwCount OTW • Ketuk untuk pantau"
+                                    } else {
+                                        "Kirim notifikasi prioritas tinggi ke Orang Tua saat jam pulang (${rules.formattedDismissalTime()})"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (activeCall != null) Color(0xFF92400E) else Color(0xFF047857)
+                                )
+                            }
+                        }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Button(
+                                onClick = onQuickPickupTenMinutes,
+                                enabled = !isBusy,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFFD97706),
+                                    contentColor = Color.White
+                                ),
+                                modifier = Modifier
+                                    .weight(1.3f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("att_quick_pickup_10m_btn")
+                            ) {
+                                Icon(Icons.Filled.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Jemput 10 Menit Lagi", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            OutlinedButton(
+                                onClick = { onOpenMenu(AttendanceActiveSheet.PICKUP_CENTER) },
+                                border = BorderStroke(1.dp, Color(0xFF047857)),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF047857)),
+                                modifier = Modifier
+                                    .weight(0.9f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("att_open_pickup_queue_btn")
+                            ) {
+                                Text(
+                                    text = if (activeCall != null) "Antrean" else "Atur Lokasi",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

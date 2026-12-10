@@ -6,7 +6,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.attendance.AttendanceLeaveStore
 import com.example.data.attendance.AttendanceRulesStore
+import com.example.data.attendance.PickupLocalStore
 import com.example.data.attendance.StudentQrHelper
+import com.example.data.billing.BillingFeatureHelpers
 import com.example.data.export.SchoolSubjectsStore
 import com.example.data.liaison.LiaisonFeatureHelpers
 import com.example.data.model.AttendanceLeaveRequest
@@ -14,6 +16,14 @@ import com.example.data.model.AttendanceRecord
 import com.example.data.model.AttendanceRulesConfig
 import com.example.data.model.AttendanceStatus
 import com.example.data.model.BannerThemeStyle
+import com.example.data.model.BillingCategory
+import com.example.data.model.BillingInvoice
+import com.example.data.model.BillingPayment
+import com.example.data.model.BillingPaymentMethod
+import com.example.data.model.BillingPaymentStatus
+import com.example.data.model.BillingStatus
+import com.example.data.model.BillingSummary
+import com.example.data.model.BillingTariffPreset
 import com.example.data.model.CalendarNote
 import com.example.data.model.CalendarNoteCategory
 import com.example.data.model.ChatMessage
@@ -25,9 +35,14 @@ import com.example.data.model.LiaisonAckRecord
 import com.example.data.model.LiaisonCategory
 import com.example.data.model.LiaisonNote
 import com.example.data.model.LiaisonReply
+import com.example.data.model.PickupCall
+import com.example.data.model.PickupPresetType
+import com.example.data.model.PickupResponse
+import com.example.data.model.PickupResponseStatus
 import com.example.data.model.QrScanCheckInResult
 import com.example.data.model.SavingsTransaction
 import com.example.data.model.SavingsTxType
+import com.example.data.model.SchoolBillingConfig
 import com.example.data.model.SchoolInfoBanner
 import com.example.data.model.SchoolSubject
 import com.example.data.model.Student
@@ -124,6 +139,15 @@ class TeacherPortalViewModel(
     private val localCalendarNotes = MutableStateFlow(createInitialLocalCalendarNotes())
     private val localChatThreads = MutableStateFlow(createInitialLocalChatThreads())
     private val localMessagesByThread = MutableStateFlow(createInitialLocalMessages())
+    private val localBillingConfig = MutableStateFlow(createInitialLocalBillingConfig())
+    private val localBillingInvoices = MutableStateFlow(createInitialLocalBillingInvoices())
+    private val localBillingPayments = MutableStateFlow(createInitialLocalBillingPayments())
+    private val localPickupCalls = MutableStateFlow<List<PickupCall>>(
+        appContext?.let { PickupLocalStore.loadCalls(it, "local_preview") }.orEmpty()
+    )
+    private val localPickupResponses = MutableStateFlow<List<PickupResponse>>(
+        appContext?.let { PickupLocalStore.loadResponses(it, "local_preview") }.orEmpty()
+    )
     private val _defaultBanners = MutableStateFlow(createDefaultSchoolBanners())
     private val defaultSchoolSubjects = SchoolSubjectsStore.fallbackDefaultSubjects()
 
@@ -249,6 +273,54 @@ class TeacherPortalViewModel(
         } else {
             localSavings.map { UiState.Success(it) }
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(localSavings.value))
+        }
+
+    val billingConfig: StateFlow<SchoolBillingConfig> =
+        if (isCloudMode && repository != null) {
+            repository.observeBillingConfig()
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), localBillingConfig.value)
+        } else {
+            localBillingConfig.asStateFlow()
+        }
+
+    val billingInvoices: StateFlow<UiState<List<BillingInvoice>>> =
+        if (isCloudMode && repository != null && currentUserId != null) {
+            repository.observeBillingInvoices(currentUserId).toUiState("Gagal memuat daftar tagihan")
+        } else {
+            localBillingInvoices.map { UiState.Success(it) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(localBillingInvoices.value))
+        }
+
+    val billingPayments: StateFlow<List<BillingPayment>> =
+        if (isCloudMode && repository != null && currentUserId != null) {
+            repository.observeBillingPayments(currentUserId)
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+        } else {
+            localBillingPayments.asStateFlow()
+        }
+
+    val billingSummary: StateFlow<BillingSummary> = combine(
+        billingInvoices,
+        billingPayments
+    ) { invState, payList ->
+        val invList = (invState as? UiState.Success)?.data.orEmpty()
+        BillingFeatureHelpers.computeBillingSummary(invList, payList)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), BillingSummary())
+
+    val pickupCalls: StateFlow<List<PickupCall>> =
+        if (isCloudMode && repository != null && currentUserId != null) {
+            repository.observePickupCalls(currentUserId)
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+        } else {
+            localPickupCalls.asStateFlow()
+        }
+
+    val pickupResponses: StateFlow<List<PickupResponse>> =
+        if (isCloudMode && repository != null && currentUserId != null) {
+            repository.observePickupResponses(currentUserId)
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+        } else {
+            localPickupResponses.asStateFlow()
         }
 
     val liaisonNotes: StateFlow<UiState<List<LiaisonNote>>> =
@@ -712,6 +784,139 @@ class TeacherPortalViewModel(
         }
     }
 
+    fun sendPickupCall(
+        preset: PickupPresetType,
+        minutesUntilPickup: Int,
+        targetStudentIds: List<String>,
+        targetLabel: String,
+        pickupLocation: String,
+        note: String
+    ) {
+        val safeMinutes = minutesUntilPickup.coerceIn(0, 180)
+        val profile = (teacherProfile.value as? UiState.Success)?.data
+        val teacherName = profile?.displayName?.ifBlank { null } ?: initialDisplayName
+        val className = profile?.className?.ifBlank { null } ?: "Kelas"
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                _isBusy.value = true
+                repository.sendPickupCall(
+                    preset = preset,
+                    minutesUntilPickup = safeMinutes,
+                    targetStudentIds = targetStudentIds,
+                    targetLabel = targetLabel,
+                    pickupLocation = pickupLocation,
+                    note = note
+                ).onSuccess { (_, cloudSaved) ->
+                    val label = if (safeMinutes == 0) "Pulang Sekarang" else "Jemput $safeMinutes Menit Lagi"
+                    _feedbackMessage.tryEmit(
+                        if (cloudSaved) "Panggilan \"$label\" terkirim ke perangkat Orang Tua."
+                        else "Panggilan \"$label\" aktif di mode lokal (PocketBase belum sinkron)."
+                    )
+                }.onFailure { err ->
+                    _feedbackMessage.tryEmit(err.message ?: "Gagal mengirim panggilan jemput.")
+                }
+                _isBusy.value = false
+            }
+        } else {
+            val now = System.currentTimeMillis()
+            val targetIdsStr = if (targetStudentIds.isEmpty()) "all_class" else targetStudentIds.joinToString(",")
+            val safeLabel = targetLabel.ifBlank { if (targetIdsStr == "all_class") "Seluruh $className" else "Siswa Terpilih" }
+            val newCall = PickupCall(
+                id = "local_pcall_${UUID.randomUUID().toString().take(8)}",
+                userId = "local_teacher",
+                schoolId = "local_school",
+                schoolCode = "SDN-NUSANTARA-01",
+                className = className,
+                teacherName = teacherName,
+                targetStudentId = targetIdsStr,
+                targetStudentName = safeLabel,
+                presetType = preset.name,
+                minutesUntilPickup = safeMinutes,
+                targetTimeMillis = now + safeMinutes * 60_000L,
+                pickupLocation = pickupLocation.trim().ifBlank { "Gerbang Depan Sekolah" },
+                note = note.trim(),
+                isActive = true,
+                createdAt = now
+            )
+            localPickupCalls.update { list ->
+                val updated = listOf(newCall) + list
+                appContext?.let { ctx -> PickupLocalStore.saveCalls(ctx, "local_preview", updated) }
+                updated
+            }
+            _feedbackMessage.tryEmit("Panggilan jemput \"$safeLabel\" (${preset.shortBadge}) aktif.")
+        }
+    }
+
+    fun closePickupCall(callId: String) {
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                _isBusy.value = true
+                repository.closePickupCall(callId)
+                    .onSuccess { _feedbackMessage.tryEmit("Sesi panggilan jemput ditutup.") }
+                    .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal menutup sesi jemput.") }
+                _isBusy.value = false
+            }
+        } else {
+            val now = System.currentTimeMillis()
+            localPickupCalls.update { list ->
+                val updated = list.map { if (it.id == callId) it.copy(isActive = false, closedAtMillis = now) else it }
+                appContext?.let { ctx -> PickupLocalStore.saveCalls(ctx, "local_preview", updated) }
+                updated
+            }
+            _feedbackMessage.tryEmit("Sesi panggilan jemput ditutup.")
+        }
+    }
+
+    fun markStudentPickedUp(
+        call: PickupCall,
+        student: Student,
+        pickerName: String
+    ) {
+        val profile = (teacherProfile.value as? UiState.Success)?.data
+        val teacherName = profile?.displayName?.ifBlank { null } ?: initialDisplayName
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                _isBusy.value = true
+                repository.markStudentPickedUp(call, student, pickerName, teacherName)
+                    .onSuccess { resp ->
+                        _feedbackMessage.tryEmit("${student.name} ditandai sudah dijemput (${resp.pickerName}).")
+                    }
+                    .onFailure { err ->
+                        _feedbackMessage.tryEmit(err.message ?: "Gagal mencatat serah terima anak.")
+                    }
+                _isBusy.value = false
+            }
+        } else {
+            val now = System.currentTimeMillis()
+            val cleanPicker = pickerName.trim().ifBlank { student.parentName.ifBlank { "Orang Tua / Wali" } }
+            val resp = PickupResponse(
+                id = "local_presp_${UUID.randomUUID().toString().take(8)}",
+                callId = call.id,
+                userId = "local_teacher",
+                teacherUserId = "local_teacher",
+                schoolId = "local_school",
+                schoolCode = "SDN-NUSANTARA-01",
+                studentId = student.id,
+                studentName = student.name,
+                parentName = student.parentName,
+                pickerName = cleanPicker,
+                status = PickupResponseStatus.PICKED_UP.name,
+                etaMinutes = 0,
+                note = "Sudah diserahkan oleh guru",
+                pickedUpAtMillis = now,
+                verifiedByTeacher = teacherName,
+                createdAt = now
+            )
+            localPickupResponses.update { list ->
+                val updated = (listOf(resp) + list.filterNot { it.callId == call.id && it.studentId == student.id })
+                    .sortedByDescending { it.createdAt ?: 0L }
+                appContext?.let { ctx -> PickupLocalStore.saveResponses(ctx, "local_preview", updated) }
+                updated
+            }
+            _feedbackMessage.tryEmit("${student.name} ditandai sudah dijemput ($cleanPicker).")
+        }
+    }
+
     fun approveLeaveRequest(req: AttendanceLeaveRequest) {
         val currentStudents = (students.value as? UiState.Success)?.data.orEmpty()
         val student = currentStudents.firstOrNull { it.id == req.studentId }
@@ -921,6 +1126,293 @@ class TeacherPortalViewModel(
             }
             localSavings.update { list -> list.filterNot { it.id == tx.id } }
             _feedbackMessage.tryEmit("Mutasi tabungan ${tx.studentName} dibatalkan.")
+        }
+    }
+
+    // --- Billing / Tagihan & SPP Actions ---
+
+    fun saveBillingConfig(
+        bankName: String,
+        accountNumber: String,
+        accountHolder: String,
+        defaultSppAmount: Long,
+        tariffs: List<BillingTariffPreset>,
+        reminderTemplate: String,
+        qrisBytes: Pair<ByteArray, String>? = null
+    ) {
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                _isBusy.value = true
+                repository.saveBillingConfig(
+                    bankName = bankName,
+                    accountNumber = accountNumber,
+                    accountHolder = accountHolder,
+                    defaultSppAmount = defaultSppAmount,
+                    tariffs = tariffs,
+                    reminderTemplate = reminderTemplate,
+                    qrisBytes = qrisBytes
+                ).onSuccess {
+                    _feedbackMessage.tryEmit("Pengaturan rekening & tarif tagihan disimpan.")
+                }.onFailure {
+                    _feedbackMessage.tryEmit(it.message ?: "Gagal menyimpan pengaturan pembayaran.")
+                }
+                _isBusy.value = false
+            }
+        } else {
+            localBillingConfig.update {
+                it.copy(
+                    bankName = bankName.trim(),
+                    accountNumber = accountNumber.trim(),
+                    accountHolder = accountHolder.trim(),
+                    defaultSppAmount = defaultSppAmount.coerceAtLeast(0L),
+                    tariffs = tariffs,
+                    reminderTemplate = reminderTemplate.trim()
+                )
+            }
+            _feedbackMessage.tryEmit("Pengaturan pembayaran disimpan.")
+        }
+    }
+
+    fun createBillingInvoices(
+        targetStudents: List<Student>,
+        category: BillingCategory,
+        title: String,
+        periodKey: String,
+        dueDateKey: String,
+        amount: Long,
+        discountByStudentId: Map<String, Pair<Long, String>> = emptyMap(),
+        allowInstallment: Boolean = false,
+        notes: String = "",
+        skipExistingSamePeriodSpp: Boolean = false
+    ) {
+        if (targetStudents.isEmpty()) {
+            _feedbackMessage.tryEmit("Pilih minimal 1 siswa terlebih dahulu.")
+            return
+        }
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                _isBusy.value = true
+                repository.createBillingInvoicesBatch(
+                    targetStudents = targetStudents,
+                    category = category,
+                    title = title,
+                    periodKey = periodKey,
+                    dueDateKey = dueDateKey,
+                    amount = amount,
+                    discountByStudentId = discountByStudentId,
+                    allowInstallment = allowInstallment,
+                    notes = notes,
+                    skipExistingSamePeriodSpp = skipExistingSamePeriodSpp
+                ).onSuccess { count ->
+                    _feedbackMessage.tryEmit(
+                        if (count > 0) "$count tagihan ${category.shortLabel} berhasil diterbitkan."
+                        else "Semua siswa terpilih sudah memiliki tagihan SPP untuk periode ini."
+                    )
+                }.onFailure {
+                    _feedbackMessage.tryEmit(it.message ?: "Gagal menerbitkan tagihan.")
+                }
+                _isBusy.value = false
+            }
+        } else {
+            val now = System.currentTimeMillis()
+            val current = localBillingInvoices.value
+            val created = mutableListOf<BillingInvoice>()
+            for (st in targetStudents) {
+                if (skipExistingSamePeriodSpp && category == BillingCategory.SPP && periodKey.isNotBlank()) {
+                    val exists = current.any {
+                        it.studentId == st.id &&
+                            it.category == BillingCategory.SPP.name &&
+                            it.periodKey.equals(periodKey.trim(), ignoreCase = true)
+                    }
+                    if (exists) continue
+                }
+                val disc = discountByStudentId[st.id]
+                val discAmount = (disc?.first ?: 0L).coerceIn(0L, amount)
+                val discReason = disc?.second?.trim().orEmpty()
+                val net = (amount - discAmount).coerceAtLeast(0L)
+                created.add(
+                    BillingInvoice(
+                        id = "binv_${UUID.randomUUID().toString().take(8)}",
+                        userId = "local_teacher",
+                        studentId = st.id,
+                        studentName = st.name,
+                        category = category.name,
+                        title = title.trim(),
+                        periodKey = periodKey.trim(),
+                        dueDateKey = dueDateKey.trim(),
+                        amount = amount,
+                        discountAmount = discAmount,
+                        discountReason = discReason,
+                        paidAmount = 0L,
+                        allowInstallment = allowInstallment,
+                        status = if (net == 0L) BillingStatus.EXEMPT.name else BillingStatus.UNPAID.name,
+                        notes = notes.trim(),
+                        createdAt = now
+                    )
+                )
+            }
+            if (created.isNotEmpty()) {
+                localBillingInvoices.update { created + it }
+                _feedbackMessage.tryEmit("${created.size} tagihan ${category.shortLabel} berhasil diterbitkan.")
+            } else {
+                _feedbackMessage.tryEmit("Semua siswa terpilih sudah memiliki SPP periode ini.")
+            }
+        }
+    }
+
+    fun recordBillingPayment(
+        invoice: BillingInvoice,
+        student: Student?,
+        amount: Long,
+        method: BillingPaymentMethod,
+        payerName: String,
+        notes: String
+    ) {
+        val profile = (teacherProfile.value as? UiState.Success)?.data
+        val verifier = profile?.displayName ?: initialDisplayName
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                _isBusy.value = true
+                repository.recordTeacherBillingPayment(
+                    invoice = invoice,
+                    student = student,
+                    amount = amount,
+                    method = method,
+                    payerName = payerName,
+                    notes = notes,
+                    verifierName = verifier
+                ).onSuccess {
+                    _feedbackMessage.tryEmit("Pembayaran ${invoice.studentName} berhasil dicatat & kuitansi siap.")
+                }.onFailure {
+                    _feedbackMessage.tryEmit(it.message ?: "Gagal mencatat pembayaran.")
+                }
+                _isBusy.value = false
+            }
+        } else {
+            val remaining = invoice.remainingAmount
+            if (amount !in 1L..remaining) {
+                _feedbackMessage.tryEmit("Nominal harus antara Rp 1 hingga ${BillingFeatureHelpers.formatRupiahId(remaining)}.")
+                return
+            }
+            if (method == BillingPaymentMethod.TABUNGAN) {
+                if (student == null || student.savingsBalance < amount) {
+                    _feedbackMessage.tryEmit("Saldo tabungan siswa tidak mencukupi.")
+                    return
+                }
+                recordSavings(student, SavingsTxType.WITHDRAWAL, amount, "Bayar: ${invoice.title}")
+            }
+            val now = System.currentTimeMillis()
+            val receipt = BillingFeatureHelpers.generateReceiptNumber(localBillingPayments.value.size + 1)
+            val payment = BillingPayment(
+                id = "bpay_${UUID.randomUUID().toString().take(8)}",
+                userId = "local_teacher",
+                teacherUserId = "local_teacher",
+                invoiceId = invoice.id,
+                studentId = invoice.studentId,
+                studentName = invoice.studentName,
+                amount = amount,
+                method = method.name,
+                status = BillingPaymentStatus.VERIFIED.name,
+                receiptNumber = receipt,
+                payerName = payerName.trim().ifBlank { student?.parentName ?: "Wali Murid" },
+                notes = notes.trim(),
+                verifiedBy = verifier,
+                paidAtKey = todayDateKey,
+                createdAt = now
+            )
+            val nextPaid = (invoice.paidAmount + amount).coerceAtMost(invoice.netAmount)
+            val nextStatus = if (nextPaid >= invoice.netAmount) BillingStatus.PAID.name else BillingStatus.PARTIAL.name
+            localBillingPayments.update { listOf(payment) + it }
+            localBillingInvoices.update { list ->
+                list.map { if (it.id == invoice.id) it.copy(paidAmount = nextPaid, status = nextStatus) else it }
+            }
+            _feedbackMessage.tryEmit("Pembayaran ${invoice.studentName} ($receipt) berhasil dicatat.")
+        }
+    }
+
+    fun verifyBillingPayment(payment: BillingPayment, invoice: BillingInvoice) {
+        val profile = (teacherProfile.value as? UiState.Success)?.data
+        val verifier = profile?.displayName ?: initialDisplayName
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                _isBusy.value = true
+                repository.verifyPendingBillingPayment(payment, invoice, verifier)
+                    .onSuccess { _feedbackMessage.tryEmit("Pembayaran ${payment.studentName} telah diverifikasi.") }
+                    .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal memverifikasi pembayaran.") }
+                _isBusy.value = false
+            }
+        } else {
+            val receipt = payment.receiptNumber.ifBlank {
+                BillingFeatureHelpers.generateReceiptNumber(localBillingPayments.value.size + 1)
+            }
+            if (payment.method == BillingPaymentMethod.TABUNGAN.name) {
+                val student = localStudents.value.firstOrNull { it.id == payment.studentId }
+                if (student == null || student.savingsBalance < payment.amount) {
+                    _feedbackMessage.tryEmit("Saldo tabungan ${payment.studentName} tidak mencukupi.")
+                    return
+                }
+                recordSavings(student, SavingsTxType.WITHDRAWAL, payment.amount, "Bayar: ${invoice.title}")
+            }
+            val nextPaid = (invoice.paidAmount + payment.amount).coerceAtMost(invoice.netAmount)
+            val nextStatus = if (nextPaid >= invoice.netAmount) BillingStatus.PAID.name else BillingStatus.PARTIAL.name
+            localBillingPayments.update { list ->
+                list.map {
+                    if (it.id == payment.id) {
+                        it.copy(
+                            status = BillingPaymentStatus.VERIFIED.name,
+                            receiptNumber = receipt,
+                            verifiedBy = verifier
+                        )
+                    } else it
+                }
+            }
+            localBillingInvoices.update { list ->
+                list.map { if (it.id == invoice.id) it.copy(paidAmount = nextPaid, status = nextStatus) else it }
+            }
+            _feedbackMessage.tryEmit("Pembayaran ${payment.studentName} diverifikasi ($receipt).")
+        }
+    }
+
+    fun rejectBillingPayment(payment: BillingPayment, reason: String) {
+        val profile = (teacherProfile.value as? UiState.Success)?.data
+        val verifier = profile?.displayName ?: initialDisplayName
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                _isBusy.value = true
+                repository.rejectPendingBillingPayment(payment, reason, verifier)
+                    .onSuccess { _feedbackMessage.tryEmit("Bukti pembayaran ditolak dengan catatan.") }
+                    .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal menolak pembayaran.") }
+                _isBusy.value = false
+            }
+        } else {
+            localBillingPayments.update { list ->
+                list.map {
+                    if (it.id == payment.id) {
+                        it.copy(
+                            status = BillingPaymentStatus.REJECTED.name,
+                            rejectionReason = reason.trim().ifBlank { "Bukti belum valid." },
+                            verifiedBy = verifier
+                        )
+                    } else it
+                }
+            }
+            _feedbackMessage.tryEmit("Pembayaran ditolak.")
+        }
+    }
+
+    fun deleteBillingInvoice(invoiceId: String) {
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                _isBusy.value = true
+                repository.deleteBillingInvoice(invoiceId)
+                    .onSuccess { _feedbackMessage.tryEmit("Tagihan dihapus.") }
+                    .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal menghapus tagihan.") }
+                _isBusy.value = false
+            }
+        } else {
+            localBillingInvoices.update { list -> list.filterNot { it.id == invoiceId } }
+            localBillingPayments.update { list -> list.filterNot { it.invoiceId == invoiceId } }
+            _feedbackMessage.tryEmit("Tagihan dihapus.")
         }
     }
 
@@ -1613,6 +2105,147 @@ class TeacherPortalViewModel(
             sortOrder = 4
         )
     )
+
+    private fun createInitialLocalBillingConfig(): SchoolBillingConfig = SchoolBillingConfig(
+        id = "local_bcfg",
+        userId = "local_teacher",
+        schoolId = "local_school",
+        schoolCode = "SDN-NUSANTARA-01",
+        bankName = "Bank BRI",
+        accountNumber = "0051-01-002345-30-9",
+        accountHolder = "Bendahara Komite SDN Nusantara 01",
+        defaultSppAmount = 150000L,
+        tariffs = BillingFeatureHelpers.DEFAULT_TARIFF_PRESETS,
+        reminderTemplate = "Mohon kesediaan Bapak/Ibu melunasi administrasi sekolah tepat waktu sebelum tanggal jatuh tempo."
+    )
+
+    private fun createInitialLocalBillingInvoices(): List<BillingInvoice> {
+        val now = System.currentTimeMillis()
+        val period = BillingFeatureHelpers.currentMonthPeriodKey()
+        val periodLabel = BillingFeatureHelpers.formatPeriodLabel(period)
+        val due = BillingFeatureHelpers.defaultDueDateForPeriod(period)
+        return listOf(
+            BillingInvoice(
+                id = "binv_spp_alya",
+                userId = "local_teacher",
+                studentId = "st_alya",
+                studentName = "Alya Putri Rahmawati",
+                category = BillingCategory.SPP.name,
+                title = "SPP Bulan $periodLabel",
+                periodKey = period,
+                dueDateKey = due,
+                amount = 150000L,
+                paidAmount = 150000L,
+                allowInstallment = false,
+                status = BillingStatus.PAID.name,
+                createdAt = now - 86_400_000L * 3
+            ),
+            BillingInvoice(
+                id = "binv_spp_budi",
+                userId = "local_teacher",
+                studentId = "st_budi",
+                studentName = "Budi Santoso",
+                category = BillingCategory.SPP.name,
+                title = "SPP Bulan $periodLabel",
+                periodKey = period,
+                dueDateKey = due,
+                amount = 150000L,
+                paidAmount = 0L,
+                allowInstallment = false,
+                status = BillingStatus.UNPAID.name,
+                notes = "Menunggu verifikasi bukti transfer wali.",
+                createdAt = now - 86_400_000L * 3
+            ),
+            BillingInvoice(
+                id = "binv_gedung_dimas",
+                userId = "local_teacher",
+                studentId = "st_dimas",
+                studentName = "Dimas Pratama",
+                category = BillingCategory.UANG_GEDUNG.name,
+                title = "Uang Gedung / DPP Tahun Ajaran",
+                periodKey = "2026",
+                dueDateKey = due,
+                amount = 750000L,
+                paidAmount = 350000L,
+                allowInstallment = true,
+                status = BillingStatus.PARTIAL.name,
+                notes = "Dapat dicicil hingga akhir semester.",
+                createdAt = now - 86_400_000L * 7
+            ),
+            BillingInvoice(
+                id = "binv_lks_citra",
+                userId = "local_teacher",
+                studentId = "st_citra",
+                studentName = "Citra Lestari",
+                category = BillingCategory.BUKU_SERAGAM.name,
+                title = "Paket LKS & Buku Semester",
+                periodKey = period,
+                dueDateKey = due,
+                amount = 185000L,
+                discountAmount = 50000L,
+                discountReason = "Keringanan Prestasi",
+                paidAmount = 0L,
+                allowInstallment = false,
+                status = BillingStatus.UNPAID.name,
+                createdAt = now - 86_400_000L * 2
+            )
+        )
+    }
+
+    private fun createInitialLocalBillingPayments(): List<BillingPayment> {
+        val now = System.currentTimeMillis()
+        val today = todayDateKey
+        return listOf(
+            BillingPayment(
+                id = "bpay_alya_1",
+                userId = "local_teacher",
+                teacherUserId = "local_teacher",
+                invoiceId = "binv_spp_alya",
+                studentId = "st_alya",
+                studentName = "Alya Putri Rahmawati",
+                amount = 150000L,
+                method = BillingPaymentMethod.TRANSFER.name,
+                status = BillingPaymentStatus.VERIFIED.name,
+                receiptNumber = "KWT/202612/0001",
+                payerName = "Ibu Dewi Rahma",
+                verifiedBy = "Ibu Ratna Wijaya, S.Pd.",
+                paidAtKey = today,
+                createdAt = now - 86_400_000L * 2
+            ),
+            BillingPayment(
+                id = "bpay_dimas_1",
+                userId = "local_teacher",
+                teacherUserId = "local_teacher",
+                invoiceId = "binv_gedung_dimas",
+                studentId = "st_dimas",
+                studentName = "Dimas Pratama",
+                amount = 350000L,
+                method = BillingPaymentMethod.TUNAI.name,
+                status = BillingPaymentStatus.VERIFIED.name,
+                receiptNumber = "KWT/202612/0002",
+                payerName = "Ibu Rina Kusuma",
+                notes = "Angsuran ke-1 Uang Gedung",
+                verifiedBy = "Ibu Ratna Wijaya, S.Pd.",
+                paidAtKey = today,
+                createdAt = now - 86_400_000L * 5
+            ),
+            BillingPayment(
+                id = "bpay_budi_pending",
+                userId = "parent_budi",
+                teacherUserId = "local_teacher",
+                invoiceId = "binv_spp_budi",
+                studentId = "st_budi",
+                studentName = "Budi Santoso",
+                amount = 150000L,
+                method = BillingPaymentMethod.TRANSFER.name,
+                status = BillingPaymentStatus.PENDING.name,
+                payerName = "Ibu Sari Wulandari",
+                notes = "Transfer BRI an. Sari Wulandari",
+                paidAtKey = today,
+                createdAt = now - 3600_000L
+            )
+        )
+    }
 
     private companion object {
         const val TAG = "TeacherPortalVM"
