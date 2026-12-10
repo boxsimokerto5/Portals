@@ -139,6 +139,8 @@ fun TeacherPortalApp(
     val gradesState by viewModel.grades.collectAsStateWithLifecycle()
     val savingsState by viewModel.savingsTransactions.collectAsStateWithLifecycle()
     val liaisonState by viewModel.liaisonNotes.collectAsStateWithLifecycle()
+    val liaisonRepliesByNote by viewModel.liaisonRepliesByNote.collectAsStateWithLifecycle()
+    val liaisonAcksByNote by viewModel.liaisonAcksByNote.collectAsStateWithLifecycle()
     val calendarState by viewModel.calendarNotes.collectAsStateWithLifecycle()
     val threadsState by viewModel.chatThreads.collectAsStateWithLifecycle()
     val messagesState by viewModel.activeMessages.collectAsStateWithLifecycle()
@@ -598,17 +600,48 @@ fun TeacherPortalApp(
                             }
 
                             composable(ROUTE_LIAISON) {
+                                val currentSession = pbClient.session.value
+                                val schoolTenant = remember(profile, currentSession) {
+                                    SchoolTenant(
+                                        id = currentSession?.schoolId.orEmpty(),
+                                        schoolCode = currentSession?.schoolCode.orEmpty(),
+                                        name = profile?.schoolName ?: currentSession?.schoolName?.ifBlank { "SDN Nusantara 01" } ?: "SDN Nusantara 01"
+                                    )
+                                }
                                 LiaisonScreen(
                                     schoolName = profile?.schoolName ?: "SDN Nusantara 01",
                                     className = profile?.className ?: "Kelas 5A",
+                                    teacherName = profile?.displayName ?: "Wali Kelas",
+                                    schoolTenant = schoolTenant,
                                     isAuthenticated = isAuthenticated,
                                     studentsState = studentsState,
                                     notesState = liaisonState,
-                                    onAddNote = { stId, stName, cat, title, content ->
-                                        viewModel.addLiaisonNote(stId, stName, cat, title, content)
+                                    repliesByNote = liaisonRepliesByNote,
+                                    acksByNote = liaisonAcksByNote,
+                                    onAddNote = { stId, stName, cat, title, content, isPinned, showPopup, dueDateKey, checklistItems, attachmentBytes ->
+                                        viewModel.addLiaisonNote(
+                                            studentId = stId,
+                                            studentName = stName,
+                                            category = cat,
+                                            title = title,
+                                            content = content,
+                                            isPinned = isPinned,
+                                            showPopup = showPopup,
+                                            dueDateKey = dueDateKey,
+                                            checklistItems = checklistItems,
+                                            attachmentBytes = attachmentBytes
+                                        )
                                     },
                                     onToggleAck = { viewModel.toggleLiaisonAck(it) },
+                                    onTogglePin = { viewModel.toggleLiaisonPin(it) },
+                                    onTogglePopup = { viewModel.toggleLiaisonPopup(it) },
+                                    onSendReply = { note, msg, bytes ->
+                                        viewModel.sendTeacherLiaisonReply(note, msg, bytes)
+                                    },
                                     onDeleteNote = { viewModel.deleteLiaisonNote(it) },
+                                    onShowFeedback = { msg ->
+                                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                                    },
                                     onCloudActionClick = { handleCloudAction() }
                                 )
                             }

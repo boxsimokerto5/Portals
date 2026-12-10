@@ -8,6 +8,7 @@ import com.example.data.attendance.AttendanceLeaveStore
 import com.example.data.attendance.AttendanceRulesStore
 import com.example.data.attendance.StudentQrHelper
 import com.example.data.export.SchoolSubjectsStore
+import com.example.data.liaison.LiaisonFeatureHelpers
 import com.example.data.model.AttendanceLeaveRequest
 import com.example.data.model.AttendanceRecord
 import com.example.data.model.AttendanceRulesConfig
@@ -20,8 +21,10 @@ import com.example.data.model.ChatSenderRole
 import com.example.data.model.ChatThread
 import com.example.data.model.GradeRecord
 import com.example.data.model.LeaveRequestStatus
+import com.example.data.model.LiaisonAckRecord
 import com.example.data.model.LiaisonCategory
 import com.example.data.model.LiaisonNote
+import com.example.data.model.LiaisonReply
 import com.example.data.model.QrScanCheckInResult
 import com.example.data.model.SavingsTransaction
 import com.example.data.model.SavingsTxType
@@ -116,6 +119,8 @@ class TeacherPortalViewModel(
     val attendanceRules: StateFlow<AttendanceRulesConfig> = _attendanceRules.asStateFlow()
     private val localSavings = MutableStateFlow(createInitialLocalSavings())
     private val localLiaisonNotes = MutableStateFlow(createInitialLocalLiaisonNotes())
+    private val localLiaisonReplies = MutableStateFlow(createInitialLocalLiaisonReplies())
+    private val localLiaisonAcks = MutableStateFlow(createInitialLocalLiaisonAcks())
     private val localCalendarNotes = MutableStateFlow(createInitialLocalCalendarNotes())
     private val localChatThreads = MutableStateFlow(createInitialLocalChatThreads())
     private val localMessagesByThread = MutableStateFlow(createInitialLocalMessages())
@@ -252,6 +257,22 @@ class TeacherPortalViewModel(
         } else {
             localLiaisonNotes.map { UiState.Success(it) }
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(localLiaisonNotes.value))
+        }
+
+    val liaisonRepliesByNote: StateFlow<Map<String, List<LiaisonReply>>> =
+        if (isCloudMode && repository != null && currentUserId != null) {
+            repository.observeLiaisonReplies(currentUserId)
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyMap())
+        } else {
+            localLiaisonReplies.asStateFlow()
+        }
+
+    val liaisonAcksByNote: StateFlow<Map<String, List<LiaisonAckRecord>>> =
+        if (isCloudMode && repository != null && currentUserId != null) {
+            repository.observeLiaisonAcks(currentUserId)
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyMap())
+        } else {
+            localLiaisonAcks.asStateFlow()
         }
 
     val leaveRequests: StateFlow<List<AttendanceLeaveRequest>> = combine(
@@ -908,12 +929,28 @@ class TeacherPortalViewModel(
         studentName: String,
         category: LiaisonCategory,
         title: String,
-        content: String
+        content: String,
+        isPinned: Boolean = false,
+        showPopup: Boolean = false,
+        dueDateKey: String = "",
+        checklistItems: List<String> = emptyList(),
+        attachmentBytes: Pair<ByteArray, String>? = null
     ) {
         if (isCloudMode && repository != null) {
             viewModelScope.launch {
                 _isBusy.value = true
-                repository.addLiaisonNote(studentId, studentName, category, title, content)
+                repository.addLiaisonNote(
+                    studentId = studentId,
+                    studentName = studentName,
+                    category = category,
+                    title = title,
+                    content = content,
+                    isPinned = isPinned,
+                    showPopup = showPopup,
+                    dueDateKey = dueDateKey,
+                    checklistItems = checklistItems,
+                    attachmentBytes = attachmentBytes
+                )
                     .onSuccess { _feedbackMessage.tryEmit("Catatan buku penghubung dikirim.") }
                     .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal mengirim catatan.") }
                 _isBusy.value = false
@@ -930,7 +967,11 @@ class TeacherPortalViewModel(
                 content = content.trim(),
                 parentAck = false,
                 createdAt = now,
-                updatedAt = now
+                updatedAt = now,
+                isPinned = isPinned,
+                showPopup = showPopup,
+                dueDateKey = dueDateKey.trim(),
+                checklistItems = checklistItems
             )
             localLiaisonNotes.update { listOf(note) + it }
             _feedbackMessage.tryEmit("Catatan buku penghubung dikirim.")
@@ -947,6 +988,92 @@ class TeacherPortalViewModel(
             localLiaisonNotes.update { list ->
                 list.map { if (it.id == note.id) it.copy(parentAck = !it.parentAck, updatedAt = System.currentTimeMillis()) else it }
             }
+        }
+    }
+
+    fun toggleLiaisonPin(note: LiaisonNote) {
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                repository.toggleLiaisonPin(note.id, note.isPinned)
+                    .onSuccess {
+                        _feedbackMessage.tryEmit(if (!note.isPinned) "Catatan disematkan di atas." else "Sematkan dilepas.")
+                    }
+                    .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal memperbarui pin catatan.") }
+            }
+        } else {
+            localLiaisonNotes.update { list ->
+                list.map { if (it.id == note.id) it.copy(isPinned = !it.isPinned, updatedAt = System.currentTimeMillis()) else it }
+            }
+        }
+    }
+
+    fun toggleLiaisonPopup(note: LiaisonNote) {
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                repository.toggleLiaisonPopup(note.id, note.showPopup)
+                    .onSuccess {
+                        _feedbackMessage.tryEmit(
+                            if (!note.showPopup) "Pop-up pengingat wali diaktifkan." else "Pop-up pengingat wali dimatikan."
+                        )
+                    }
+                    .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal memperbarui opsi pop-up.") }
+            }
+        } else {
+            localLiaisonNotes.update { list ->
+                list.map { if (it.id == note.id) it.copy(showPopup = !it.showPopup, updatedAt = System.currentTimeMillis()) else it }
+            }
+        }
+    }
+
+    fun sendTeacherLiaisonReply(
+        note: LiaisonNote,
+        message: String,
+        attachmentBytes: Pair<ByteArray, String>? = null
+    ) {
+        val profile = (teacherProfile.value as? UiState.Success)?.data
+        val teacherName = profile?.displayName ?: initialDisplayName
+        if (isCloudMode && repository != null) {
+            viewModelScope.launch {
+                _isBusy.value = true
+                repository.sendTeacherLiaisonReply(note, teacherName, message, attachmentBytes)
+                    .onSuccess { _feedbackMessage.tryEmit("Balasan terkirim ke orang tua.") }
+                    .onFailure { _feedbackMessage.tryEmit(it.message ?: "Gagal mengirim balasan.") }
+                _isBusy.value = false
+            }
+        } else {
+            val trimmed = message.trim()
+            if (trimmed.isEmpty() && attachmentBytes == null) return
+            val now = System.currentTimeMillis()
+            val replyText = trimmed.ifBlank { "(Lampiran foto)" }
+            val reply = LiaisonReply(
+                id = "lrep_${UUID.randomUUID().toString().take(8)}",
+                noteId = note.id,
+                userId = "local_teacher",
+                teacherUserId = "local_teacher",
+                studentId = note.studentId,
+                studentName = note.studentName,
+                senderRole = ChatSenderRole.TEACHER.name,
+                senderName = teacherName,
+                message = replyText,
+                createdAt = now,
+                updatedAt = now
+            )
+            localLiaisonReplies.update { map ->
+                map + (note.id to (map[note.id].orEmpty() + reply))
+            }
+            localLiaisonNotes.update { list ->
+                list.map {
+                    if (it.id == note.id) {
+                        it.copy(
+                            replyCount = it.replyCount + 1,
+                            lastReplyPreview = replyText.take(200),
+                            lastReplyAuthor = teacherName,
+                            updatedAt = now
+                        )
+                    } else it
+                }
+            }
+            _feedbackMessage.tryEmit("Balasan terkirim.")
         }
     }
 
@@ -1234,42 +1361,131 @@ class TeacherPortalViewModel(
 
     private fun createInitialLocalLiaisonNotes(): List<LiaisonNote> {
         val now = System.currentTimeMillis()
+        val tomorrowKey = LiaisonFeatureHelpers.dateKeyDaysFromToday(1)
         return listOf(
             LiaisonNote(
-                "ln_1",
-                "local_teacher",
-                "all_class",
-                "Semua Siswa (Kelas 5A)",
-                LiaisonCategory.TUGAS.name,
-                "PR Matematika Halaman 42",
-                "Mohon pendampingan orang tua untuk latihan soal pecahan nomor 1-5, dikumpulkan besok pagi.",
-                true,
-                now,
-                now
+                id = "ln_1",
+                userId = "local_teacher",
+                studentId = "all_class",
+                studentName = "Semua Siswa (Kelas 5A)",
+                category = LiaisonCategory.TUGAS.name,
+                title = "PR Matematika Halaman 42",
+                content = "Mohon pendampingan orang tua untuk latihan soal pecahan nomor 1-5, dikumpulkan besok pagi.",
+                parentAck = true,
+                createdAt = now,
+                updatedAt = now,
+                isPinned = true,
+                showPopup = true,
+                dueDateKey = tomorrowKey,
+                checklistItems = listOf("Buku Tugas Matematika", "Penggaris & Pensil"),
+                replyCount = 1,
+                lastReplyPreview = "Siap Bu, nanti sore saya dampingi Alya belajar.",
+                lastReplyAuthor = "Ibu Dewi Rahma",
+                ackCount = 3
             ),
             LiaisonNote(
-                "ln_2",
-                "local_teacher",
-                "st_dimas",
-                "Dimas Pratama",
-                LiaisonCategory.PERHATIAN.name,
-                "Pendampingan Materi Pecahan",
-                "Dimas sangat aktif bertanya di kelas, namun perlu latihan tambahan di rumah pada penyederhanaan pecahan.",
-                false,
-                now,
-                now
+                id = "ln_2",
+                userId = "local_teacher",
+                studentId = "st_dimas",
+                studentName = "Dimas Pratama",
+                category = LiaisonCategory.PERHATIAN.name,
+                title = "Pendampingan Materi Pecahan",
+                content = "Dimas sangat aktif bertanya di kelas, namun perlu latihan tambahan di rumah pada penyederhanaan pecahan.",
+                parentAck = false,
+                createdAt = now - 3600_000L,
+                updatedAt = now - 3600_000L,
+                showPopup = true,
+                dueDateKey = LiaisonFeatureHelpers.dateKeyDaysFromToday(2)
             ),
             LiaisonNote(
-                "ln_3",
-                "local_teacher",
-                "st_alya",
-                "Alya Putri Rahmawati",
-                LiaisonCategory.PRESTASI.name,
-                "Juara 1 Lomba Membaca Puisi",
-                "Selamat! Alya mewakili kelas 5A dan meraih nilai tertinggi pada lomba literasi sekolah.",
-                true,
-                now,
-                now
+                id = "ln_3",
+                userId = "local_teacher",
+                studentId = "st_alya",
+                studentName = "Alya Putri Rahmawati",
+                category = LiaisonCategory.PRESTASI.name,
+                title = "Juara 1 Lomba Membaca Puisi",
+                content = "Selamat! Alya mewakili kelas 5A dan meraih nilai tertinggi pada lomba literasi sekolah.",
+                parentAck = true,
+                createdAt = now - 7200_000L,
+                updatedAt = now - 7200_000L,
+                ackCount = 1
+            )
+        )
+    }
+
+    private fun createInitialLocalLiaisonReplies(): Map<String, List<LiaisonReply>> {
+        val now = System.currentTimeMillis()
+        return mapOf(
+            "ln_1" to listOf(
+                LiaisonReply(
+                    id = "lrep_1",
+                    noteId = "ln_1",
+                    userId = "parent_alya",
+                    teacherUserId = "local_teacher",
+                    studentId = "st_alya",
+                    studentName = "Alya Putri Rahmawati",
+                    senderRole = ChatSenderRole.PARENT.name,
+                    senderName = "Ibu Dewi Rahma (Wali Alya)",
+                    message = "Siap Bu, nanti sore saya dampingi Alya belajar.",
+                    createdAt = now - 1800_000L,
+                    updatedAt = now - 1800_000L
+                )
+            )
+        )
+    }
+
+    private fun createInitialLocalLiaisonAcks(): Map<String, List<LiaisonAckRecord>> {
+        val now = System.currentTimeMillis()
+        return mapOf(
+            "ln_1" to listOf(
+                LiaisonAckRecord(
+                    id = "lack_1",
+                    noteId = "ln_1",
+                    teacherUserId = "local_teacher",
+                    studentId = "st_alya",
+                    studentName = "Alya Putri Rahmawati",
+                    parentName = "Ibu Dewi Rahma",
+                    acknowledged = true,
+                    checkedItems = listOf("Buku Tugas Matematika", "Penggaris & Pensil"),
+                    quickResponse = "Siap, Terima Kasih",
+                    createdAt = now - 1800_000L
+                ),
+                LiaisonAckRecord(
+                    id = "lack_2",
+                    noteId = "ln_1",
+                    teacherUserId = "local_teacher",
+                    studentId = "st_budi",
+                    studentName = "Budi Santoso",
+                    parentName = "Ibu Sari Wulandari",
+                    acknowledged = true,
+                    checkedItems = listOf("Buku Tugas Matematika"),
+                    quickResponse = "Sudah Dikerjakan",
+                    createdAt = now - 1200_000L
+                ),
+                LiaisonAckRecord(
+                    id = "lack_3",
+                    noteId = "ln_1",
+                    teacherUserId = "local_teacher",
+                    studentId = "st_citra",
+                    studentName = "Citra Lestari",
+                    parentName = "Bapak Hendra Wijaya",
+                    acknowledged = true,
+                    quickResponse = "Siap, Terima Kasih",
+                    createdAt = now - 900_000L
+                )
+            ),
+            "ln_3" to listOf(
+                LiaisonAckRecord(
+                    id = "lack_4",
+                    noteId = "ln_3",
+                    teacherUserId = "local_teacher",
+                    studentId = "st_alya",
+                    studentName = "Alya Putri Rahmawati",
+                    parentName = "Ibu Dewi Rahma",
+                    acknowledged = true,
+                    quickResponse = "Alhamdulillah, terima kasih bimbingannya Bu",
+                    createdAt = now - 600_000L
+                )
             )
         )
     }

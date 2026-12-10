@@ -214,7 +214,63 @@ data class LiaisonNote(
     val content: String = "",
     val parentAck: Boolean = false,
     val createdAt: Long? = null,
+    val updatedAt: Long? = null,
+    val schoolId: String = "",
+    val schoolCode: String = "",
+    val isPinned: Boolean = false,
+    val showPopup: Boolean = false,
+    val dueDateKey: String = "",
+    val checklistItems: List<String> = emptyList(),
+    val attachment: String = "",
+    val attachmentUrl: String = "",
+    val replyCount: Int = 0,
+    val lastReplyPreview: String = "",
+    val lastReplyAuthor: String = "",
+    val ackCount: Int = 0
+)
+
+data class LiaisonReply(
+    val id: String = "",
+    val noteId: String = "",
+    val userId: String = "",
+    val teacherUserId: String = "",
+    val schoolId: String = "",
+    val studentId: String = "",
+    val studentName: String = "",
+    val senderRole: String = ChatSenderRole.PARENT.name,
+    val senderName: String = "",
+    val message: String = "",
+    val attachment: String = "",
+    val attachmentUrl: String = "",
+    val createdAt: Long? = null,
     val updatedAt: Long? = null
+)
+
+data class LiaisonAckRecord(
+    val id: String = "",
+    val noteId: String = "",
+    val schoolId: String = "",
+    val teacherUserId: String = "",
+    val studentId: String = "",
+    val studentName: String = "",
+    val parentUserId: String = "",
+    val parentName: String = "",
+    val acknowledged: Boolean = false,
+    val checkedItems: List<String> = emptyList(),
+    val quickResponse: String = "",
+    val createdAt: Long? = null,
+    val updatedAt: Long? = null
+)
+
+data class LiaisonTemplate(
+    val id: String,
+    val label: String,
+    val category: LiaisonCategory,
+    val defaultTitle: String,
+    val defaultContent: String,
+    val defaultChecklist: List<String> = emptyList(),
+    val defaultShowPopup: Boolean = false,
+    val targetAllClass: Boolean = true
 )
 
 data class ChatThread(

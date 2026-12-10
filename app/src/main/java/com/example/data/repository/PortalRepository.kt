@@ -3,6 +3,8 @@ package com.example.data.repository
 import android.util.Log
 import com.example.data.attendance.AttendanceRulesStore
 import com.example.data.export.SchoolSubjectsStore
+import com.example.data.liaison.LiaisonFeatureHelpers
+import com.example.data.liaison.LiaisonLocalEnhancementsStore
 import com.example.data.model.AttendanceRecord
 import com.example.data.model.AttendanceRulesConfig
 import com.example.data.model.AttendanceStatus
@@ -12,8 +14,10 @@ import com.example.data.model.ChatMessage
 import com.example.data.model.ChatSenderRole
 import com.example.data.model.ChatThread
 import com.example.data.model.GradeRecord
+import com.example.data.model.LiaisonAckRecord
 import com.example.data.model.LiaisonCategory
 import com.example.data.model.LiaisonNote
+import com.example.data.model.LiaisonReply
 import com.example.data.model.PortalRole
 import com.example.data.model.SavingsTransaction
 import com.example.data.model.SavingsTxType
@@ -44,6 +48,8 @@ class PortalRepository(
     private val _attendanceHistory = MutableStateFlow<List<AttendanceRecord>>(emptyList())
     private val _savings = MutableStateFlow<List<SavingsTransaction>>(emptyList())
     private val _liaisonNotes = MutableStateFlow<List<LiaisonNote>>(emptyList())
+    private val _liaisonRepliesByNote = MutableStateFlow<Map<String, List<LiaisonReply>>>(emptyMap())
+    private val _liaisonAcksByNote = MutableStateFlow<Map<String, List<LiaisonAckRecord>>>(emptyMap())
     private val _calendarNotes = MutableStateFlow<List<CalendarNote>>(emptyList())
     private val _chatThreads = MutableStateFlow<List<ChatThread>>(emptyList())
     private val _messagesByThread = MutableStateFlow<Map<String, List<ChatMessage>>>(emptyMap())
@@ -118,6 +124,12 @@ class PortalRepository(
 
     fun observeLiaisonNotes(@Suppress("UNUSED_PARAMETER") uid: String): Flow<List<LiaisonNote>> = _liaisonNotes
 
+    fun observeLiaisonReplies(@Suppress("UNUSED_PARAMETER") uid: String): Flow<Map<String, List<LiaisonReply>>> =
+        _liaisonRepliesByNote
+
+    fun observeLiaisonAcks(@Suppress("UNUSED_PARAMETER") uid: String): Flow<Map<String, List<LiaisonAckRecord>>> =
+        _liaisonAcksByNote
+
     fun observeCalendarNotes(@Suppress("UNUSED_PARAMETER") uid: String): Flow<List<CalendarNote>> = _calendarNotes
 
     fun observeChatThreads(@Suppress("UNUSED_PARAMETER") uid: String): Flow<List<ChatThread>> = _chatThreads
@@ -143,6 +155,8 @@ class PortalRepository(
         refreshAttendanceHistory(uid)
         refreshSavings(uid)
         refreshLiaisonNotes(uid)
+        refreshLiaisonReplies(uid)
+        refreshLiaisonAcks(uid)
         refreshCalendarNotes(uid)
         refreshChatThreads(uid)
         refreshInfoBanners()
@@ -162,6 +176,8 @@ class PortalRepository(
             "attendance",
             "savings",
             "liaison_notes",
+            "liaison_replies",
+            "liaison_acks",
             "calendar_notes",
             "chat_threads",
             "chat_messages",
@@ -181,6 +197,8 @@ class PortalRepository(
                     }
                     "savings" -> refreshSavings(uid)
                     "liaison_notes" -> refreshLiaisonNotes(uid)
+                    "liaison_replies" -> refreshLiaisonReplies(uid)
+                    "liaison_acks" -> refreshLiaisonAcks(uid)
                     "calendar_notes" -> refreshCalendarNotes(uid)
                     "chat_threads" -> refreshChatThreads(uid)
                     "chat_messages" -> {
@@ -349,6 +367,53 @@ class PortalRepository(
             sort = "-created"
         )
         _liaisonNotes.value = items.map { it.toLiaisonNote() }
+    }
+
+    suspend fun refreshLiaisonReplies(uid: String) {
+        val safeUid = escapeFilter(uid)
+        runCatching {
+            val items = pb.listAllRecords(
+                collection = "liaison_replies",
+                filter = withSchoolScope("teacherUserId='$safeUid' || userId='$safeUid'"),
+                sort = "created"
+            )
+            items.map { it.toLiaisonReply() }.groupBy { it.noteId }
+        }.onSuccess { remoteMap ->
+            val localMap = LiaisonLocalEnhancementsStore.loadReplies(pb.appContext, uid)
+            val merged = (remoteMap.keys + localMap.keys).associateWith { nid ->
+                val combined = (remoteMap[nid].orEmpty() + localMap[nid].orEmpty())
+                    .distinctBy { it.id }
+                    .sortedBy { it.createdAt ?: 0L }
+                combined
+            }
+            _liaisonRepliesByNote.value = merged
+        }.onFailure { err ->
+            Log.d(TAG, "refreshLiaisonReplies fallback local: ${err.message}")
+            _liaisonRepliesByNote.value = LiaisonLocalEnhancementsStore.loadReplies(pb.appContext, uid)
+        }
+    }
+
+    suspend fun refreshLiaisonAcks(uid: String) {
+        val safeUid = escapeFilter(uid)
+        runCatching {
+            val items = pb.listAllRecords(
+                collection = "liaison_acks",
+                filter = withSchoolScope("teacherUserId='$safeUid'")
+            )
+            items.map { it.toLiaisonAckRecord() }.groupBy { it.noteId }
+        }.onSuccess { remoteMap ->
+            val localMap = LiaisonLocalEnhancementsStore.loadAcks(pb.appContext, uid)
+            val merged = (remoteMap.keys + localMap.keys).associateWith { nid ->
+                val byStudent = LinkedHashMap<String, LiaisonAckRecord>()
+                localMap[nid].orEmpty().forEach { byStudent[it.studentId] = it }
+                remoteMap[nid].orEmpty().forEach { byStudent[it.studentId] = it }
+                byStudent.values.toList()
+            }
+            _liaisonAcksByNote.value = merged
+        }.onFailure { err ->
+            Log.d(TAG, "refreshLiaisonAcks fallback local: ${err.message}")
+            _liaisonAcksByNote.value = LiaisonLocalEnhancementsStore.loadAcks(pb.appContext, uid)
+        }
     }
 
     private suspend fun refreshCalendarNotes(uid: String) {
@@ -768,26 +833,53 @@ class PortalRepository(
         studentName: String,
         category: LiaisonCategory,
         title: String,
-        content: String
+        content: String,
+        isPinned: Boolean = false,
+        showPopup: Boolean = false,
+        dueDateKey: String = "",
+        checklistItems: List<String> = emptyList(),
+        attachmentBytes: Pair<ByteArray, String>? = null
     ): Result<Unit> = runCatching {
         val uid = requireUserId()
         val cleanTitle = title.trim().take(120)
-        val cleanContent = content.trim().take(800)
+        val cleanContent = content.trim().take(1200)
         require(cleanTitle.isNotEmpty() && cleanContent.isNotEmpty()) {
             "Judul dan isi buku penghubung wajib diisi."
         }
         val schoolId = requireSchoolId()
+        val schoolCode = currentSchoolCode()
+        val checklistJson = LiaisonFeatureHelpers.encodeStringListJson(checklistItems)
         val payload = JSONObject()
             .put("userId", uid)
             .put("schoolId", schoolId)
+            .put("schoolCode", schoolCode)
             .put("studentId", studentId)
             .put("studentName", studentName.take(100))
             .put("category", category.name)
             .put("title", cleanTitle)
             .put("content", cleanContent)
             .put("parentAck", false)
+            .put("isPinned", isPinned)
+            .put("showPopup", showPopup)
+            .put("dueDateKey", dueDateKey.trim().take(20))
+            .put("checklistJson", checklistJson)
+            .put("replyCount", 0)
+            .put("ackCount", 0)
 
-        pb.createRecord("liaison_notes", payload)
+        val created = pb.createRecord("liaison_notes", payload)
+        val createdId = created.optString("id", "")
+        if (createdId.isNotBlank() && attachmentBytes != null && attachmentBytes.first.isNotEmpty()) {
+            runCatching {
+                pb.uploadRecordFile(
+                    collection = "liaison_notes",
+                    id = createdId,
+                    fieldName = "attachment",
+                    fileName = attachmentBytes.second,
+                    mimeType = "image/jpeg",
+                    bytes = attachmentBytes.first
+                )
+            }
+        }
         refreshLiaisonNotes(uid)
     }
 
@@ -795,6 +887,99 @@ class PortalRepository(
         val uid = requireUserId()
         pb.updateRecord("liaison_notes", noteId, JSONObject().put("parentAck", !currentAck))
         refreshLiaisonNotes(uid)
+    }
+
+    suspend fun toggleLiaisonPin(noteId: String, currentPinned: Boolean): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        pb.updateRecord("liaison_notes", noteId, JSONObject().put("isPinned", !currentPinned))
+        refreshLiaisonNotes(uid)
+    }
+
+    suspend fun toggleLiaisonPopup(noteId: String, currentPopup: Boolean): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        pb.updateRecord("liaison_notes", noteId, JSONObject().put("showPopup", !currentPopup))
+        refreshLiaisonNotes(uid)
+    }
+
+    suspend fun sendTeacherLiaisonReply(
+        note: LiaisonNote,
+        teacherName: String,
+        message: String,
+        attachmentBytes: Pair<ByteArray, String>? = null
+    ): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        val cleanMsg = message.trim().take(1200).ifBlank {
+            if (attachmentBytes != null) "(Lampiran foto)" else ""
+        }
+        require(cleanMsg.isNotEmpty()) { "Isi balasan tidak boleh kosong." }
+        val schoolId = currentSchoolId().ifBlank { note.schoolId }
+        val safeAuthor = teacherName.trim().ifBlank { "Wali Kelas" }.take(100)
+
+        val payload = JSONObject()
+            .put("noteId", note.id)
+            .put("userId", uid)
+            .put("teacherUserId", note.userId.ifBlank { uid })
+            .put("schoolId", schoolId)
+            .put("studentId", note.studentId)
+            .put("studentName", note.studentName.take(100))
+            .put("senderRole", ChatSenderRole.TEACHER.name)
+            .put("senderName", safeAuthor)
+            .put("message", cleanMsg)
+
+        val remoteCreate = runCatching {
+            val created = pb.createRecord("liaison_replies", payload)
+            val createdId = created.optString("id", "")
+            if (createdId.isNotBlank() && attachmentBytes != null && attachmentBytes.first.isNotEmpty()) {
+                val uploaded = pb.uploadRecordFile(
+                    collection = "liaison_replies",
+                    id = createdId,
+                    fieldName = "attachment",
+                    fileName = attachmentBytes.second,
+                    mimeType = "image/jpeg",
+                    bytes = attachmentBytes.first
+                )
+                uploaded.toLiaisonReply()
+            } else {
+                created.toLiaisonReply()
+            }
+        }
+
+        remoteCreate.onFailure { err ->
+            if (err is PocketBaseException && err.statusCode == 404) {
+                val localReply = LiaisonReply(
+                    id = "rep_${System.currentTimeMillis()}",
+                    noteId = note.id,
+                    userId = uid,
+                    teacherUserId = note.userId.ifBlank { uid },
+                    schoolId = schoolId,
+                    studentId = note.studentId,
+                    studentName = note.studentName,
+                    senderRole = ChatSenderRole.TEACHER.name,
+                    senderName = safeAuthor,
+                    message = cleanMsg,
+                    createdAt = System.currentTimeMillis(),
+                    updatedAt = System.currentTimeMillis()
+                )
+                _liaisonRepliesByNote.value = LiaisonLocalEnhancementsStore.saveReply(pb.appContext, uid, localReply)
+            } else {
+                throw err
+            }
+        }
+
+        val currentCount = _liaisonRepliesByNote.value[note.id]?.size ?: note.replyCount
+        val nextCount = maxOf(currentCount + if (remoteCreate.isSuccess) 1 else 0, note.replyCount + 1)
+        runCatching {
+            pb.updateRecord(
+                "liaison_notes",
+                note.id,
+                JSONObject()
+                    .put("replyCount", nextCount)
+                    .put("lastReplyPreview", cleanMsg.take(200))
+                    .put("lastReplyAuthor", safeAuthor)
+            )
+        }
+        refreshLiaisonNotes(uid)
+        refreshLiaisonReplies(uid)
     }
 
     suspend fun updateLeaveLiaisonStatus(
@@ -1157,15 +1342,74 @@ class PortalRepository(
         updatedAt = parseTimestampMillis(optString("updated"))
     )
 
-    private fun JSONObject.toLiaisonNote(): LiaisonNote = LiaisonNote(
+    private fun JSONObject.toLiaisonNote(): LiaisonNote {
+        val id = optString("id")
+        val att = optString("attachment").trim()
+        val attUrl = if (id.isNotBlank() && att.isNotBlank()) {
+            pb.buildFileUrl("liaison_notes", id, att)
+        } else ""
+        return LiaisonNote(
+            id = id,
+            userId = optString("userId"),
+            studentId = optString("studentId"),
+            studentName = optString("studentName"),
+            category = optString("category", LiaisonCategory.UMUM.name),
+            title = optString("title"),
+            content = optString("content"),
+            parentAck = optBoolean("parentAck", false),
+            createdAt = parseTimestampMillis(optString("created")),
+            updatedAt = parseTimestampMillis(optString("updated")),
+            schoolId = optString("schoolId"),
+            schoolCode = optString("schoolCode"),
+            isPinned = optBoolean("isPinned", false),
+            showPopup = optBoolean("showPopup", false),
+            dueDateKey = optString("dueDateKey"),
+            checklistItems = LiaisonFeatureHelpers.decodeStringListJson(optString("checklistJson")),
+            attachment = att,
+            attachmentUrl = attUrl,
+            replyCount = optInt("replyCount", 0),
+            lastReplyPreview = optString("lastReplyPreview"),
+            lastReplyAuthor = optString("lastReplyAuthor"),
+            ackCount = optInt("ackCount", 0)
+        )
+    }
+
+    private fun JSONObject.toLiaisonReply(): LiaisonReply {
+        val id = optString("id")
+        val att = optString("attachment").trim()
+        val attUrl = if (id.isNotBlank() && att.isNotBlank()) {
+            pb.buildFileUrl("liaison_replies", id, att)
+        } else ""
+        return LiaisonReply(
+            id = id,
+            noteId = optString("noteId"),
+            userId = optString("userId"),
+            teacherUserId = optString("teacherUserId"),
+            schoolId = optString("schoolId"),
+            studentId = optString("studentId"),
+            studentName = optString("studentName"),
+            senderRole = optString("senderRole", ChatSenderRole.PARENT.name),
+            senderName = optString("senderName"),
+            message = optString("message"),
+            attachment = att,
+            attachmentUrl = attUrl,
+            createdAt = parseTimestampMillis(optString("created")),
+            updatedAt = parseTimestampMillis(optString("updated"))
+        )
+    }
+
+    private fun JSONObject.toLiaisonAckRecord(): LiaisonAckRecord = LiaisonAckRecord(
         id = optString("id"),
-        userId = optString("userId"),
+        noteId = optString("noteId"),
+        schoolId = optString("schoolId"),
+        teacherUserId = optString("teacherUserId"),
         studentId = optString("studentId"),
         studentName = optString("studentName"),
-        category = optString("category", LiaisonCategory.UMUM.name),
-        title = optString("title"),
-        content = optString("content"),
-        parentAck = optBoolean("parentAck", false),
+        parentUserId = optString("parentUserId"),
+        parentName = optString("parentName"),
+        acknowledged = optBoolean("acknowledged", false),
+        checkedItems = LiaisonFeatureHelpers.decodeStringListJson(optString("checkedItemsJson")),
+        quickResponse = optString("quickResponse"),
         createdAt = parseTimestampMillis(optString("created")),
         updatedAt = parseTimestampMillis(optString("updated"))
     )

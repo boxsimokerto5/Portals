@@ -4,10 +4,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,38 +23,36 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.TaskAlt
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -67,92 +66,113 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.liaison.LiaisonFeatureHelpers
+import com.example.data.model.LiaisonAckRecord
 import com.example.data.model.LiaisonCategory
 import com.example.data.model.LiaisonNote
+import com.example.data.model.LiaisonReply
+import com.example.data.model.SchoolTenant
 import com.example.data.model.Student
 import com.example.data.model.UiState
 import com.example.ui.components.EmptyStatePanel
-import com.example.ui.components.PortalModalBottomSheet
 import com.example.ui.components.formatTimestampShort
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.StatusSakit
 import com.example.ui.theme.StatusSakitBg
 
-private data class LiaisonPastelPalette(
-    val cardBg: Color,
-    val cardBorder: Color,
-    val accent: Color,
-    val badgeBg: Color,
-    val badgeText: Color,
-    val icon: ImageVector
-)
-
-private fun liaisonPastelPalette(category: LiaisonCategory): LiaisonPastelPalette = when (category) {
-    LiaisonCategory.UMUM -> LiaisonPastelPalette(
-        cardBg = Color(0xFFECFDF5),
-        cardBorder = Color(0xFFA7F3D0),
-        accent = Color(0xFF047857),
-        badgeBg = Color(0xFFD1FAE5),
-        badgeText = Color(0xFF047857),
-        icon = Icons.AutoMirrored.Filled.MenuBook
-    )
-    LiaisonCategory.TUGAS -> LiaisonPastelPalette(
-        cardBg = Color(0xFFF0F7FF),
-        cardBorder = Color(0xFFBFDBFE),
-        accent = Color(0xFF0284C7),
-        badgeBg = Color(0xFFDBEAFE),
-        badgeText = Color(0xFF1D4ED8),
-        icon = Icons.Filled.TaskAlt
-    )
-    LiaisonCategory.PRESTASI -> LiaisonPastelPalette(
-        cardBg = Color(0xFFFFFCF0),
-        cardBorder = Color(0xFFFDE68A),
-        accent = Color(0xFFD97706),
-        badgeBg = Color(0xFFFEF3C7),
-        badgeText = Color(0xFFB45309),
-        icon = Icons.Filled.EmojiEvents
-    )
-    LiaisonCategory.PERHATIAN -> LiaisonPastelPalette(
-        cardBg = Color(0xFFFFF4F6),
-        cardBorder = Color(0xFFFECDD3),
-        accent = Color(0xFFE11D48),
-        badgeBg = Color(0xFFFFE4E6),
-        badgeText = Color(0xFFBE123C),
-        icon = Icons.Filled.NotificationsActive
-    )
+private enum class LiaisonStatusFilter(val label: String) {
+    ALL("Semua Status"),
+    PENDING("Menunggu"),
+    CONFIRMED("Terkonfirmasi"),
+    HIGHLIGHT("Pin & Pop-up")
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LiaisonScreen(
     schoolName: String = "SDN Nusantara 01",
     className: String = "Kelas 5A",
+    teacherName: String = "Wali Kelas",
+    schoolTenant: SchoolTenant = SchoolTenant(name = schoolName),
     isAuthenticated: Boolean = false,
     studentsState: UiState<List<Student>>,
     notesState: UiState<List<LiaisonNote>>,
-    onAddNote: (studentId: String, studentName: String, category: LiaisonCategory, title: String, content: String) -> Unit,
+    repliesByNote: Map<String, List<LiaisonReply>> = emptyMap(),
+    acksByNote: Map<String, List<LiaisonAckRecord>> = emptyMap(),
+    onAddNote: (
+        studentId: String,
+        studentName: String,
+        category: LiaisonCategory,
+        title: String,
+        content: String,
+        isPinned: Boolean,
+        showPopup: Boolean,
+        dueDateKey: String,
+        checklistItems: List<String>,
+        attachmentBytes: Pair<ByteArray, String>?
+    ) -> Unit,
     onToggleAck: (LiaisonNote) -> Unit,
+    onTogglePin: (LiaisonNote) -> Unit = {},
+    onTogglePopup: (LiaisonNote) -> Unit = {},
+    onSendReply: (note: LiaisonNote, message: String, attachmentBytes: Pair<ByteArray, String>?) -> Unit = { _, _, _ -> },
     onDeleteNote: (String) -> Unit,
+    onShowFeedback: (String) -> Unit = {},
     onCloudActionClick: () -> Unit = {}
 ) {
     val students = (studentsState as? UiState.Success)?.data.orEmpty()
     val notes = (notesState as? UiState.Success)?.data.orEmpty()
 
     var selectedCategory by remember { mutableStateOf<LiaisonCategory?>(null) }
+    var statusFilter by remember { mutableStateOf(LiaisonStatusFilter.ALL) }
+    var searchQuery by remember { mutableStateOf("") }
     var showCreateDialog by remember { mutableStateOf(false) }
+    var showExportPdfSheet by remember { mutableStateOf(false) }
+    var activeDetailNoteId by remember { mutableStateOf<String?>(null) }
+    var activeReceiptNoteId by remember { mutableStateOf<String?>(null) }
+    var previewImageUrl by remember { mutableStateOf<String?>(null) }
 
-    val confirmedCount = remember(notes) { notes.count { it.parentAck } }
-    val pendingCount = remember(notes) { notes.count { !it.parentAck } }
+    val confirmedCount = remember(notes, acksByNote) {
+        notes.count { n -> n.parentAck || acksByNote[n.id].orEmpty().any { it.acknowledged } }
+    }
+    val pendingCount = remember(notes, confirmedCount) {
+        (notes.size - confirmedCount).coerceAtLeast(0)
+    }
 
-    val filteredNotes = remember(notes, selectedCategory) {
-        if (selectedCategory == null) notes else notes.filter { it.category == selectedCategory?.name }
+    val filteredNotes = remember(notes, selectedCategory, statusFilter, searchQuery, acksByNote) {
+        val query = searchQuery.trim().lowercase()
+        notes.filter { note ->
+            val matchCategory = selectedCategory == null || note.category == selectedCategory?.name
+            val isConfirmed = note.parentAck || acksByNote[note.id].orEmpty().any { it.acknowledged }
+            val matchStatus = when (statusFilter) {
+                LiaisonStatusFilter.ALL -> true
+                LiaisonStatusFilter.PENDING -> !isConfirmed
+                LiaisonStatusFilter.CONFIRMED -> isConfirmed
+                LiaisonStatusFilter.HIGHLIGHT -> note.isPinned || note.showPopup
+            }
+            val matchSearch = query.isEmpty() ||
+                note.title.lowercase().contains(query) ||
+                note.content.lowercase().contains(query) ||
+                note.studentName.lowercase().contains(query)
+            matchCategory && matchStatus && matchSearch
+        }.sortedWith(
+            compareByDescending<LiaisonNote> { it.isPinned }
+                .thenByDescending { it.createdAt ?: 0L }
+        )
+    }
+
+    val activeDetailNote = remember(notes, activeDetailNoteId) {
+        activeDetailNoteId?.let { id -> notes.firstOrNull { it.id == id } }
+    }
+    val activeReceiptNote = remember(notes, activeReceiptNoteId) {
+        activeReceiptNoteId?.let { id -> notes.firstOrNull { it.id == id } }
     }
 
     val warmCreamBg = Color(0xFFFDFCFB)
@@ -251,23 +271,46 @@ fun LiaisonScreen(
                                 }
                             }
 
-                            Surface(
-                                shape = CircleShape,
-                                color = Color.White.copy(alpha = 0.96f),
-                                shadowElevation = 3.dp,
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(CircleShape)
-                                    .clickable(onClick = onCloudActionClick)
-                                    .testTag(if (isAuthenticated) "liaison_sign_out_button" else "liaison_cloud_sync_button")
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = if (isAuthenticated) Icons.AutoMirrored.Filled.Logout else Icons.Filled.CloudUpload,
-                                        contentDescription = if (isAuthenticated) "Keluar cloud" else "Sinkron Cloud",
-                                        tint = if (isAuthenticated) Color(0xFFB45309) else Color(0xFF0F172A),
-                                        modifier = Modifier.size(20.dp)
-                                    )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color.White.copy(alpha = 0.96f),
+                                    shadowElevation = 3.dp,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .minimumInteractiveComponentSize()
+                                        .clip(CircleShape)
+                                        .clickable { showExportPdfSheet = true }
+                                        .testTag("liaison_export_pdf_button")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Filled.PictureAsPdf,
+                                            contentDescription = "Ekspor PDF Buku Penghubung",
+                                            tint = Color(0xFF047857),
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color.White.copy(alpha = 0.96f),
+                                    shadowElevation = 3.dp,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .minimumInteractiveComponentSize()
+                                        .clip(CircleShape)
+                                        .clickable(onClick = onCloudActionClick)
+                                        .testTag(if (isAuthenticated) "liaison_sign_out_button" else "liaison_cloud_sync_button")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = if (isAuthenticated) Icons.AutoMirrored.Filled.Logout else Icons.Filled.CloudUpload,
+                                            contentDescription = if (isAuthenticated) "Keluar cloud" else "Sinkron Cloud",
+                                            tint = if (isAuthenticated) Color(0xFFB45309) else Color(0xFF0F172A),
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -300,7 +343,7 @@ fun LiaisonScreen(
                                         color = Color(0xFFFEF3C7)
                                     ) {
                                         Text(
-                                            text = "Digital",
+                                            text = "2 Arah",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = Color(0xFF78350F),
@@ -319,7 +362,7 @@ fun LiaisonScreen(
                                         bg = Color(0xFFECFDF5),
                                         border = Color(0xFFA7F3D0),
                                         valueColor = Color(0xFF047857),
-                                        onClick = { selectedCategory = null },
+                                        onClick = { statusFilter = LiaisonStatusFilter.ALL; selectedCategory = null },
                                         modifier = Modifier.weight(1f)
                                     )
                                     LiaisonSummaryPill(
@@ -328,7 +371,7 @@ fun LiaisonScreen(
                                         bg = Color(0xFFF0F9FF),
                                         border = Color(0xFFBAE6FD),
                                         valueColor = Color(0xFF0369A1),
-                                        onClick = { selectedCategory = null },
+                                        onClick = { statusFilter = LiaisonStatusFilter.CONFIRMED },
                                         modifier = Modifier.weight(1f)
                                     )
                                     LiaisonSummaryPill(
@@ -337,7 +380,7 @@ fun LiaisonScreen(
                                         bg = Color(0xFFFFFBEB),
                                         border = Color(0xFFFDE68A),
                                         valueColor = Color(0xFFB45309),
-                                        onClick = { selectedCategory = null },
+                                        onClick = { statusFilter = LiaisonStatusFilter.PENDING },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -347,7 +390,52 @@ fun LiaisonScreen(
                 }
             }
 
-            // 2. Soft-Pastel Horizontal Category Filter Chips (unclipped padding)
+            // 2. Search Bar + Status Filter
+            item {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                ) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Cari judul, isi catatan, atau nama siswa...") },
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(Icons.Filled.Close, contentDescription = "Bersihkan pencarian")
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Color.White,
+                            unfocusedContainerColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("liaison_search_input")
+                    )
+
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(LiaisonStatusFilter.entries) { st ->
+                            val selected = statusFilter == st
+                            FilterChip(
+                                selected = selected,
+                                onClick = { statusFilter = st },
+                                label = { Text(st.label) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 3. Soft-Pastel Horizontal Category Filter Chips
             item {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
@@ -420,14 +508,18 @@ fun LiaisonScreen(
                 }
             }
 
-            // 3. Soft-Pastel Note Cards or Friendly Empty State
+            // 4. Soft-Pastel Note Cards or Friendly Empty State
             if (filteredNotes.isEmpty()) {
                 item {
                     Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                         EmptyStatePanel(
                             icon = Icons.AutoMirrored.Filled.MenuBook,
-                            title = "Belum Ada Catatan Penghubung",
-                            message = "Ketuk tombol + di pojok kanan bawah untuk menulis catatan tugas, prestasi, atau pengingat bagi orang tua."
+                            title = if (notes.isEmpty()) "Belum Ada Catatan Penghubung" else "Tidak Ada Catatan Sesuai Filter",
+                            message = if (notes.isEmpty()) {
+                                "Ketuk tombol + di pojok kanan bawah untuk menulis catatan tugas, prestasi, atau pengingat bagi orang tua."
+                            } else {
+                                "Coba ubah kata kunci pencarian atau pilih filter status dan kategori lainnya."
+                            }
                         )
                     }
                 }
@@ -436,12 +528,26 @@ fun LiaisonScreen(
                     val cat = LiaisonCategory.fromRaw(note.category)
                     val palette = liaisonPastelPalette(cat)
                     val isAllClass = note.studentId == "all_class"
+                    val noteReplies = repliesByNote[note.id].orEmpty()
+                    val noteAcks = acksByNote[note.id].orEmpty()
+                    val replyCount = maxOf(note.replyCount, noteReplies.size)
+                    val confirmedWaliCount = if (isAllClass) {
+                        maxOf(note.ackCount, noteAcks.count { it.acknowledged })
+                    } else {
+                        if (note.parentAck || noteAcks.any { it.acknowledged }) 1 else 0
+                    }
+                    val totalTarget = if (isAllClass) maxOf(students.size, confirmedWaliCount) else 1
+                    val deadlineInfo = LiaisonFeatureHelpers.evaluateDeadlineStatus(note.dueDateKey)
 
                     Card(
                         shape = RoundedCornerShape(20.dp),
                         colors = CardDefaults.cardColors(containerColor = palette.cardBg),
-                        border = BorderStroke(1.2.dp, palette.cardBorder),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                        border = BorderStroke(
+                            width = if (note.isPinned) 1.8.dp else 1.2.dp,
+                            color = if (note.isPinned) Color(0xFFF59E0B) else palette.cardBorder
+                        ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = if (note.isPinned) 4.dp else 2.dp),
+                        onClick = { activeDetailNoteId = note.id },
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
@@ -453,7 +559,7 @@ fun LiaisonScreen(
                                 .fillMaxWidth()
                                 .padding(14.dp)
                         ) {
-                            // Top Row: Category Badge + Timestamp + Delete Icon
+                            // Top Row: Category Badge + Timestamp + Pin & Delete Icons
                             Row(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
@@ -461,7 +567,8 @@ fun LiaisonScreen(
                             ) {
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
                                 ) {
                                     Surface(
                                         shape = RoundedCornerShape(50),
@@ -489,22 +596,91 @@ fun LiaisonScreen(
                                     Text(
                                         text = formatTimestampShort(note.createdAt),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF64748B)
+                                        color = Color(0xFF64748B),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
 
-                                IconButton(
-                                    onClick = { onDeleteNote(note.id) },
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .testTag("delete_liaison_${note.id}")
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = { onTogglePin(note) },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("pin_liaison_${note.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (note.isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                                            contentDescription = if (note.isPinned) "Lepas sematkan catatan" else "Sematkan catatan",
+                                            tint = if (note.isPinned) Color(0xFFD97706) else Color(0xFF64748B),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onDeleteNote(note.id) },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("delete_liaison_${note.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.DeleteOutline,
+                                            contentDescription = "Hapus catatan",
+                                            tint = Color(0xFF64748B),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Feature badges (Pinned, Pop-up, Deadline, Checklist)
+                            if (note.isPinned || note.showPopup || deadlineInfo != null || note.checklistItems.isNotEmpty()) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.DeleteOutline,
-                                        contentDescription = "Hapus catatan",
-                                        tint = Color(0xFF64748B),
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                    if (note.isPinned) {
+                                        LiaisonMiniBadge(
+                                            icon = Icons.Filled.PushPin,
+                                            text = "Disematkan",
+                                            fg = Color(0xFF92400E),
+                                            bg = Color(0xFFFEF3C7)
+                                        )
+                                    }
+                                    if (note.showPopup) {
+                                        LiaisonMiniBadge(
+                                            icon = Icons.Filled.NotificationsActive,
+                                            text = "Pop-up Wali",
+                                            fg = Color(0xFFBE123C),
+                                            bg = Color(0xFFFFE4E6)
+                                        )
+                                    }
+                                    if (deadlineInfo != null) {
+                                        val (dLabel, urgency) = deadlineInfo
+                                        LiaisonMiniBadge(
+                                            icon = Icons.Filled.Event,
+                                            text = dLabel,
+                                            fg = when (urgency) {
+                                                2 -> Color(0xFFBE123C)
+                                                1 -> Color(0xFFB45309)
+                                                else -> palette.accent
+                                            },
+                                            bg = when (urgency) {
+                                                2 -> Color(0xFFFFE4E6)
+                                                1 -> Color(0xFFFEF3C7)
+                                                else -> palette.badgeBg
+                                            }
+                                        )
+                                    }
+                                    if (note.checklistItems.isNotEmpty()) {
+                                        LiaisonMiniBadge(
+                                            icon = Icons.Filled.Checklist,
+                                            text = "${note.checklistItems.size} Perlengkapan",
+                                            fg = Color(0xFF1D4ED8),
+                                            bg = Color(0xFFDBEAFE)
+                                        )
+                                    }
                                 }
                             }
 
@@ -538,39 +714,114 @@ fun LiaisonScreen(
                             // Crisp Inner White Surface for Easy Reading
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = Color.White.copy(alpha = 0.78f),
+                                color = Color.White.copy(alpha = 0.82f),
                                 border = BorderStroke(0.8.dp, palette.cardBorder.copy(alpha = 0.7f)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(
-                                    text = note.content,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = Color(0xFF334155),
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-                                )
+                                ) {
+                                    Text(
+                                        text = note.content,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = Color(0xFF334155)
+                                    )
+                                    if (note.attachmentUrl.isNotBlank()) {
+                                        AsyncImage(
+                                            model = note.attachmentUrl,
+                                            contentDescription = "Foto lampiran ${note.title}",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(145.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable { previewImageUrl = note.attachmentUrl }
+                                        )
+                                    }
+                                }
                             }
 
-                            // Parent Acknowledgement Status Chip
+                            // Latest Reply Preview
+                            val lastReply = noteReplies.lastOrNull()
+                            val lastPreviewText = lastReply?.message ?: note.lastReplyPreview
+                            val lastPreviewAuthor = lastReply?.senderName ?: note.lastReplyAuthor
+                            if (lastPreviewText.isNotBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = Color.White,
+                                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.Chat,
+                                            contentDescription = null,
+                                            tint = Color(0xFF047857),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = lastPreviewAuthor.ifBlank { "Balasan terbaru" },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFF047857),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = lastPreviewText,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = Color(0xFF334155),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Bottom Actions: Read Receipt Summary + Reply Button
                             Row(
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
+                                val isConfirmed = confirmedWaliCount > 0
                                 FilterChip(
-                                    selected = note.parentAck,
-                                    onClick = { onToggleAck(note) },
+                                    selected = isConfirmed,
+                                    onClick = {
+                                        if (isAllClass || noteAcks.isNotEmpty()) {
+                                            activeReceiptNoteId = note.id
+                                        } else {
+                                            onToggleAck(note)
+                                        }
+                                    },
                                     leadingIcon = {
                                         Icon(
-                                            imageVector = if (note.parentAck) Icons.Filled.CheckCircle else Icons.Filled.Schedule,
+                                            imageVector = if (isConfirmed) Icons.Filled.CheckCircle else Icons.Filled.Schedule,
                                             contentDescription = null,
                                             modifier = Modifier.size(16.dp)
                                         )
                                     },
                                     label = {
+                                        val ackLabel = if (isAllClass) {
+                                            "Dibaca $confirmedWaliCount/$totalTarget wali"
+                                        } else if (isConfirmed) {
+                                            "Dikonfirmasi Wali"
+                                        } else {
+                                            "Menunggu Wali"
+                                        }
                                         Text(
-                                            text = if (note.parentAck) "Sudah Dikonfirmasi Orang Tua" else "Menunggu Konfirmasi Wali",
+                                            text = ackLabel,
                                             style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.SemiBold
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     },
                                     colors = FilterChipDefaults.filterChipColors(
@@ -583,12 +834,44 @@ fun LiaisonScreen(
                                     ),
                                     border = FilterChipDefaults.filterChipBorder(
                                         enabled = true,
-                                        selected = note.parentAck,
+                                        selected = isConfirmed,
                                         borderColor = StatusSakit.copy(alpha = 0.35f),
                                         selectedBorderColor = Color(0xFF047857).copy(alpha = 0.35f)
                                     ),
-                                    modifier = Modifier.testTag("toggle_ack_${note.id}")
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("toggle_ack_${note.id}")
                                 )
+
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = Color(0xFF047857),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { activeDetailNoteId = note.id }
+                                        .testTag("liaison_reply_btn_${note.id}")
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.Chat,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = if (replyCount > 0) "Balas ($replyCount)" else "Balas / Detail",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -596,7 +879,7 @@ fun LiaisonScreen(
             }
         }
 
-        // 4. Floating Circular "+" Action Button (bottom-end)
+        // 5. Floating Circular "+" Action Button (bottom-end)
         Surface(
             shape = CircleShape,
             shadowElevation = 8.dp,
@@ -638,11 +921,93 @@ fun LiaisonScreen(
         AddLiaisonDialog(
             students = students,
             onDismiss = { showCreateDialog = false },
-            onConfirm = { stId, stName, cat, title, content ->
-                onAddNote(stId, stName, cat, title, content)
+            onShowError = onShowFeedback,
+            onConfirm = { stId, stName, cat, title, content, pinned, popup, due, checklist, photoBytes ->
+                onAddNote(stId, stName, cat, title, content, pinned, popup, due, checklist, photoBytes)
                 showCreateDialog = false
             }
         )
+    }
+
+    if (activeDetailNote != null) {
+        LiaisonNoteDetailSheet(
+            note = activeDetailNote,
+            replies = repliesByNote[activeDetailNote.id].orEmpty(),
+            acks = acksByNote[activeDetailNote.id].orEmpty(),
+            students = students,
+            onDismiss = { activeDetailNoteId = null },
+            onTogglePin = onTogglePin,
+            onTogglePopup = onTogglePopup,
+            onOpenReadReceipts = { n ->
+                activeDetailNoteId = null
+                activeReceiptNoteId = n.id
+            },
+            onSendReply = { message, bytes ->
+                onSendReply(activeDetailNote, message, bytes)
+            },
+            onPreviewImage = { url -> previewImageUrl = url },
+            onShowFeedback = onShowFeedback
+        )
+    }
+
+    if (activeReceiptNote != null) {
+        LiaisonReadReceiptsSheet(
+            note = activeReceiptNote,
+            students = students,
+            acks = acksByNote[activeReceiptNote.id].orEmpty(),
+            onDismiss = { activeReceiptNoteId = null },
+            onShowFeedback = onShowFeedback
+        )
+    }
+
+    if (showExportPdfSheet) {
+        LiaisonExportPdfSheet(
+            school = schoolTenant,
+            className = className,
+            teacherName = teacherName,
+            students = students,
+            notes = notes,
+            repliesByNote = repliesByNote,
+            acksByNote = acksByNote,
+            onDismiss = { showExportPdfSheet = false },
+            onShowFeedback = onShowFeedback
+        )
+    }
+
+    if (!previewImageUrl.isNullOrBlank()) {
+        LiaisonImagePreviewDialog(
+            imageUrl = previewImageUrl!!,
+            onDismiss = { previewImageUrl = null }
+        )
+    }
+}
+
+@Composable
+internal fun LiaisonMiniBadge(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    text: String,
+    fg: Color,
+    bg: Color
+) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = bg
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(12.dp))
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -682,151 +1047,6 @@ private fun LiaisonSummaryPill(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AddLiaisonDialog(
-    students: List<Student>,
-    onDismiss: () -> Unit,
-    onConfirm: (studentId: String, studentName: String, category: LiaisonCategory, title: String, content: String) -> Unit
-) {
-    val allTarget = Pair("all_class", "Semua Siswa (Pengumuman Kelas)")
-    val options = remember(students) {
-        listOf(allTarget) + students.map { it.id to it.name }
-    }
-    var selectedTarget by remember { mutableStateOf(options.first()) }
-    var targetExpanded by remember { mutableStateOf(false) }
-    var selectedCategory by remember { mutableStateOf(LiaisonCategory.UMUM) }
-    var title by remember { mutableStateOf("") }
-    var content by remember { mutableStateOf("") }
-
-    PortalModalBottomSheet(
-        onDismiss = onDismiss,
-        title = "Tulis Buku Penghubung",
-        subtitle = "Kirim pengumuman kelas atau catatan khusus ke orang tua murid"
-    ) {
-        ExposedDropdownMenuBox(
-            expanded = targetExpanded,
-            onExpandedChange = { targetExpanded = it }
-        ) {
-            OutlinedTextField(
-                value = selectedTarget.second,
-                onValueChange = {},
-                readOnly = true,
-                label = { Text("Penerima") },
-                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = targetExpanded) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-            )
-            ExposedDropdownMenu(
-                expanded = targetExpanded,
-                onDismissRequest = { targetExpanded = false }
-            ) {
-                options.forEach { option ->
-                    DropdownMenuItem(
-                        text = { Text(option.second) },
-                        onClick = {
-                            selectedTarget = option
-                            targetExpanded = false
-                        }
-                    )
-                }
-            }
-        }
-
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.horizontalScroll(rememberScrollState())
-        ) {
-            LiaisonCategory.entries.forEach { cat ->
-                val palette = liaisonPastelPalette(cat)
-                val isSelected = selectedCategory == cat
-                FilterChip(
-                    selected = isSelected,
-                    onClick = { selectedCategory = cat },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = palette.icon,
-                            contentDescription = null,
-                            tint = palette.accent,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    },
-                    label = {
-                        Text(
-                            text = cat.label,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = palette.cardBg,
-                        labelColor = Color(0xFF334155),
-                        selectedContainerColor = palette.badgeBg,
-                        selectedLabelColor = palette.badgeText
-                    ),
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = isSelected,
-                        borderColor = palette.cardBorder,
-                        selectedBorderColor = palette.accent
-                    )
-                )
-            }
-        }
-
-        OutlinedTextField(
-            value = title,
-            onValueChange = { title = it },
-            label = { Text("Judul Catatan") },
-            singleLine = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("liaison_input_title")
-        )
-
-        OutlinedTextField(
-            value = content,
-            onValueChange = { content = it },
-            label = { Text("Isi Catatan untuk Orang Tua") },
-            minLines = 3,
-            maxLines = 5,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("liaison_input_content")
-        )
-
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            OutlinedButton(
-                onClick = onDismiss,
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-            ) {
-                Text("Batal")
-            }
-            Button(
-                onClick = {
-                    onConfirm(selectedTarget.first, selectedTarget.second, selectedCategory, title, content)
-                },
-                enabled = title.isNotBlank() && content.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF047857),
-                    contentColor = Color.White
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .testTag("liaison_submit_button")
-            ) {
-                Text("Kirim Catatan")
-            }
         }
     }
 }

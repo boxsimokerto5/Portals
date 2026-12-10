@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
@@ -79,6 +80,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.auth.ChangeOwnPasswordSheet
+import com.example.data.attendance.AttendanceLeaveStore
 import com.example.data.calendar.IndonesiaHolidayRepository
 import com.example.data.calendar.JavaneseCalendarHelper
 import com.example.data.export.SchoolSubjectsStore
@@ -90,7 +92,10 @@ import com.example.data.model.ChatMessage
 import com.example.data.model.ChatSenderRole
 import com.example.data.model.ChatThread
 import com.example.data.model.GradeRecord
+import com.example.data.model.LiaisonAckRecord
+import com.example.data.model.LiaisonCategory
 import com.example.data.model.LiaisonNote
+import com.example.data.model.LiaisonReply
 import com.example.data.model.NewsAudienceRole
 import com.example.data.model.SavingsTransaction
 import com.example.data.model.SavingsTxType
@@ -151,6 +156,13 @@ fun ParentScreen(
     var gradesList by remember { mutableStateOf<List<GradeRecord>>(emptyList()) }
     var savingsList by remember { mutableStateOf<List<SavingsTransaction>>(emptyList()) }
     var liaisonList by remember { mutableStateOf<List<LiaisonNote>>(emptyList()) }
+    var liaisonRepliesByNote by remember { mutableStateOf<Map<String, List<LiaisonReply>>>(emptyMap()) }
+    var liaisonAcksByNote by remember { mutableStateOf<Map<String, LiaisonAckRecord>>(emptyMap()) }
+    var liaisonFilter by remember { mutableStateOf("ALL") }
+    var dismissedPopupNoteIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showLiaisonPopup by remember { mutableStateOf(false) }
+    var activeParentLiaisonNoteId by remember { mutableStateOf<String?>(null) }
+    var previewImageUrl by remember { mutableStateOf<String?>(null) }
     var calendarNotes by remember { mutableStateOf<List<CalendarNote>>(emptyList()) }
     var banners by remember { mutableStateOf<List<SchoolInfoBanner>>(emptyList()) }
     var schoolSubjects by remember { mutableStateOf<List<SchoolSubject>>(emptyList()) }
@@ -167,6 +179,51 @@ fun ParentScreen(
 
     val selectedChild = remember(children, selectedChildId) {
         children.firstOrNull { it.id == selectedChildId } ?: children.firstOrNull()
+    }
+
+    val visibleLiaisonNotes = remember(liaisonList) {
+        liaisonList
+            .filter { AttendanceLeaveStore.decodeFromLiaisonNote(it) == null }
+            .sortedWith(
+                compareByDescending<LiaisonNote> { it.isPinned }
+                    .thenByDescending { it.createdAt ?: 0L }
+            )
+    }
+
+    val unreadLiaisonNotes = remember(visibleLiaisonNotes, liaisonAcksByNote) {
+        visibleLiaisonNotes.filter { note ->
+            val ack = liaisonAcksByNote[note.id]
+            val isAcked = ack?.acknowledged == true || (note.studentId != "all_class" && note.parentAck)
+            !isAcked
+        }
+    }
+
+    val popupQueueNotes = remember(unreadLiaisonNotes, dismissedPopupNoteIds) {
+        unreadLiaisonNotes
+            .filterNot { it.id in dismissedPopupNoteIds }
+            .sortedWith(
+                compareByDescending<LiaisonNote> { it.showPopup }
+                    .thenByDescending {
+                        it.category == LiaisonCategory.PERHATIAN.name || it.category == LiaisonCategory.TUGAS.name
+                    }
+                    .thenByDescending { it.isPinned }
+                    .thenByDescending { it.createdAt ?: 0L }
+            )
+    }
+
+    val activeParentLiaisonNote = remember(visibleLiaisonNotes, activeParentLiaisonNoteId) {
+        activeParentLiaisonNoteId?.let { id -> visibleLiaisonNotes.firstOrNull { it.id == id } }
+    }
+
+    val filteredParentLiaison = remember(visibleLiaisonNotes, liaisonFilter, liaisonAcksByNote) {
+        when (liaisonFilter) {
+            "ALL" -> visibleLiaisonNotes
+            "UNREAD" -> visibleLiaisonNotes.filter { note ->
+                val ack = liaisonAcksByNote[note.id]
+                !(ack?.acknowledged == true || (note.studentId != "all_class" && note.parentAck))
+            }
+            else -> visibleLiaisonNotes.filter { it.category == liaisonFilter }
+        }
     }
 
     val todayInfo = remember {
@@ -188,7 +245,16 @@ fun ParentScreen(
         repo.fetchChildAttendance(child.id).onSuccess { attendanceList = it }
         repo.fetchChildGrades(child.id).onSuccess { gradesList = it }
         repo.fetchChildSavings(child.id).onSuccess { savingsList = it }
-        repo.fetchParentLiaisonNotes(child.id, child.schoolId, child.userId).onSuccess { liaisonList = it }
+        repo.fetchParentLiaisonNotes(child.id, child.schoolId, child.userId).onSuccess { notes ->
+            liaisonList = notes
+            repo.fetchParentLiaisonReplies(
+                noteIds = notes.map { it.id },
+                studentId = child.id,
+                schoolId = child.schoolId.ifBlank { session.schoolId },
+                teacherUserId = child.userId
+            ).onSuccess { liaisonRepliesByNote = it }
+        }
+        repo.fetchParentLiaisonAcks(child.id).onSuccess { liaisonAcksByNote = it }
         repo.fetchParentCalendarNotes(child.schoolId, child.userId).onSuccess { calendarNotes = it }
         repo.fetchSchoolSubjects(
             schoolId = child.schoolId.ifBlank { session.schoolId },
@@ -221,10 +287,29 @@ fun ParentScreen(
         reloadAll()
     }
 
+    LaunchedEffect(isLoading, popupQueueNotes) {
+        if (!isLoading && popupQueueNotes.isNotEmpty()) {
+            showLiaisonPopup = true
+        }
+    }
+
     LaunchedEffect(session.userId, selectedChild?.id) {
         val child = selectedChild ?: return@LaunchedEffect
         pbClient.runRealtimeLoop(
-            listOf("students", "attendance", "grades", "savings", "liaison_notes", "calendar_notes", "school_subjects", "chat_messages", "chat_threads", "info_banners")
+            listOf(
+                "students",
+                "attendance",
+                "grades",
+                "savings",
+                "liaison_notes",
+                "liaison_replies",
+                "liaison_acks",
+                "calendar_notes",
+                "school_subjects",
+                "chat_messages",
+                "chat_threads",
+                "info_banners"
+            )
         ) {
             loadChildDetails(child)
             repo.fetchParentChildren(session.userId).onSuccess { children = it }
@@ -553,12 +638,61 @@ fun ParentScreen(
                                     val st = AttendanceStatus.fromRaw(selectedChild.attendanceToday)
                                     val (stFg, stBg) = attendanceColors(st)
                                     val avg = if (gradesList.isNotEmpty()) String.format("%.1f", gradesList.map { it.score.toDouble() }.average()) else "-"
-                                    val pendingNotes = liaisonList.count { !it.parentAck }
+                                    val pendingNotes = unreadLiaisonNotes.size
 
                                     Column(
                                         verticalArrangement = Arrangement.spacedBy(12.dp),
                                         modifier = Modifier.padding(horizontal = 16.dp)
                                     ) {
+                                        if (pendingNotes > 0) {
+                                            Card(
+                                                shape = RoundedCornerShape(18.dp),
+                                                colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF4F6)),
+                                                border = BorderStroke(1.2.dp, Color(0xFFFECDD3)),
+                                                onClick = {
+                                                    dismissedPopupNoteIds = emptySet()
+                                                    showLiaisonPopup = true
+                                                },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("parent_unread_liaison_banner")
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                                                ) {
+                                                    Surface(
+                                                        shape = CircleShape,
+                                                        color = Color(0xFFFFE4E6),
+                                                        modifier = Modifier.size(42.dp)
+                                                    ) {
+                                                        Box(contentAlignment = Alignment.Center) {
+                                                            Icon(
+                                                                Icons.Filled.NotificationsActive,
+                                                                contentDescription = null,
+                                                                tint = Color(0xFFE11D48)
+                                                            )
+                                                        }
+                                                    }
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = "$pendingNotes Catatan Buku Penghubung Baru",
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = Color(0xFF9F1239)
+                                                        )
+                                                        Text(
+                                                            text = "Ketuk untuk membaca, mencentang perlengkapan & membalas guru",
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = Color(0xFFBE123C)
+                                                        )
+                                                    }
+                                                    StatusPill("Buka", Color(0xFFBE123C), Color(0xFFFFE4E6))
+                                                }
+                                            }
+                                        }
+
                                         // Child Hero Card (tap to view rich student biodata & history)
                                         Card(
                                             shape = RoundedCornerShape(22.dp),
@@ -625,7 +759,7 @@ fun ParentScreen(
                                             ParentStatCard(
                                                 title = "Buku Penghubung",
                                                 value = "$pendingNotes",
-                                                subtitle = "menunggu konfirmasi",
+                                                subtitle = if (pendingNotes > 0) "menunggu konfirmasi" else "semua terbaca",
                                                 accent = StatusSakit,
                                                 bg = StatusSakitBg,
                                                 onClick = { activeTab = ParentTab.SAVINGS_LIAISON },
@@ -945,11 +1079,49 @@ fun ParentScreen(
                                             }
                                         }
 
-                                        Text("Buku Penghubung Guru", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text("Buku Penghubung Guru", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                            if (unreadLiaisonNotes.isNotEmpty()) {
+                                                StatusPill("${unreadLiaisonNotes.size} belum dibaca", StatusSakit, StatusSakitBg)
+                                            }
+                                        }
                                     }
                                 }
 
-                                if (liaisonList.isEmpty()) {
+                                item {
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        item {
+                                            FilterChip(
+                                                selected = liaisonFilter == "ALL",
+                                                onClick = { liaisonFilter = "ALL" },
+                                                label = { Text("Semua (${visibleLiaisonNotes.size})") }
+                                            )
+                                        }
+                                        item {
+                                            FilterChip(
+                                                selected = liaisonFilter == "UNREAD",
+                                                onClick = { liaisonFilter = "UNREAD" },
+                                                label = { Text("Belum Dibaca (${unreadLiaisonNotes.size})") }
+                                            )
+                                        }
+                                        items(LiaisonCategory.entries) { cat ->
+                                            FilterChip(
+                                                selected = liaisonFilter == cat.name,
+                                                onClick = { liaisonFilter = cat.name },
+                                                label = { Text(cat.label) }
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (filteredParentLiaison.isEmpty()) {
                                     item {
                                         EmptyStatePanel(
                                             icon = Icons.AutoMirrored.Filled.MenuBook,
@@ -959,52 +1131,49 @@ fun ParentScreen(
                                         )
                                     }
                                 } else {
-                                    items(liaisonList, key = { "p_ln_${it.id}" }) { note ->
-                                        Card(
-                                            shape = RoundedCornerShape(16.dp),
-                                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                                        ) {
-                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(14.dp)) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    modifier = Modifier.fillMaxWidth()
-                                                ) {
-                                                    StatusPill(note.category, StatusIzin, StatusIzinBg)
-                                                    StatusPill(
-                                                        text = if (note.parentAck) "Sudah Dikonfirmasi" else "Menunggu Baca",
-                                                        textColor = if (note.parentAck) StatusHadir else StatusSakit,
-                                                        backgroundColor = if (note.parentAck) StatusHadirBg else StatusSakitBg
-                                                    )
-                                                }
-                                                Text(note.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                                Text(note.content, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                Text(formatTimestampShort(note.createdAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                if (!note.parentAck) {
-                                                    Button(
-                                                        onClick = {
-                                                            scope.launch {
-                                                                repo.acknowledgeLiaisonNote(note.id)
-                                                                    .onSuccess {
-                                                                        loadChildDetails(selectedChild)
-                                                                        snackbarHostState.showSnackbar("Catatan dikonfirmasi telah dibaca.")
-                                                                    }
-                                                                    .onFailure {
-                                                                        snackbarHostState.showSnackbar(it.message ?: "Gagal mengonfirmasi catatan.")
-                                                                    }
-                                                            }
-                                                        },
-                                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                                    ) {
-                                                        Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                        Spacer(modifier = Modifier.width(6.dp))
-                                                        Text("Konfirmasi Sudah Dibaca")
+                                    items(filteredParentLiaison, key = { "p_ln_${it.id}" }) { note ->
+                                        ParentLiaisonNoteCard(
+                                            note = note,
+                                            ackRecord = liaisonAcksByNote[note.id],
+                                            replies = liaisonRepliesByNote[note.id].orEmpty(),
+                                            onQuickAcknowledge = { checkedItems ->
+                                                scope.launch {
+                                                    repo.upsertParentLiaisonAck(
+                                                        note = note,
+                                                        student = selectedChild,
+                                                        parentUserId = session.userId,
+                                                        parentName = session.displayName,
+                                                        acknowledged = true,
+                                                        checkedItems = checkedItems,
+                                                        quickResponse = "Sudah Dibaca"
+                                                    ).onSuccess {
+                                                        loadChildDetails(selectedChild)
+                                                        snackbarHostState.showSnackbar("Catatan dikonfirmasi telah dibaca.")
+                                                    }.onFailure {
+                                                        snackbarHostState.showSnackbar(it.message ?: "Gagal mengonfirmasi catatan.")
                                                     }
                                                 }
-                                            }
-                                        }
+                                            },
+                                            onUpdateChecklist = { updatedChecked ->
+                                                scope.launch {
+                                                    val currentAck = liaisonAcksByNote[note.id]?.acknowledged == true ||
+                                                        (note.studentId != "all_class" && note.parentAck)
+                                                    repo.upsertParentLiaisonAck(
+                                                        note = note,
+                                                        student = selectedChild,
+                                                        parentUserId = session.userId,
+                                                        parentName = session.displayName,
+                                                        acknowledged = currentAck,
+                                                        checkedItems = updatedChecked,
+                                                        quickResponse = liaisonAcksByNote[note.id]?.quickResponse.orEmpty()
+                                                    ).onSuccess { saved ->
+                                                        liaisonAcksByNote = liaisonAcksByNote + (note.id to saved)
+                                                    }
+                                                }
+                                            },
+                                            onOpenDetail = { activeParentLiaisonNoteId = note.id },
+                                            onPreviewImage = { url -> previewImageUrl = url }
+                                        )
                                     }
                                 }
 
@@ -1136,6 +1305,126 @@ fun ParentScreen(
                 showChangePasswordSheet = false
                 scope.launch { snackbarHostState.showSnackbar("Kata sandi akun berhasil diperbarui!") }
             }
+        )
+    }
+
+    if (showLiaisonPopup && popupQueueNotes.isNotEmpty() && selectedChild != null && !showNewsGalleryHub) {
+        ParentLiaisonPopupDialog(
+            studentName = selectedChild.name,
+            notes = popupQueueNotes,
+            acksByNote = liaisonAcksByNote,
+            onDismissAll = {
+                dismissedPopupNoteIds = dismissedPopupNoteIds + popupQueueNotes.map { it.id }
+                showLiaisonPopup = false
+            },
+            onConfirmNote = { note, checkedItems, replyMsg ->
+                scope.launch {
+                    val ackResult = if (replyMsg.isNotBlank()) {
+                        repo.sendParentLiaisonReply(
+                            note = note,
+                            student = selectedChild,
+                            parentUserId = session.userId,
+                            parentName = session.displayName,
+                            message = replyMsg,
+                            checkedItems = checkedItems
+                        )
+                    } else {
+                        repo.upsertParentLiaisonAck(
+                            note = note,
+                            student = selectedChild,
+                            parentUserId = session.userId,
+                            parentName = session.displayName,
+                            acknowledged = true,
+                            checkedItems = checkedItems,
+                            quickResponse = "Sudah Dibaca"
+                        )
+                    }
+                    ackResult.onSuccess {
+                        dismissedPopupNoteIds = dismissedPopupNoteIds + note.id
+                        loadChildDetails(selectedChild)
+                        if (popupQueueNotes.size <= 1) {
+                            showLiaisonPopup = false
+                        }
+                        snackbarHostState.showSnackbar(
+                            if (replyMsg.isNotBlank()) "Konfirmasi & balasan terkirim ke guru." else "Catatan dikonfirmasi telah dibaca."
+                        )
+                    }.onFailure { err ->
+                        snackbarHostState.showSnackbar(err.message ?: "Gagal mengirim konfirmasi.")
+                    }
+                }
+            },
+            onPreviewImage = { url -> previewImageUrl = url }
+        )
+    }
+
+    if (activeParentLiaisonNote != null && selectedChild != null) {
+        ParentLiaisonDetailSheet(
+            note = activeParentLiaisonNote,
+            ackRecord = liaisonAcksByNote[activeParentLiaisonNote.id],
+            replies = liaisonRepliesByNote[activeParentLiaisonNote.id].orEmpty(),
+            onDismiss = { activeParentLiaisonNoteId = null },
+            onAcknowledge = { checkedItems, quickResp ->
+                scope.launch {
+                    repo.upsertParentLiaisonAck(
+                        note = activeParentLiaisonNote,
+                        student = selectedChild,
+                        parentUserId = session.userId,
+                        parentName = session.displayName,
+                        acknowledged = true,
+                        checkedItems = checkedItems,
+                        quickResponse = quickResp
+                    ).onSuccess {
+                        loadChildDetails(selectedChild)
+                        snackbarHostState.showSnackbar("Catatan dikonfirmasi telah dibaca.")
+                    }.onFailure { err ->
+                        snackbarHostState.showSnackbar(err.message ?: "Gagal mengonfirmasi catatan.")
+                    }
+                }
+            },
+            onUpdateChecklist = { updatedChecked ->
+                scope.launch {
+                    val currentAck = liaisonAcksByNote[activeParentLiaisonNote.id]?.acknowledged == true ||
+                        (activeParentLiaisonNote.studentId != "all_class" && activeParentLiaisonNote.parentAck)
+                    repo.upsertParentLiaisonAck(
+                        note = activeParentLiaisonNote,
+                        student = selectedChild,
+                        parentUserId = session.userId,
+                        parentName = session.displayName,
+                        acknowledged = currentAck,
+                        checkedItems = updatedChecked,
+                        quickResponse = liaisonAcksByNote[activeParentLiaisonNote.id]?.quickResponse.orEmpty()
+                    ).onSuccess { saved ->
+                        liaisonAcksByNote = liaisonAcksByNote + (activeParentLiaisonNote.id to saved)
+                    }
+                }
+            },
+            onSendReply = { message, checkedItems, photoBytes ->
+                scope.launch {
+                    repo.sendParentLiaisonReply(
+                        note = activeParentLiaisonNote,
+                        student = selectedChild,
+                        parentUserId = session.userId,
+                        parentName = session.displayName,
+                        message = message,
+                        checkedItems = checkedItems,
+                        attachmentBytes = photoBytes
+                    ).onSuccess {
+                        loadChildDetails(selectedChild)
+                        snackbarHostState.showSnackbar("Balasan terkirim ke wali kelas.")
+                    }.onFailure { err ->
+                        snackbarHostState.showSnackbar(err.message ?: "Gagal mengirim balasan.")
+                    }
+                }
+            },
+            onPreviewImage = { url -> previewImageUrl = url },
+            onShowFeedback = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
+        )
+    }
+
+    if (!previewImageUrl.isNullOrBlank()) {
+        LiaisonImagePreviewDialog(
+            imageUrl = previewImageUrl!!,
+            onDismiss = { previewImageUrl = null }
         )
     }
 

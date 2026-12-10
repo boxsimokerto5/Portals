@@ -289,6 +289,8 @@ class PocketBaseSchemaSyncService {
             "grades",
             "savings",
             "liaison_notes",
+            "liaison_replies",
+            "liaison_acks",
             "calendar_notes",
             "chat_threads",
             "chat_messages"
