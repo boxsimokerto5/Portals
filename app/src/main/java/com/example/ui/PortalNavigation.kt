@@ -81,14 +81,29 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.NotificationCompat
 import com.example.auth.PocketBaseAuthSheet
+import com.example.data.attendance.PickupNotificationHelper
+import com.example.data.model.BillingPaymentStatus
+import com.example.data.model.LeaveRequestStatus
+import com.example.data.model.LiaisonCategory
+import com.example.data.model.NewsAudienceRole
+import com.example.data.model.PickupResponseStatus
+import com.example.data.model.SchoolTenant
 import com.example.data.model.Student
 import com.example.data.model.UiState
 import com.example.data.pocketbase.PocketBaseClient
+import com.example.notifications.FcmTokenCoordinator
+import com.example.notifications.PortalFirebaseMessagingService
+import com.example.notifications.PortalNotificationHelper
+import com.example.notifications.TeacherNotificationAction
+import com.example.notifications.TeacherNotificationPrefs
+import com.example.notifications.buildTeacherNotificationItems
 import com.example.ui.components.PortalModalBottomSheet
-import com.example.data.model.LiaisonCategory
-import com.example.data.model.NewsAudienceRole
-import com.example.data.model.SchoolTenant
 import com.example.ui.screens.AcademicsScreen
 import com.example.ui.screens.AcademicsTab
 import com.example.ui.screens.BillingScreen
@@ -101,6 +116,7 @@ import com.example.ui.screens.NewsGalleryHubScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.SavingsScreen
 import com.example.ui.screens.StudentDetailSheet
+import com.example.ui.screens.TeacherNotificationSheet
 import com.example.ui.theme.StatusAlpha
 import com.example.ui.viewmodel.TeacherPortalViewModel
 import kotlinx.coroutines.launch
@@ -131,8 +147,12 @@ fun TeacherPortalApp(
     pbClient: PocketBaseClient,
     isAuthenticated: Boolean,
     userEmail: String?,
+    pendingNotificationRoute: String? = null,
+    pendingNotificationThreadId: String? = null,
+    onConsumeNotificationDeepLink: () -> Unit = {},
     onSignedOut: () -> Unit
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -163,16 +183,50 @@ fun TeacherPortalApp(
     val pickupCalls by viewModel.pickupCalls.collectAsStateWithLifecycle()
     val pickupResponses by viewModel.pickupResponses.collectAsStateWithLifecycle()
     val schoolTenant by viewModel.schoolTenant.collectAsStateWithLifecycle()
+    val fcmDiagnostics by FcmTokenCoordinator.diagnostics.collectAsStateWithLifecycle()
 
     var academicsTab by remember { mutableStateOf(AcademicsTab.ATTENDANCE) }
     var selectedStudentForDetail by remember { mutableStateOf<Student?>(null) }
     var editingStudentForDetail by remember { mutableStateOf<Student?>(null) }
     var showSignOutDialog by remember { mutableStateOf(false) }
     var showAuthSheet by remember { mutableStateOf(false) }
+    var showNotificationSheet by remember { mutableStateOf(false) }
+
+    val notifUserKey = pbClient.currentUserId ?: "local_preview"
+    var readNotificationIds by remember(notifUserKey) {
+        mutableStateOf(TeacherNotificationPrefs.loadReadIds(context, notifUserKey))
+    }
+    var hasSeededInitialNotifAlerts by remember(notifUserKey) { mutableStateOf(false) }
+
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            PortalNotificationHelper.ensureAllChannels(context)
+        }
+    }
+
+    LaunchedEffect(notifUserKey) {
+        PortalNotificationHelper.ensureAllChannels(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !PickupNotificationHelper.hasNotificationPermission(context)
+        ) {
+            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        FcmTokenCoordinator.refreshAndSyncToken(context, pbClient)
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.feedbackMessage.collect { msg ->
             snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        PortalFirebaseMessagingService.incomingPushEvents.collect {
+            if (isAuthenticated) {
+                viewModel.refreshNow()
+            }
         }
     }
 
@@ -240,6 +294,146 @@ fun TeacherPortalApp(
     val attendanceRecords = (attendanceState as? UiState.Success)?.data.orEmpty()
     val liaisonNotes = (liaisonState as? UiState.Success)?.data.orEmpty()
     val threads = (threadsState as? UiState.Success)?.data.orEmpty()
+    val calendarNotes = (calendarState as? UiState.Success)?.data.orEmpty()
+
+    val notificationItems = remember(
+        threads,
+        leaveRequests,
+        billingPayments,
+        pickupResponses,
+        liaisonNotes,
+        calendarNotes,
+        infoBanners,
+        viewModel.todayDateKey,
+        readNotificationIds
+    ) {
+        buildTeacherNotificationItems(
+            chatThreads = threads,
+            leaveRequests = leaveRequests,
+            billingPayments = billingPayments,
+            pickupResponses = pickupResponses,
+            liaisonNotes = liaisonNotes,
+            calendarNotes = calendarNotes,
+            infoBanners = infoBanners,
+            todayDateKey = viewModel.todayDateKey,
+            readIds = readNotificationIds
+        )
+    }
+    val unreadNotificationCount = remember(notificationItems) {
+        notificationItems.count { !it.isRead }
+    }
+
+    LaunchedEffect(pendingNotificationRoute, pendingNotificationThreadId) {
+        val route = pendingNotificationRoute
+        val threadId = pendingNotificationThreadId
+        if (!threadId.isNullOrBlank()) {
+            viewModel.setActiveThread(threadId)
+            navController.navigate("chat_room/$threadId") { launchSingleTop = true }
+            onConsumeNotificationDeepLink()
+        } else if (!route.isNullOrBlank()) {
+            when {
+                route.startsWith("chat_room/") -> {
+                    val tid = route.removePrefix("chat_room/")
+                    if (tid.isNotBlank()) {
+                        viewModel.setActiveThread(tid)
+                        navController.navigate(route) { launchSingleTop = true }
+                    }
+                }
+                route == "academics_attendance" || route == "academics_pickup" -> {
+                    academicsTab = AcademicsTab.ATTENDANCE
+                    navigateToTab(ROUTE_ACADEMICS)
+                }
+                route == "academics_grades" -> {
+                    academicsTab = AcademicsTab.GRADES
+                    navigateToTab(ROUTE_ACADEMICS)
+                }
+                route in setOf(ROUTE_DASHBOARD, ROUTE_CHAT, ROUTE_BILLING, ROUTE_LIAISON, ROUTE_CALENDAR, ROUTE_SAVINGS, ROUTE_NEWS_GALLERY, ROUTE_PROFILE) -> {
+                    navigateToTab(route)
+                }
+            }
+            onConsumeNotificationDeepLink()
+        }
+    }
+
+    // Trigger high-priority local OS notifications for newly arriving urgent teacher events in Cloud mode
+    LaunchedEffect(isAuthenticated, pickupResponses, leaveRequests, billingPayments, threads) {
+        if (!isAuthenticated) return@LaunchedEffect
+        val pickupKeys = pickupResponses
+            .filter { PickupResponseStatus.fromRaw(it.status) == PickupResponseStatus.ARRIVED_GATE }
+            .map { "os_pickup_arrived_${it.id}" }
+        val leaveKeys = leaveRequests
+            .filter { it.status == LeaveRequestStatus.PENDING }
+            .map { "os_leave_pending_${it.id}" }
+        val billingKeys = billingPayments
+            .filter { BillingPaymentStatus.fromRaw(it.status) == BillingPaymentStatus.PENDING }
+            .map { "os_billing_pending_${it.id}" }
+        val chatKeys = threads
+            .filter { it.unreadCount > 0 }
+            .map { "os_chat_${it.id}_${it.unreadCount}_${it.updatedAt ?: 0L}" }
+
+        if (!hasSeededInitialNotifAlerts) {
+            PortalNotificationHelper.seedSeenKeys(context, pickupKeys + leaveKeys + billingKeys + chatKeys)
+            hasSeededInitialNotifAlerts = true
+            return@LaunchedEffect
+        }
+
+        pickupResponses
+            .filter { PickupResponseStatus.fromRaw(it.status) == PickupResponseStatus.ARRIVED_GATE }
+            .forEach { resp ->
+                PortalNotificationHelper.showHighPriorityAlertOnce(
+                    context = context,
+                    dedupKey = "os_pickup_arrived_${resp.id}",
+                    title = "Penjemput di Gerbang • ${resp.studentName}",
+                    body = "${resp.pickerName.ifBlank { resp.parentName }} sudah tiba di gerbang sekolah.",
+                    channelId = PortalNotificationHelper.URGENT_CHANNEL_ID,
+                    targetRoute = "academics_pickup",
+                    category = NotificationCompat.CATEGORY_EVENT
+                )
+            }
+
+        leaveRequests
+            .filter { it.status == LeaveRequestStatus.PENDING }
+            .forEach { req ->
+                PortalNotificationHelper.showHighPriorityAlertOnce(
+                    context = context,
+                    dedupKey = "os_leave_pending_${req.id}",
+                    title = "Pengajuan ${req.requestedStatus.label} • ${req.studentName}",
+                    body = "${req.parentName.ifBlank { "Wali Murid" }} mengajukan ${req.requestedStatus.label} (${req.dateKey}).",
+                    channelId = PortalNotificationHelper.URGENT_CHANNEL_ID,
+                    targetRoute = "academics_attendance",
+                    category = NotificationCompat.CATEGORY_EVENT
+                )
+            }
+
+        billingPayments
+            .filter { BillingPaymentStatus.fromRaw(it.status) == BillingPaymentStatus.PENDING }
+            .forEach { pay ->
+                PortalNotificationHelper.showHighPriorityAlertOnce(
+                    context = context,
+                    dedupKey = "os_billing_pending_${pay.id}",
+                    title = "Bukti Pembayaran Baru • ${pay.studentName}",
+                    body = "Menunggu verifikasi dari ${pay.payerName.ifBlank { "Wali Murid" }}.",
+                    channelId = PortalNotificationHelper.URGENT_CHANNEL_ID,
+                    targetRoute = ROUTE_BILLING,
+                    category = NotificationCompat.CATEGORY_EVENT
+                )
+            }
+
+        threads
+            .filter { it.unreadCount > 0 }
+            .forEach { thread ->
+                PortalNotificationHelper.showHighPriorityAlertOnce(
+                    context = context,
+                    dedupKey = "os_chat_${thread.id}_${thread.unreadCount}_${thread.updatedAt ?: 0L}",
+                    title = "Pesan Baru • ${thread.studentName}",
+                    body = "${thread.parentName.ifBlank { "Wali Murid" }}: ${thread.lastMessage.ifBlank { "Mengirim pesan" }}",
+                    channelId = PortalNotificationHelper.CHAT_CHANNEL_ID,
+                    targetRoute = "chat_room/${thread.id}",
+                    threadId = thread.id,
+                    category = NotificationCompat.CATEGORY_MESSAGE
+                )
+            }
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isWideScreen = maxWidth >= 700.dp
@@ -486,7 +680,9 @@ fun TeacherPortalApp(
                                         viewModel.addLiaisonNote(stId, stName, cat, title, content)
                                     },
                                     onCloudActionClick = { handleCloudAction() },
-                                    onExitToLogin = { handleExitAction() }
+                                    onExitToLogin = { handleExitAction() },
+                                    unreadNotificationCount = unreadNotificationCount,
+                                    onOpenNotifications = { showNotificationSheet = true }
                                 )
                             }
 
@@ -905,8 +1101,62 @@ fun TeacherPortalApp(
             onAuthSuccess = { session ->
                 showAuthSheet = false
                 scope.launch {
+                    FcmTokenCoordinator.refreshAndSyncToken(context, pbClient)
                     snackbarHostState.showSnackbar("Terhubung ke PocketBase (${session.email})")
                 }
+            }
+        )
+    }
+
+    if (showNotificationSheet) {
+        TeacherNotificationSheet(
+            items = notificationItems,
+            fcmDiagnostics = fcmDiagnostics,
+            onDismiss = { showNotificationSheet = false },
+            onItemClick = { item ->
+                readNotificationIds = TeacherNotificationPrefs.markRead(
+                    context = context,
+                    userKey = notifUserKey,
+                    ids = listOf(item.id)
+                )
+                showNotificationSheet = false
+                when (item.action) {
+                    TeacherNotificationAction.OPEN_CHAT_THREAD -> {
+                        val tid = item.threadId
+                        if (!tid.isNullOrBlank()) {
+                            viewModel.setActiveThread(tid)
+                            navController.navigate("chat_room/$tid") { launchSingleTop = true }
+                        } else {
+                            navigateToTab(ROUTE_CHAT)
+                        }
+                    }
+                    TeacherNotificationAction.OPEN_CHAT_LIST -> navigateToTab(ROUTE_CHAT)
+                    TeacherNotificationAction.OPEN_ATTENDANCE_LEAVE,
+                    TeacherNotificationAction.OPEN_ATTENDANCE_PICKUP -> {
+                        academicsTab = AcademicsTab.ATTENDANCE
+                        navigateToTab(ROUTE_ACADEMICS)
+                    }
+                    TeacherNotificationAction.OPEN_BILLING -> navigateToTab(ROUTE_BILLING)
+                    TeacherNotificationAction.OPEN_LIAISON -> navigateToTab(ROUTE_LIAISON)
+                    TeacherNotificationAction.OPEN_CALENDAR -> navigateToTab(ROUTE_CALENDAR)
+                    TeacherNotificationAction.OPEN_NEWS_GALLERY -> navigateToTab(ROUTE_NEWS_GALLERY)
+                }
+            },
+            onMarkAllRead = {
+                readNotificationIds = TeacherNotificationPrefs.markRead(
+                    context = context,
+                    userKey = notifUserKey,
+                    ids = notificationItems.map { it.id }
+                )
+            },
+            onRefreshFcm = {
+                scope.launch {
+                    val diag = FcmTokenCoordinator.refreshAndSyncToken(context, pbClient)
+                    snackbarHostState.showSnackbar(diag.status.label)
+                }
+            },
+            onFeedback = { msg ->
+                scope.launch { snackbarHostState.showSnackbar(msg) }
             }
         )
     }

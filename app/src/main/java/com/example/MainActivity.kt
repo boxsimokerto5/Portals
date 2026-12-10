@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -27,6 +28,8 @@ import com.example.auth.PortalAuthScreen
 import com.example.data.model.PortalRole
 import com.example.data.pocketbase.PocketBaseClient
 import com.example.data.repository.PortalRepository
+import com.example.notifications.FcmTokenCoordinator
+import com.example.notifications.PortalNotificationHelper
 import com.example.ui.TeacherPortalApp
 import com.example.ui.screens.ParentScreen
 import com.example.ui.screens.SchoolAdminScreen
@@ -36,33 +39,82 @@ import com.example.ui.viewmodel.TeacherPortalViewModel
 import com.example.update.AppUpdateHost
 
 class MainActivity : ComponentActivity() {
+    private var pendingNotifRoute by mutableStateOf<String?>(null)
+    private var pendingNotifThreadId by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        PortalNotificationHelper.ensureAllChannels(this)
+        extractNotificationDeepLink(intent)
         setContent {
             PortalSekolahTheme {
-                AppContent()
+                AppContent(
+                    pendingNotifRoute = pendingNotifRoute,
+                    pendingNotifThreadId = pendingNotifThreadId,
+                    onConsumeNotificationDeepLink = {
+                        pendingNotifRoute = null
+                        pendingNotifThreadId = null
+                    }
+                )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractNotificationDeepLink(intent)
+    }
+
+    private fun extractNotificationDeepLink(intent: Intent?) {
+        if (intent == null) return
+        val route = intent.getStringExtra(PortalNotificationHelper.EXTRA_NOTIF_ROUTE)
+        val threadId = intent.getStringExtra(PortalNotificationHelper.EXTRA_NOTIF_THREAD_ID)
+        if (!route.isNullOrBlank()) {
+            pendingNotifRoute = route
+        }
+        if (!threadId.isNullOrBlank()) {
+            pendingNotifThreadId = threadId
         }
     }
 }
 
 @Composable
-fun AppContent() {
+fun AppContent(
+    pendingNotifRoute: String? = null,
+    pendingNotifThreadId: String? = null,
+    onConsumeNotificationDeepLink: () -> Unit = {}
+) {
     val context = LocalContext.current
     val pbClient = remember(context) { PocketBaseClient(context) }
+    val session by pbClient.session.collectAsStateWithLifecycle()
 
     LaunchedEffect(pbClient) {
         pbClient.refreshSessionIfPresent()
     }
 
+    LaunchedEffect(pbClient, session?.userId) {
+        FcmTokenCoordinator.refreshAndSyncToken(context, pbClient)
+    }
+
     AppUpdateHost(pbClient = pbClient) {
-        AppSessionRouter(pbClient = pbClient)
+        AppSessionRouter(
+            pbClient = pbClient,
+            pendingNotifRoute = pendingNotifRoute,
+            pendingNotifThreadId = pendingNotifThreadId,
+            onConsumeNotificationDeepLink = onConsumeNotificationDeepLink
+        )
     }
 }
 
 @Composable
-private fun AppSessionRouter(pbClient: PocketBaseClient) {
+private fun AppSessionRouter(
+    pbClient: PocketBaseClient,
+    pendingNotifRoute: String? = null,
+    pendingNotifThreadId: String? = null,
+    onConsumeNotificationDeepLink: () -> Unit = {}
+) {
     val session by pbClient.session.collectAsStateWithLifecycle()
     var useLocalTeacherPreview by rememberSaveable { mutableStateOf(false) }
 
@@ -187,6 +239,9 @@ private fun AppSessionRouter(pbClient: PocketBaseClient) {
                     pbClient = pbClient,
                     isAuthenticated = activeSession != null,
                     userEmail = activeSession?.email,
+                    pendingNotificationRoute = pendingNotifRoute,
+                    pendingNotificationThreadId = pendingNotifThreadId,
+                    onConsumeNotificationDeepLink = onConsumeNotificationDeepLink,
                     onSignedOut = {
                         pbClient.signOut()
                         useLocalTeacherPreview = false

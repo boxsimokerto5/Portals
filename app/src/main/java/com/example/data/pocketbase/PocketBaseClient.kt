@@ -105,6 +105,41 @@ class PocketBaseClient(
         saveSession(current.copy(schoolId = schoolId, schoolCode = schoolCode))
     }
 
+    /**
+     * Best-effort sync of the Android FCM registration token to the authenticated PocketBase
+     * user record. Returns true if persisted on the server, false if the server schema doesn't
+     * define the optional fcmToken field yet.
+     */
+    suspend fun syncDeviceFcmToken(fcmToken: String): Result<Boolean> = withContext(Dispatchers.IO) {
+        runCatching {
+            val active = _session.value ?: return@runCatching false
+            val cleanToken = fcmToken.trim()
+            if (cleanToken.isBlank()) return@runCatching false
+            val body = JSONObject()
+                .put("fcmToken", cleanToken)
+                .put("fcmPlatform", "android")
+                .put("fcmUpdatedAt", System.currentTimeMillis())
+            try {
+                requestJson(
+                    method = "PATCH",
+                    path = "/api/collections/users/records/${active.userId}",
+                    body = body,
+                    includeAuth = true,
+                    authTokenOverride = active.token
+                )
+                true
+            } catch (e: PocketBaseException) {
+                // PocketBase returns 400/403/404 if custom fcmToken field is not added to users schema yet.
+                if (e.statusCode in listOf(400, 403, 404)) {
+                    Log.d(TAG, "Optional fcmToken sync skipped on server (HTTP ${e.statusCode})")
+                    false
+                } else {
+                    throw e
+                }
+            }
+        }
+    }
+
     suspend fun signInWithPassword(identity: String, password: String): Result<PocketBaseSession> =
         withContext(Dispatchers.IO) {
             runCatching {

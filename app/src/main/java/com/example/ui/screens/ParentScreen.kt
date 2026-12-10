@@ -122,6 +122,8 @@ import com.example.data.model.Student
 import com.example.data.pocketbase.PocketBaseClient
 import com.example.data.pocketbase.PocketBaseSession
 import com.example.data.repository.MultiTenantRepository
+import com.example.notifications.PortalFirebaseMessagingService
+import com.example.notifications.PortalNotificationHelper
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.PortalModalBottomSheet
 import com.example.ui.components.StatusPill
@@ -353,11 +355,22 @@ fun ParentScreen(
     }
 
     LaunchedEffect(session.userId) {
-        PickupNotificationHelper.ensurePickupChannel(context)
+        PortalNotificationHelper.ensureAllChannels(context)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !PickupNotificationHelper.hasNotificationPermission(context)) {
             notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         reloadAll()
+    }
+
+    LaunchedEffect(selectedChild?.id) {
+        PortalFirebaseMessagingService.incomingPushEvents.collect {
+            val child = selectedChild
+            if (child != null) {
+                loadChildDetails(child)
+            } else {
+                reloadAll()
+            }
+        }
     }
 
     LaunchedEffect(parentAttendanceRules, selectedChild?.id) {

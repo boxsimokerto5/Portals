@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
@@ -43,8 +44,12 @@ import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -56,6 +61,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -136,7 +142,9 @@ fun DashboardScreen(
     onMarkAllPresent: () -> Unit,
     onAddQuickLiaisonNote: (studentId: String, studentName: String, category: LiaisonCategory, title: String, content: String) -> Unit,
     onCloudActionClick: () -> Unit,
-    onExitToLogin: () -> Unit
+    onExitToLogin: () -> Unit,
+    unreadNotificationCount: Int = 0,
+    onOpenNotifications: () -> Unit = {}
 ) {
     var showAddStudentDialog by remember { mutableStateOf(false) }
     var showEditClassDialog by remember { mutableStateOf(false) }
@@ -200,10 +208,10 @@ fun DashboardScreen(
                         .statusBarsPadding()
                         .padding(horizontal = 16.dp, vertical = 14.dp)
                 ) {
-                    // Top Bar: White Search Pill + Dark Translucent Class Pill + Circular White Action Buttons
+                    // Top Bar: White Search Pill + Dark Translucent Class Pill + Bell + Circular Action Buttons
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Surface(
@@ -218,15 +226,15 @@ fun DashboardScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(horizontal = 14.dp)
+                                    .padding(horizontal = 12.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Search,
                                     contentDescription = "Cari siswa",
                                     tint = teacherHeroMid,
-                                    modifier = Modifier.size(19.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
-                                Spacer(modifier = Modifier.width(8.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Box(modifier = Modifier.weight(1f)) {
                                     if (searchQuery.isEmpty()) {
                                         Text(
@@ -273,20 +281,21 @@ fun DashboardScreen(
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
                             modifier = Modifier
                                 .height(46.dp)
+                                .widthIn(max = 108.dp)
                                 .clip(RoundedCornerShape(999.dp))
                                 .clickable { showEditClassDialog = true }
                                 .testTag("edit_class_button")
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                modifier = Modifier.padding(horizontal = 12.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Star,
                                     contentDescription = null,
                                     tint = Color(0xFFFDE68A),
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(15.dp)
                                 )
                                 Text(
                                     text = (profile?.className ?: "Kelas 5A").uppercase(),
@@ -299,13 +308,60 @@ fun DashboardScreen(
                             }
                         }
 
+                        // Teacher Notification Bell with Unread Badge
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.White.copy(alpha = 0.96f),
+                            shadowElevation = 3.dp,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .minimumInteractiveComponentSize()
+                                .clip(CircleShape)
+                                .clickable(onClick = onOpenNotifications)
+                                .testTag("teacher_notification_bell_button")
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                BadgedBox(
+                                    badge = {
+                                        if (unreadNotificationCount > 0) {
+                                            Badge(
+                                                containerColor = com.example.ui.theme.StatusAlpha,
+                                                contentColor = Color.White
+                                            ) {
+                                                Text(
+                                                    text = if (unreadNotificationCount > 9) "9+" else "$unreadNotificationCount",
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = if (unreadNotificationCount > 0) {
+                                            Icons.Filled.NotificationsActive
+                                        } else {
+                                            Icons.Outlined.Notifications
+                                        },
+                                        contentDescription = if (unreadNotificationCount > 0) {
+                                            "Notifikasi guru ($unreadNotificationCount belum dibaca)"
+                                        } else {
+                                            "Notifikasi guru"
+                                        },
+                                        tint = if (unreadNotificationCount > 0) teacherWarmAccent else teacherHeroStart,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+
                         if (!isAuthenticated) {
                             Surface(
                                 shape = CircleShape,
                                 color = Color.White.copy(alpha = 0.96f),
                                 shadowElevation = 3.dp,
                                 modifier = Modifier
-                                    .size(46.dp)
+                                    .size(44.dp)
+                                    .minimumInteractiveComponentSize()
                                     .clip(CircleShape)
                                     .clickable(onClick = onCloudActionClick)
                                     .testTag("cloud_sync_button")
@@ -315,7 +371,7 @@ fun DashboardScreen(
                                         imageVector = Icons.Filled.CloudUpload,
                                         contentDescription = "Sinkron Cloud",
                                         tint = Color(0xFF0F172A),
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(19.dp)
                                     )
                                 }
                             }
@@ -326,7 +382,8 @@ fun DashboardScreen(
                             color = Color.White.copy(alpha = 0.96f),
                             shadowElevation = 3.dp,
                             modifier = Modifier
-                                .size(46.dp)
+                                .size(44.dp)
+                                .minimumInteractiveComponentSize()
                                 .clip(CircleShape)
                                 .clickable(onClick = onExitToLogin)
                                 .testTag(if (isAuthenticated) "sign_out_button" else "dashboard_exit_button")
@@ -336,7 +393,7 @@ fun DashboardScreen(
                                     imageVector = Icons.AutoMirrored.Filled.Logout,
                                     contentDescription = if (isAuthenticated) "Keluar cloud" else "Keluar ke halaman login",
                                     tint = teacherWarmAccent,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(19.dp)
                                 )
                             }
                         }
