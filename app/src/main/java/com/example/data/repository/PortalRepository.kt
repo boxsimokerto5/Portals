@@ -5,6 +5,7 @@ import com.example.data.attendance.AttendanceRulesStore
 import com.example.data.attendance.PickupLocalStore
 import com.example.data.billing.BillingFeatureHelpers
 import com.example.data.billing.BillingLocalStore
+import com.example.data.export.SchoolLetterheadStore
 import com.example.data.export.SchoolSubjectsStore
 import com.example.data.liaison.LiaisonFeatureHelpers
 import com.example.data.liaison.LiaisonLocalEnhancementsStore
@@ -38,6 +39,7 @@ import com.example.data.model.SavingsTxType
 import com.example.data.model.SchoolBillingConfig
 import com.example.data.model.SchoolInfoBanner
 import com.example.data.model.SchoolSubject
+import com.example.data.model.SchoolTenant
 import com.example.data.model.Student
 import com.example.data.model.StudentBiodataHelper
 import com.example.data.model.StudentBiodataInput
@@ -78,6 +80,7 @@ class PortalRepository(
     private val _billingPayments = MutableStateFlow<List<BillingPayment>>(emptyList())
     private val _pickupCalls = MutableStateFlow<List<PickupCall>>(emptyList())
     private val _pickupResponses = MutableStateFlow<List<PickupResponse>>(emptyList())
+    private val _schoolTenant = MutableStateFlow<SchoolTenant?>(null)
 
     private fun requireUserId(): String {
         return pb.currentUserId?.takeIf { it.isNotBlank() }
@@ -175,10 +178,13 @@ class PortalRepository(
 
     fun observePickupResponses(@Suppress("UNUSED_PARAMETER") uid: String): Flow<List<PickupResponse>> = _pickupResponses
 
+    fun observeSchoolTenant(): Flow<SchoolTenant?> = _schoolTenant
+
     // --- Initial Sync & PocketBase Realtime Loop ---
 
     suspend fun syncAll(uid: String, todayDateKey: String) {
         refreshProfile(uid)
+        refreshSchoolTenant()
         refreshSchoolSubjects()
         refreshAttendanceRules(uid)
         refreshStudents(uid)
@@ -205,6 +211,7 @@ class PortalRepository(
         activeThreadIdProvider: () -> String?
     ) {
         val collections = listOf(
+            "schools",
             "teacher_profiles",
             "school_subjects",
             "attendance_rules",
@@ -228,7 +235,11 @@ class PortalRepository(
         pb.runRealtimeLoop(collections) { collection ->
             try {
                 when (collection) {
-                    "teacher_profiles" -> refreshProfile(uid)
+                    "schools" -> refreshSchoolTenant()
+                    "teacher_profiles" -> {
+                        refreshProfile(uid)
+                        refreshSchoolTenant()
+                    }
                     "school_subjects" -> refreshSchoolSubjects()
                     "attendance_rules" -> refreshAttendanceRules(uid)
                     "pickup_calls" -> {
@@ -264,6 +275,37 @@ class PortalRepository(
             } catch (e: Exception) {
                 Log.w(TAG, "Realtime refresh failed for $collection: ${e.message}")
             }
+        }
+    }
+
+    suspend fun refreshSchoolTenant() {
+        val sid = currentSchoolId()
+        val scode = currentSchoolCode()
+        val fallback = SchoolTenant(
+            id = sid,
+            schoolCode = scode.ifBlank { "SDN-NUSANTARA-01" },
+            name = _profile.value?.schoolName?.ifBlank { null }
+                ?: pb.session.value?.schoolName?.ifBlank { null }
+                ?: "SDN Nusantara 01"
+        )
+        if (sid.isBlank() && scode.isBlank()) {
+            _schoolTenant.value = SchoolLetterheadStore.mergeWithLocal(pb.appContext, fallback)
+            return
+        }
+        val filter = if (sid.isNotBlank()) {
+            "id='${escapeFilter(sid)}'"
+        } else {
+            "schoolCode='${escapeFilter(scode)}'"
+        }
+        runCatching {
+            val res = pb.listRecords("schools", filter = filter, perPage = 1)
+            res.optJSONArray("items")?.optJSONObject(0)?.toSchoolTenant()
+        }.onSuccess { remote ->
+            val resolved = remote ?: fallback
+            _schoolTenant.value = SchoolLetterheadStore.mergeWithLocal(pb.appContext, resolved)
+        }.onFailure { err ->
+            Log.w(TAG, "refreshSchoolTenant fallback local: ${err.message}")
+            _schoolTenant.value = SchoolLetterheadStore.mergeWithLocal(pb.appContext, _schoolTenant.value ?: fallback)
         }
     }
 
@@ -2469,6 +2511,25 @@ class PortalRepository(
         pickedUpAtMillis = optLong("pickedUpAtMillis", 0L),
         verifiedByTeacher = optString("verifiedByTeacher"),
         createdAt = parseTimestampMillis(optString("created"))
+    )
+
+    private fun JSONObject.toSchoolTenant() = SchoolTenant(
+        id = optString("id"),
+        ownerId = optString("ownerId"),
+        schoolCode = optString("schoolCode"),
+        name = optString("name"),
+        npsn = optString("npsn"),
+        city = optString("city"),
+        province = optString("province"),
+        headerSubtitle = optString("headerSubtitle"),
+        address = optString("address"),
+        phone = optString("phone"),
+        principalName = optString("principalName"),
+        principalNip = optString("principalNip"),
+        logoBase64 = optString("logoBase64"),
+        active = optBoolean("active", true),
+        createdAt = parseTimestampMillis(optString("created")),
+        updatedAt = parseTimestampMillis(optString("updated"))
     )
 
     companion object {

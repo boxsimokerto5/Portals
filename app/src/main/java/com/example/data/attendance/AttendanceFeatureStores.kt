@@ -15,8 +15,10 @@ import com.example.data.model.PickupPresetType
 import com.example.data.model.PickupResponse
 import com.example.data.model.PickupResponseStatus
 import com.example.data.model.Student
+import com.example.data.model.StudentBiodataHelper
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
+import com.google.zxing.oned.Code128Writer
 import com.google.zxing.qrcode.QRCodeWriter
 import org.json.JSONArray
 import org.json.JSONObject
@@ -300,6 +302,33 @@ object StudentQrHelper {
         return "PORTAL_QR|$code|$nisPart|${student.id}"
     }
 
+    fun resolveBarcodeToken(student: Student): Pair<String, Boolean> {
+        val cleanNik = StudentBiodataHelper.sanitizeIdentityDigits(student.nik)
+        val isRealNik = cleanNik.length >= 6 && !StudentBiodataHelper.isCorruptedScientificNumber(cleanNik)
+        if (isRealNik) return cleanNik to true
+        val cleanNisn = StudentBiodataHelper.sanitizeIdentityDigits(student.nisn)
+        if (cleanNisn.length >= 4 && !StudentBiodataHelper.isCorruptedScientificNumber(cleanNisn)) {
+            return cleanNisn to false
+        }
+        val cleanNis = student.nis.trim().filter { it.isLetterOrDigit() || it == '-' }
+        if (cleanNis.isNotBlank()) return cleanNis to false
+        return student.id.take(12).ifBlank { "PS-SISWA" } to false
+    }
+
+    fun hasValidNik(student: Student): Boolean {
+        val cleanNik = StudentBiodataHelper.sanitizeIdentityDigits(student.nik)
+        return cleanNik.length >= 12 && !StudentBiodataHelper.isCorruptedScientificNumber(cleanNik)
+    }
+
+    fun maskNikForDisplay(rawToken: String, isNik: Boolean = true): String {
+        val clean = rawToken.trim()
+        if (!isNik || clean.length < 10) return clean
+        val prefix = clean.take(4)
+        val suffix = clean.takeLast(4)
+        val hiddenCount = (clean.length - 8).coerceIn(4, 10)
+        return "$prefix${"•".repeat(hiddenCount)}$suffix"
+    }
+
     fun findStudentByQrOrNis(rawInput: String, students: List<Student>): Student? {
         val clean = rawInput.trim()
         if (clean.isEmpty()) return null
@@ -317,24 +346,56 @@ object StudentQrHelper {
             }
         }
 
+        val cleanDigits = StudentBiodataHelper.sanitizeIdentityDigits(clean)
         return students.firstOrNull { it.id.equals(clean, ignoreCase = true) }
+            ?: students.firstOrNull {
+                val stNik = StudentBiodataHelper.sanitizeIdentityDigits(it.nik)
+                stNik.isNotBlank() && (stNik.equals(cleanDigits, ignoreCase = true) || it.nik.equals(clean, ignoreCase = true))
+            }
             ?: students.firstOrNull { it.nis.equals(clean, ignoreCase = true) }
             ?: students.firstOrNull { it.nisn.isNotBlank() && it.nisn.equals(clean, ignoreCase = true) }
             ?: students.firstOrNull { it.name.equals(clean, ignoreCase = true) }
     }
 
-    fun generateQrBitmap(payload: String, sizePx: Int = 360): Bitmap {
+    fun generateQrBitmap(
+        payload: String,
+        sizePx: Int = 360,
+        darkColor: Int = Color.rgb(6, 78, 59)
+    ): Bitmap {
         val hints = mapOf(EncodeHintType.MARGIN to 1)
         val bitMatrix = QRCodeWriter().encode(payload, BarcodeFormat.QR_CODE, sizePx, sizePx, hints)
         val w = bitMatrix.width
         val h = bitMatrix.height
         val pixels = IntArray(w * h)
-        val dark = Color.rgb(6, 78, 59) // Deep Emerald QR modules
         val light = Color.WHITE
         for (y in 0 until h) {
             val offset = y * w
             for (x in 0 until w) {
-                pixels[offset + x] = if (bitMatrix[x, y]) dark else light
+                pixels[offset + x] = if (bitMatrix[x, y]) darkColor else light
+            }
+        }
+        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
+            setPixels(pixels, 0, w, 0, 0, w, h)
+        }
+    }
+
+    fun generateBarcode128Bitmap(
+        payload: String,
+        widthPx: Int = 560,
+        heightPx: Int = 130,
+        barColor: Int = Color.rgb(15, 23, 42)
+    ): Bitmap {
+        val safePayload = payload.trim().ifBlank { "000000" }.take(48)
+        val hints = mapOf(EncodeHintType.MARGIN to 4)
+        val bitMatrix = Code128Writer().encode(safePayload, BarcodeFormat.CODE_128, widthPx, heightPx, hints)
+        val w = bitMatrix.width
+        val h = bitMatrix.height
+        val pixels = IntArray(w * h)
+        val light = Color.WHITE
+        for (y in 0 until h) {
+            val offset = y * w
+            for (x in 0 until w) {
+                pixels[offset + x] = if (bitMatrix[x, y]) barColor else light
             }
         }
         return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {

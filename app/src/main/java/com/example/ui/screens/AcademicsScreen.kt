@@ -136,6 +136,7 @@ fun AcademicsScreen(
     selectedTab: AcademicsTab,
     onSelectTab: (AcademicsTab) -> Unit,
     profile: TeacherProfile?,
+    schoolTenant: SchoolTenant? = null,
     todayDateKey: String,
     todayLabel: String,
     studentsState: UiState<List<Student>>,
@@ -175,16 +176,21 @@ fun AcademicsScreen(
         schoolSubjects.filter { it.active }.ifEmpty { SchoolSubjectsStore.fallbackDefaultSubjects() }
     }
 
-    val schoolName = profile?.schoolName?.ifBlank { null } ?: "SDN Nusantara 01"
+    val schoolName = schoolTenant?.name?.ifBlank { null }
+        ?: profile?.schoolName?.ifBlank { null }
+        ?: "SDN Nusantara 01"
     val className = profile?.className?.ifBlank { null } ?: "Kelas 5A"
-    val schoolCode = profile?.schoolCode?.ifBlank { null } ?: "SDN-NUSANTARA-01"
-    val schoolTenant = remember(profile, schoolName, schoolCode) {
-        SchoolTenant(
+    val schoolCode = schoolTenant?.schoolCode?.ifBlank { null }
+        ?: profile?.schoolCode?.ifBlank { null }
+        ?: "SDN-NUSANTARA-01"
+    val resolvedSchoolTenant = remember(schoolTenant, profile, schoolName, schoolCode) {
+        val base = schoolTenant ?: SchoolTenant(
             id = profile?.schoolId.orEmpty(),
             schoolCode = schoolCode,
             name = schoolName,
             principalName = profile?.displayName.orEmpty()
         )
+        com.example.data.export.SchoolLetterheadStore.mergeWithLocal(context, base)
     }
 
     var selectedSubject by remember { mutableStateOf("Semua") }
@@ -491,7 +497,7 @@ fun AcademicsScreen(
 
         AttendanceActiveSheet.RECAP_EXPORT -> {
             AttendanceRecapSheet(
-                school = schoolTenant,
+                school = resolvedSchoolTenant,
                 className = className,
                 todayDateKey = todayDateKey,
                 students = students,
@@ -524,9 +530,9 @@ fun AcademicsScreen(
         }
 
         AttendanceActiveSheet.PRINT_QR_CARDS -> {
-            StudentQrCardsSheet(
-                school = schoolTenant,
-                className = className,
+            StudentIdCardStudioSheet(
+                school = resolvedSchoolTenant,
+                scopeLabel = className,
                 students = students,
                 onShowMessage = onShowMessage,
                 onDismiss = { activeAttendanceSheet = null }
@@ -880,9 +886,9 @@ private fun AttendanceHubContent(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                     AttendanceSubMenuCard(
-                        title = "Cetak Kartu QR",
-                        subtitle = "Kartu Siswa Siap Scan",
-                        badgeText = "PDF A4 2x4",
+                        title = "Cetak Kartu Siswa",
+                        subtitle = "Logo Sekolah & Barcode NIK",
+                        badgeText = "TK • SD • SMP • SMA",
                         imageRes = R.drawable.img_kartu_qr_1796837062174,
                         cardBg = Color(0xFFF0F9FF),
                         cardBorder = Color(0xFFBAE6FD),

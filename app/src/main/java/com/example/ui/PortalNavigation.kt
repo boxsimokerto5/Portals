@@ -162,6 +162,7 @@ fun TeacherPortalApp(
     val billingSummary by viewModel.billingSummary.collectAsStateWithLifecycle()
     val pickupCalls by viewModel.pickupCalls.collectAsStateWithLifecycle()
     val pickupResponses by viewModel.pickupResponses.collectAsStateWithLifecycle()
+    val schoolTenant by viewModel.schoolTenant.collectAsStateWithLifecycle()
 
     var academicsTab by remember { mutableStateOf(AcademicsTab.ATTENDANCE) }
     var selectedStudentForDetail by remember { mutableStateOf<Student?>(null) }
@@ -512,8 +513,8 @@ fun TeacherPortalApp(
 
                             composable(ROUTE_NEWS_GALLERY) {
                                 val calNotes = (calendarState as? UiState.Success)?.data.orEmpty()
-                                val schoolTenant = remember(profile) {
-                                    SchoolTenant(
+                                val activeSchoolTenant = remember(schoolTenant, profile) {
+                                    schoolTenant ?: SchoolTenant(
                                         id = profile?.schoolId.orEmpty(),
                                         schoolCode = profile?.schoolCode ?: "SDN-NUSANTARA-01",
                                         name = profile?.schoolName ?: "SDN Nusantara 01",
@@ -521,7 +522,7 @@ fun TeacherPortalApp(
                                     )
                                 }
                                 NewsGalleryHubScreen(
-                                    school = schoolTenant,
+                                    school = activeSchoolTenant,
                                     className = profile?.className ?: "Kelas 5A",
                                     userId = profile?.userId ?: "local_teacher",
                                     authorName = profile?.displayName ?: "Wali Kelas",
@@ -542,6 +543,7 @@ fun TeacherPortalApp(
                                     selectedTab = academicsTab,
                                     onSelectTab = { academicsTab = it },
                                     profile = profile,
+                                    schoolTenant = schoolTenant,
                                     todayDateKey = viewModel.todayDateKey,
                                     todayLabel = viewModel.todayDisplayLabel,
                                     studentsState = studentsState,

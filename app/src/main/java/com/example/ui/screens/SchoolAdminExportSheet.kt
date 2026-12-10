@@ -105,6 +105,7 @@ enum class AdminExportCategory(val label: String) {
     ATTENDANCE_MONTHLY("Absensi Bulanan"),
     SAVINGS_CLASS("Tabungan Kelas"),
     MASTER_ROSTER("Daftar Induk"),
+    STUDENT_CARDS("Kartu Siswa"),
     ACCOUNT_CARDS("Kartu Akun")
 }
 
@@ -152,6 +153,7 @@ fun SchoolAdminExportSheet(
     var monthlyAttendanceRecords by remember { mutableStateOf<List<AttendanceRecord>>(emptyList()) }
     var isLoadingMonthly by remember { mutableStateOf(false) }
     var isExporting by remember { mutableStateOf(false) }
+    var showStudentCardStudio by remember { mutableStateOf(false) }
 
     val activeYearMonth = remember(monthOffset) {
         val cal = Calendar.getInstance().apply {
@@ -317,6 +319,13 @@ fun SchoolAdminExportSheet(
                 )
             }
         }
+        AdminExportCategory.STUDENT_CARDS -> com.example.data.export.StudentIdCardPdfHelper.generateStudentIdCardsPdf(
+            context = context,
+            school = school,
+            scopeLabel = selectedClassFilter.ifBlank { "Semua Kelas" },
+            students = activeStudentsFiltered,
+            config = com.example.data.model.StudentCardPrintConfig()
+        )
         AdminExportCategory.ACCOUNT_CARDS -> SchoolReportExportHelper.generateAccountCardsPdf(
             context = context,
             school = school,
@@ -341,14 +350,19 @@ fun SchoolAdminExportSheet(
                 students = students
             )
         }
-        AdminExportCategory.MASTER_ROSTER -> {
-            if (masterMode == MasterRosterMode.TEACHERS) {
+        AdminExportCategory.MASTER_ROSTER,
+        AdminExportCategory.STUDENT_CARDS -> {
+            if (activeCategory == AdminExportCategory.MASTER_ROSTER && masterMode == MasterRosterMode.TEACHERS) {
                 "daftar_induk_guru.csv" to SchoolReportExportHelper.buildTeacherMasterCsv(school, teachers)
             } else {
-                "daftar_induk_siswa.csv" to SchoolReportExportHelper.buildStudentMasterCsv(
+                val csvStudents = if (activeCategory == AdminExportCategory.STUDENT_CARDS) activeStudentsFiltered else masterStudents
+                val csvLabel = if (activeCategory == AdminExportCategory.STUDENT_CARDS) {
+                    selectedClassFilter.ifBlank { "Semua Kelas" }
+                } else masterMode.label
+                "daftar_siswa_kartu.csv" to SchoolReportExportHelper.buildStudentMasterCsv(
                     school = school,
-                    scopeLabel = masterMode.label,
-                    students = masterStudents,
+                    scopeLabel = csvLabel,
+                    students = csvStudents,
                     parentsByUserId = parentsByUserId
                 )
             }
@@ -525,6 +539,7 @@ fun SchoolAdminExportSheet(
                     AdminExportCategory.ATTENDANCE_MONTHLY -> Icons.Filled.CalendarMonth
                     AdminExportCategory.SAVINGS_CLASS -> Icons.Filled.AccountBalanceWallet
                     AdminExportCategory.MASTER_ROSTER -> Icons.Filled.Groups
+                    AdminExportCategory.STUDENT_CARDS -> Icons.Filled.Badge
                     AdminExportCategory.ACCOUNT_CARDS -> Icons.Filled.Badge
                 }
                 FilterChip(
@@ -787,6 +802,56 @@ fun SchoolAdminExportSheet(
                 }
             }
 
+            AdminExportCategory.STUDENT_CARDS -> {
+                ClassFilterChipStrip(
+                    classNames = classNames,
+                    selectedClassFilter = selectedClassFilter,
+                    onSelect = { selectedClassFilter = it }
+                )
+                val nikCount = remember(activeStudentsFiltered) {
+                    activeStudentsFiltered.count { com.example.data.attendance.StudentQrHelper.hasValidNik(it) }
+                }
+                if (activeStudentsFiltered.isEmpty()) {
+                    EmptyStatePanel(
+                        icon = Icons.Filled.Badge,
+                        title = "Belum Ada Siswa Aktif",
+                        message = "Tambahkan siswa aktif atau ubah filter kelas untuk mencetak Kartu Pelajar & Barcode NIK."
+                    )
+                } else {
+                    Card(
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F9FF)),
+                        border = BorderStroke(1.dp, Color(0xFFBAE6FD)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                text = "${activeStudentsFiltered.size} Kartu Siswa Siap Cetak (${selectedClassFilter.ifBlank { "Semua Kelas" }})",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF0369A1)
+                            )
+                            Text(
+                                text = "Otomatis memakai Logo & Nama Sekolah di atas, foto siswa, Barcode NIK ($nikCount/${activeStudentsFiltered.size} NIK lengkap), dan tema jenjang TK / SD / SMP / SMA.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF334155)
+                            )
+                            Button(
+                                onClick = { showStudentCardStudio = true },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("adm_open_student_card_studio_btn")
+                            ) {
+                                Icon(Icons.Filled.Badge, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Pratinjau & Atur Desain Kartu (TK/SD/SMP/SMA)")
+                            }
+                        }
+                    }
+                }
+            }
+
             AdminExportCategory.ACCOUNT_CARDS -> {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     AccountCardRoleMode.entries.forEach { mode ->
@@ -878,6 +943,7 @@ fun SchoolAdminExportSheet(
             AdminExportCategory.ATTENDANCE_MONTHLY -> !isLoadingMonthly && monthlyRows.isNotEmpty()
             AdminExportCategory.SAVINGS_CLASS -> activeStudentsFiltered.isNotEmpty()
             AdminExportCategory.MASTER_ROSTER -> if (masterMode == MasterRosterMode.TEACHERS) teachers.isNotEmpty() else masterStudents.isNotEmpty()
+            AdminExportCategory.STUDENT_CARDS -> activeStudentsFiltered.isNotEmpty()
             AdminExportCategory.ACCOUNT_CARDS -> printableCards.isNotEmpty()
         }
 
@@ -1019,6 +1085,16 @@ fun SchoolAdminExportSheet(
         ) {
             Text("Tutup")
         }
+    }
+
+    if (showStudentCardStudio) {
+        StudentIdCardStudioSheet(
+            school = school,
+            scopeLabel = selectedClassFilter.ifBlank { "Semua Kelas" },
+            students = activeStudentsFiltered,
+            onShowMessage = onShowFeedback,
+            onDismiss = { showStudentCardStudio = false }
+        )
     }
 }
 

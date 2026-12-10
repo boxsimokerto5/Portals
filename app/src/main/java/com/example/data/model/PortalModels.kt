@@ -782,6 +782,67 @@ data class PickupResponse(
     val createdAt: Long? = null
 )
 
+enum class StudentCardOrientation(val label: String) {
+    LANDSCAPE("Landscape (Dompet)"),
+    PORTRAIT("Portrait (Lanyard)")
+}
+
+enum class StudentCardCodeMode(val label: String) {
+    BARCODE_NIK("Barcode NIK"),
+    DUAL_NIK_AND_QR("Barcode NIK + QR"),
+    QR_ONLY("QR Absensi")
+}
+
+enum class StudentCardLevelTheme(
+    val code: String,
+    val label: String,
+    val cardTitle: String
+) {
+    AUTO("AUTO", "Otomatis (Sesuai Jenjang)", "KARTU PELAJAR"),
+    TK("TK", "TK / PAUD", "KARTU IDENTITAS ANAK TK"),
+    SD("SD", "SD / MI", "KARTU PELAJAR SD"),
+    SMP("SMP", "SMP / MTs", "KARTU PELAJAR SMP"),
+    SMA("SMA", "SMA / SMK / MA", "KARTU PELAJAR SMA");
+
+    companion object {
+        fun resolve(
+            overrideTheme: StudentCardLevelTheme,
+            studentJenjang: String,
+            studentClassName: String,
+            schoolName: String
+        ): StudentCardLevelTheme {
+            if (overrideTheme != AUTO) return overrideTheme
+            val merged = listOf(studentJenjang, studentClassName, schoolName)
+                .joinToString(" ")
+                .trim()
+                .uppercase()
+            return when {
+                merged.contains("TK ") || merged.startsWith("TK") || merged.contains("PAUD") ||
+                    merged.contains("KB ") || merged.contains("RA ") || merged.contains("kelompok bermain") ||
+                    merged.contains("TKA") || merged.contains("TKB") -> TK
+                merged.contains("SMA") || merged.contains("SMK") || merged.contains("MAN ") ||
+                    merged.startsWith("MA ") || Regex("\\b(X|XI|XII)\\b").containsMatchIn(merged) -> SMA
+                merged.contains("SMP") || merged.contains("MTS") ||
+                    Regex("\\b(VII|VIII|IX)\\b").containsMatchIn(merged) ||
+                    Regex("(?:^|\\s)(7|8|9)[A-Z]?\\b").containsMatchIn(studentClassName.uppercase()) -> SMP
+                else -> SD
+            }
+        }
+    }
+}
+
+data class StudentCardPrintConfig(
+    val orientation: StudentCardOrientation = StudentCardOrientation.LANDSCAPE,
+    val codeMode: StudentCardCodeMode = StudentCardCodeMode.DUAL_NIK_AND_QR,
+    val themeOverride: StudentCardLevelTheme = StudentCardLevelTheme.AUTO,
+    val maskNikDigits: Boolean = true,
+    val includeBackSide: Boolean = true,
+    val academicYear: String = "2026/2027",
+    val validUntilLabel: String = "Selama Aktif",
+    val emergencyNote: String = "Jika menemukan kartu ini, mohon kembalikan ke sekolah."
+)
+
+
 
 
 

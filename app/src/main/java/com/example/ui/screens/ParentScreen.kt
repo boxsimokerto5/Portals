@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChildCare
@@ -209,11 +210,21 @@ fun ParentScreen(
     var showSignOutDialog by remember { mutableStateOf(false) }
     var showAllCalendarSheet by remember { mutableStateOf(false) }
     var showChildDetailSheet by remember { mutableStateOf(false) }
+    var showDigitalCardSheet by remember { mutableStateOf(false) }
     var showLeaveRequestSheet by remember { mutableStateOf(false) }
     var showNewsGalleryHub by remember { mutableStateOf(false) }
+    var schoolTenant by remember { mutableStateOf<SchoolTenant?>(null) }
 
     val selectedChild = remember(children, selectedChildId) {
         children.firstOrNull { it.id == selectedChildId } ?: children.firstOrNull()
+    }
+    val resolvedParentSchool = remember(schoolTenant, selectedChild, session) {
+        val base = schoolTenant ?: SchoolTenant(
+            id = selectedChild?.schoolId?.ifBlank { session.schoolId } ?: session.schoolId,
+            schoolCode = selectedChild?.schoolCode?.ifBlank { session.schoolCode } ?: session.schoolCode,
+            name = session.schoolName.ifBlank { "Portal Sekolah" }
+        )
+        com.example.data.export.SchoolLetterheadStore.mergeWithLocal(context, base)
     }
     val activePickupCall = remember(pickupCalls, selectedChild?.id) {
         val cid = selectedChild?.id.orEmpty()
@@ -294,6 +305,9 @@ fun ParentScreen(
         repo.fetchChildSavings(child.id).onSuccess { savingsList = it }
         val sid = child.schoolId.ifBlank { session.schoolId }
         val scode = child.schoolCode.ifBlank { session.schoolCode }
+        repo.fetchSchoolByContext(sid, child.userId).onSuccess { loaded ->
+            if (loaded != null) schoolTenant = loaded
+        }
         repo.fetchParentBillingConfig(sid, child.userId).onSuccess { billingConfig = it }
         repo.fetchParentBillingInvoices(child.id, sid).onSuccess { billingInvoices = it }
         repo.fetchParentBillingPayments(child.id, sid).onSuccess { billingPayments = it }
@@ -466,16 +480,9 @@ fun ParentScreen(
                 .padding(innerPadding)
         ) {
             if (showNewsGalleryHub && selectedChild != null) {
-                val parentSchool = remember(selectedChild, session) {
-                    SchoolTenant(
-                        id = selectedChild.schoolId.ifBlank { session.schoolId },
-                        schoolCode = selectedChild.schoolCode.ifBlank { session.schoolCode },
-                        name = session.schoolName.ifBlank { "Portal Sekolah" }
-                    )
-                }
                 Box(modifier = Modifier.widthIn(max = 900.dp).fillMaxSize()) {
                     NewsGalleryHubScreen(
-                        school = parentSchool,
+                        school = resolvedParentSchool,
                         className = selectedChild.className,
                         userId = session.userId,
                         authorName = session.displayName.ifBlank { "Wali Murid" },
@@ -854,6 +861,51 @@ fun ParentScreen(
                                                     )
                                                 }
                                                 StatusPill(st.label, stFg, stBg)
+                                            }
+                                        }
+
+                                        // Quick Action Row: Digital Student ID Card (Barcode NIK & School Logo)
+                                        Card(
+                                            shape = RoundedCornerShape(18.dp),
+                                            colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F9FF)),
+                                            border = BorderStroke(1.2.dp, Color(0xFFBAE6FD)),
+                                            onClick = { showDigitalCardSheet = true },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("parent_open_digital_card_btn")
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                                            ) {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = Color(0xFFE0F2FE),
+                                                    modifier = Modifier.size(42.dp)
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Icon(
+                                                            Icons.Filled.Badge,
+                                                            contentDescription = null,
+                                                            tint = Color(0xFF0369A1)
+                                                        )
+                                                    }
+                                                }
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = "Kartu Siswa Digital (Barcode NIK)",
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color(0xFF0C4A6E)
+                                                    )
+                                                    Text(
+                                                        text = "Tampilkan kartu resmi, scan absensi/jemput, atau simpan PDF",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = Color(0xFF0369A1)
+                                                    )
+                                                }
+                                                StatusPill("Buka Kartu", Color(0xFF0369A1), Color.White)
                                             }
                                         }
 
@@ -1731,6 +1783,15 @@ fun ParentScreen(
                     isSubmittingPickupResponse = false
                 }
             }
+        )
+    }
+
+    if (showDigitalCardSheet && selectedChild != null) {
+        ParentDigitalStudentCardSheet(
+            school = resolvedParentSchool,
+            student = selectedChild,
+            onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+            onDismiss = { showDigitalCardSheet = false }
         )
     }
 

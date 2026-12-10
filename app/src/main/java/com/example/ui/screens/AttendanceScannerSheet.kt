@@ -123,7 +123,7 @@ fun AttendanceQrScannerSheet(
 
     PortalModalBottomSheet(
         onDismiss = onDismiss,
-        title = "Scan Kartu QR Siswa",
+        title = "Scan Kartu Siswa (Barcode NIK / QR)",
         subtitle = "Batas masuk ${rules.formattedCutoffTime()} (toleransi ${rules.graceMinutes} mnt)"
     ) {
         if (hasCameraPermission && cameraEnabled) {
@@ -159,7 +159,7 @@ fun AttendanceQrScannerSheet(
                         .padding(10.dp)
                 ) {
                     Text(
-                        text = "Arahkan kamera ke Kartu QR Siswa",
+                        text = "Arahkan kamera ke Barcode NIK / Kartu QR",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
@@ -296,8 +296,8 @@ fun AttendanceQrScannerSheet(
             OutlinedTextField(
                 value = manualInput,
                 onValueChange = { manualInput = it },
-                label = { Text("Input NIS / Kode QR Manual") },
-                placeholder = { Text("Contoh: 2026001") },
+                label = { Text("Input NIK / NIS / Kode QR Manual") },
+                placeholder = { Text("Contoh: 3578... atau 2026001") },
                 singleLine = true,
                 modifier = Modifier
                     .weight(1f)

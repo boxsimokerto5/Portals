@@ -45,6 +45,7 @@ import com.example.data.model.SavingsTxType
 import com.example.data.model.SchoolBillingConfig
 import com.example.data.model.SchoolInfoBanner
 import com.example.data.model.SchoolSubject
+import com.example.data.model.SchoolTenant
 import com.example.data.model.Student
 import com.example.data.model.StudentBiodataHelper
 import com.example.data.model.StudentBiodataInput
@@ -233,6 +234,14 @@ class TeacherPortalViewModel(
         } else {
             localProfile.map<TeacherProfile, UiState<TeacherProfile?>> { UiState.Success(it) }
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(localProfile.value))
+        }
+
+    val schoolTenant: StateFlow<SchoolTenant?> =
+        if (isCloudMode && repository != null) {
+            repository.observeSchoolTenant()
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), null)
+        } else {
+            MutableStateFlow<SchoolTenant?>(null).asStateFlow()
         }
 
     val students: StateFlow<UiState<List<Student>>> =
