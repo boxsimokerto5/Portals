@@ -1,7 +1,12 @@
 package com.example.ui.screens
 
+import android.content.Context
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +16,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,6 +49,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
@@ -76,7 +83,12 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import coil.compose.AsyncImage
 import com.example.BuildConfig
+import com.example.R
 import com.example.auth.ChangeOwnPasswordSheet
 import com.example.data.model.AttendanceStatus
 import com.example.data.model.GradeRecord
@@ -87,15 +99,26 @@ import com.example.data.model.TeacherProfile
 import com.example.data.model.UiState
 import com.example.data.pocketbase.PocketBaseClient
 import com.example.ui.components.PortalModalBottomSheet
+import com.example.ui.components.StudentPhotoHelper
 import com.example.ui.components.formatRupiah
 import com.example.ui.components.formatTimestampShort
+import com.example.ui.theme.AubergineInk
 import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.LavenderCardBorder
+import com.example.ui.theme.LavenderDeep
+import com.example.ui.theme.LavenderOutlineVariant
+import com.example.ui.theme.LavenderRoyal
+import com.example.ui.theme.LavenderVivid
 import com.example.ui.theme.StatusAlpha
 import com.example.ui.theme.StatusIzin
 import com.example.ui.theme.StatusIzinBg
 import com.example.ui.theme.StatusSakit
 import com.example.ui.theme.StatusSakitBg
 import com.example.ui.viewmodel.DashboardSummary
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 private enum class ProfileSheetState {
     EDIT_TEACHER,
@@ -156,6 +179,35 @@ fun ProfileScreen(
     val resolvedEmail = profile?.email?.ifBlank { null } ?: userEmail
 
     var activeSheet by remember { mutableStateOf<ProfileSheetState?>(null) }
+
+    val coroutineScope = rememberCoroutineScope()
+    val teacherPhotoKey = remember(profile?.userId, resolvedEmail) {
+        (profile?.userId?.ifBlank { null } ?: resolvedEmail?.ifBlank { null } ?: "default_teacher")
+            .lowercase()
+            .replace(Regex("[^a-z0-9_]+"), "_")
+    }
+    var teacherPhotoPath by remember(teacherPhotoKey) {
+        mutableStateOf(TeacherPhotoStore.loadPhotoPath(context, teacherPhotoKey))
+    }
+    val teacherPhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    TeacherPhotoStore.savePhotoFromUri(context, teacherPhotoKey, uri)
+                }
+                result
+                    .onSuccess { savedPath ->
+                        teacherPhotoPath = savedPath
+                        onShowFeedback("Foto profil guru berhasil diperbarui.")
+                    }
+                    .onFailure { err ->
+                        onShowFeedback(err.localizedMessage ?: "Gagal menyimpan foto profil.")
+                    }
+            }
+        }
+    }
 
     fun buildDailyClassReport(): String {
         val avgText = if (summary.totalGrades > 0) String.format("%.1f", summary.averageScore) else "-"
@@ -318,7 +370,7 @@ fun ProfileScreen(
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.Logout,
                                         contentDescription = "Keluar",
-                                        tint = Color(0xFFB45309),
+                                        tint = LavenderRoyal,
                                         modifier = Modifier.size(19.dp)
                                     )
                                 }
@@ -326,31 +378,44 @@ fun ProfileScreen(
                         }
                     }
 
-                    // Elevated Teacher Profile Hero Card
+                    // Elevated Teacher Profile Hero Card (3:4 portrait photo left + biodata & modern icon actions right)
                     Card(
-                        shape = RoundedCornerShape(22.dp),
+                        shape = RoundedCornerShape(24.dp),
                         colors = CardDefaults.cardColors(containerColor = Color.White),
-                        border = BorderStroke(1.dp, Color(0xFFE6ECE8)),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                        border = BorderStroke(1.dp, LavenderOutlineVariant),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.padding(16.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth()
+                            TeacherPortraitPhotoFrame(
+                                photoPath = teacherPhotoPath,
+                                teacherName = teacherName,
+                                onPickPhoto = {
+                                    teacherPhotoLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                }
+                            )
+
+                            Column(
+                                verticalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 136.dp)
                             ) {
-                                TeacherInitialsBadge(name = teacherName)
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Surface(
-                                            shape = RoundedCornerShape(6.dp),
+                                            shape = RoundedCornerShape(7.dp),
                                             color = warmMintBg
                                         ) {
                                             Text(
@@ -358,11 +423,12 @@ fun ProfileScreen(
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = warmMintAccent,
+                                                maxLines = 1,
                                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                             )
                                         }
                                         Surface(
-                                            shape = RoundedCornerShape(6.dp),
+                                            shape = RoundedCornerShape(7.dp),
                                             color = warmCreamPillBg
                                         ) {
                                             Text(
@@ -370,23 +436,25 @@ fun ProfileScreen(
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = warmCreamPillText,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                             )
                                         }
                                     }
-                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Spacer(modifier = Modifier.height(3.dp))
                                     Text(
                                         text = teacherName,
                                         style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF0F172A),
-                                        maxLines = 1,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = AubergineInk,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = schoolName,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = Color(0xFF475569),
+                                        color = Color(0xFF5B5070),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -395,55 +463,65 @@ fun ProfileScreen(
                                             text = resolvedEmail,
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Medium,
-                                            color = warmMintAccent,
+                                            color = LavenderRoyal,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
-                            }
 
-                            HorizontalDivider(color = Color(0xFFE6ECE8))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.padding(top = 8.dp)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = warmMintBg,
+                                        border = BorderStroke(1.dp, LavenderCardBorder),
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .clickable { activeSheet = ProfileSheetState.EDIT_TEACHER }
+                                            .testTag("profile_edit_identity_button")
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Edit,
+                                                contentDescription = "Ubah profil guru dan kelas",
+                                                tint = warmMintAccent,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
 
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                OutlinedButton(
-                                    onClick = { activeSheet = ProfileSheetState.EDIT_TEACHER },
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = warmMintAccent),
-                                    border = BorderStroke(1.dp, warmMintAccent.copy(alpha = 0.45f)),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .testTag("profile_edit_identity_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Edit,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Ubah Profil")
-                                }
-                                Button(
-                                    onClick = { shareDailyReport() },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = warmMintAccent,
-                                        contentColor = Color.White
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .testTag("profile_hero_share_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Share,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Bagikan Rekap")
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        shadowElevation = 3.dp,
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .clickable { shareDailyReport() }
+                                            .testTag("profile_hero_share_button")
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(
+                                                    Brush.linearGradient(
+                                                        colors = listOf(LavenderDeep, LavenderVivid)
+                                                    )
+                                                )
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Share,
+                                                contentDescription = "Bagikan rekap kelas",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -972,28 +1050,114 @@ fun ProfileScreen(
     }
 }
 
+private object TeacherPhotoStore {
+    private const val PREFS_NAME = "teacher_profile_photo_prefs"
+    private const val KEY_PREFIX = "photo_path_"
+
+    fun loadPhotoPath(context: Context, key: String): String? {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val path = prefs.getString("$KEY_PREFIX$key", null)?.takeIf { it.isNotBlank() } ?: return null
+        return if (File(path).exists()) path else null
+    }
+
+    fun savePhotoFromUri(context: Context, key: String, uri: android.net.Uri): Result<String> = runCatching {
+        val appContext = context.applicationContext
+        val (bytes, _) = StudentPhotoHelper.readAndCompressStudentPhoto(
+            context = appContext,
+            uri = uri,
+            maxDimensionPx = 960,
+            quality = 86
+        ).getOrThrow()
+
+        val photoDir = File(appContext.filesDir, "teacher_photos").apply { mkdirs() }
+        val targetFile = File(photoDir, "teacher_avatar_${key}_${System.currentTimeMillis()}.jpg")
+        targetFile.writeBytes(bytes)
+
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val oldPath = prefs.getString("$KEY_PREFIX$key", null)
+        prefs.edit().putString("$KEY_PREFIX$key", targetFile.absolutePath).apply()
+        if (!oldPath.isNullOrBlank() && oldPath != targetFile.absolutePath) {
+            runCatching { File(oldPath).delete() }
+        }
+        targetFile.absolutePath
+    }
+}
+
 @Composable
-private fun TeacherInitialsBadge(name: String) {
-    val initials = name.trim()
-        .split(" ")
-        .filter { it.isNotBlank() && !it.contains(".") }
-        .take(2)
-        .joinToString("") { it.first().uppercaseChar().toString() }
-        .ifBlank { "GR" }
+private fun TeacherPortraitPhotoFrame(
+    photoPath: String?,
+    teacherName: String,
+    onPickPhoto: () -> Unit
+) {
+    val hasPhoto = remember(photoPath) {
+        !photoPath.isNullOrBlank() && File(photoPath).exists()
+    }
 
     Surface(
-        shape = CircleShape,
+        shape = RoundedCornerShape(18.dp),
         color = Color(0xFFF5F3FF),
-        border = BorderStroke(2.dp, Color(0xFF6D28D9).copy(alpha = 0.40f)),
-        modifier = Modifier.size(62.dp)
+        border = BorderStroke(1.5.dp, LavenderCardBorder),
+        shadowElevation = 2.dp,
+        modifier = Modifier
+            .width(102.dp)
+            .aspectRatio(3f / 4f)
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onPickPhoto)
+            .testTag("profile_teacher_photo_frame")
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = initials,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.ExtraBold,
-                color = Color(0xFF047857)
-            )
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (hasPhoto && photoPath != null) {
+                AsyncImage(
+                    model = File(photoPath),
+                    contentDescription = "Foto profil $teacherName. Ketuk untuk mengganti dari galeri",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color(0xFFEDE9FE),
+                                    Color(0xFFF5F3FF),
+                                    Color(0xFFFAF8FF)
+                                )
+                            )
+                        )
+                        .padding(12.dp)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.logo_portal_sekolah),
+                        contentDescription = "Ikon aplikasi Portal Sekolah. Ketuk untuk memilih foto profil dari galeri",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+
+            // Subtle modern camera badge at bottom-end indicating gallery pick
+            Surface(
+                shape = CircleShape,
+                color = LavenderRoyal,
+                border = BorderStroke(1.5.dp, Color.White),
+                shadowElevation = 3.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(6.dp)
+                    .size(28.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                    Icon(
+                        imageVector = Icons.Filled.PhotoCamera,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
         }
     }
 }
