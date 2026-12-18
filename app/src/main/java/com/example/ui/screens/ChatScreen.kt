@@ -85,7 +85,7 @@ fun ChatThreadsScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFFFDFCFB)),
+            .background(Color(0xFFFAF8FF)),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -159,7 +159,7 @@ fun ChatThreadsScreen(
                                 text = "Wali dari ${thread.studentName}",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFF047857)
+                                color = Color(0xFF6D28D9)
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Row(
@@ -213,24 +213,24 @@ fun ChatRoomScreen(
         }
     }
 
-    val warmCreamBg = Color(0xFFFDFCFB)
-    val warmEmerald = Color(0xFF047857)
-    val warmAmber = Color(0xFFB45309)
+    val warmCreamBg = Color(0xFFFAF8FF)
+    val warmEmerald = Color(0xFF6D28D9)
+    val warmAmber = Color(0xFFA78BFA)
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(warmCreamBg)
     ) {
-        // Warm Emerald-to-Amber Curved Thread Header
+        // Royal-to-Soft Lavender Curved Thread Header
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
                     Brush.linearGradient(
                         colors = listOf(
+                            Color(0xFF4C1D95),
                             warmEmerald,
-                            Color(0xFF0F766E),
                             warmAmber
                         )
                     )
@@ -327,7 +327,7 @@ fun ChatRoomScreen(
                                 text = msg.senderName,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (isTeacher) Color(0xFFD1FAE5) else warmAmber
+                                color = if (isTeacher) Color(0xFFEDE9FE) else Color(0xFF6D28D9)
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(

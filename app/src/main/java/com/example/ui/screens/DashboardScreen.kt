@@ -101,7 +101,29 @@ import com.example.ui.components.StatusPill
 import com.example.ui.components.StudentAvatar
 import com.example.ui.components.attendanceColors
 import com.example.ui.components.formatRupiah
+import com.example.ui.theme.AmethystContainer
+import com.example.ui.theme.AmethystTertiary
+import com.example.ui.theme.AubergineInk
 import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.LavenderCardBg
+import com.example.ui.theme.LavenderCardBorder
+import com.example.ui.theme.LavenderContainer
+import com.example.ui.theme.LavenderDeep
+import com.example.ui.theme.LavenderHighlight
+import com.example.ui.theme.LavenderMist
+import com.example.ui.theme.LavenderOutlineVariant
+import com.example.ui.theme.LavenderRoyal
+import com.example.ui.theme.LavenderSoft
+import com.example.ui.theme.LavenderSubtitleLight
+import com.example.ui.theme.LavenderVivid
+import com.example.ui.theme.OrchidContainer
+import com.example.ui.theme.OrchidOnContainer
+import com.example.ui.theme.OrchidSecondary
+import com.example.ui.theme.PeriwinkleAccent
+import com.example.ui.theme.PeriwinkleCardBg
+import com.example.ui.theme.PeriwinkleCardBorder
+import com.example.ui.theme.PeriwinklePillBg
+import com.example.ui.theme.PorcelainLavenderBg
 import com.example.ui.theme.StatusAlphaBg
 import com.example.ui.theme.StatusHadir
 import com.example.ui.theme.StatusHadirBg
@@ -173,11 +195,11 @@ fun DashboardScreen(
         }
     }
 
-    val teacherHeroStart = Color(0xFF047857)
-    val teacherHeroMid = Color(0xFF0F766E)
-    val teacherHeroEnd = Color(0xFFB45309)
-    val teacherSheetCreamBg = Color(0xFFFDFCFB)
-    val teacherWarmAccent = Color(0xFFB45309)
+    val teacherHeroStart = LavenderDeep
+    val teacherHeroMid = LavenderRoyal
+    val teacherHeroEnd = LavenderSoft
+    val teacherSheetCreamBg = PorcelainLavenderBg
+    val teacherWarmAccent = LavenderVivid
 
     LazyColumn(
         modifier = Modifier
@@ -186,7 +208,7 @@ fun DashboardScreen(
         contentPadding = PaddingValues(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Emerald-to-Amber Curved Hero Header (matching School Admin theme)
+        // 1. Royal-to-Soft Lavender Curved Hero Header
         item {
             Box(
                 modifier = Modifier
@@ -274,11 +296,11 @@ fun DashboardScreen(
                             }
                         }
 
-                        // Dark Translucent Class Badge Pill matching Admin School Pill
+                        // Deep Translucent Lavender Class Badge Pill
                         Surface(
                             shape = RoundedCornerShape(999.dp),
-                            color = Color.Black.copy(alpha = 0.34f),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                            color = LavenderDeep.copy(alpha = 0.52f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
                             modifier = Modifier
                                 .height(46.dp)
                                 .widthIn(max = 108.dp)
@@ -294,7 +316,7 @@ fun DashboardScreen(
                                 Icon(
                                     imageVector = Icons.Filled.Star,
                                     contentDescription = null,
-                                    tint = Color(0xFFFDE68A),
+                                    tint = LavenderHighlight,
                                     modifier = Modifier.size(15.dp)
                                 )
                                 Text(
@@ -442,7 +464,8 @@ fun DashboardScreen(
                                 )
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = Color(0xFFD97706)
+                                    color = OrchidSecondary,
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.32f))
                                 ) {
                                     Text(
                                         text = "GURU",
@@ -457,7 +480,7 @@ fun DashboardScreen(
                                 text = "${profile?.displayName ?: "Ibu Ratna Wijaya"} • ${profile?.schoolName ?: "SDN Nusantara 01"}",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFFECFDF5),
+                                color = LavenderSubtitleLight,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -465,7 +488,7 @@ fun DashboardScreen(
                                 text = todayLabel,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Medium,
-                                color = Color(0xFFFDE68A),
+                                color = LavenderHighlight,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -485,7 +508,7 @@ fun DashboardScreen(
             }
         }
 
-        // 2. 3 Soft-Pastel Hero Feature Cards (matching Admin pastel surface palette)
+        // 2. 3 Soft-Pastel Lavender / Periwinkle / Orchid Hero Feature Cards
         item {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -497,11 +520,11 @@ fun DashboardScreen(
                     title = "Kehadiran",
                     badgeText = "${summary.attendancePercent}% Hadir",
                     imageRes = R.drawable.img_menu_absensi,
-                    iconBg = Color(0xFFD1FAE5),
-                    badgeColor = Color(0xFF047857),
-                    badgeBg = Color(0xFFD1FAE5),
-                    cardContainerColor = Color(0xFFECFDF5),
-                    cardBorderColor = Color(0xFFA7F3D0),
+                    iconBg = LavenderContainer,
+                    badgeColor = LavenderDeep,
+                    badgeBg = LavenderContainer,
+                    cardContainerColor = LavenderCardBg,
+                    cardBorderColor = LavenderMist,
                     onClick = onNavigateAttendance,
                     modifier = Modifier
                         .weight(1f)
@@ -511,11 +534,11 @@ fun DashboardScreen(
                     title = "Nilai Kelas",
                     badgeText = if (summary.totalGrades > 0) "Rata ${String.format("%.1f", summary.averageScore)}" else "Kosong",
                     imageRes = R.drawable.img_menu_nilai,
-                    iconBg = Color(0xFFE0F2FE),
-                    badgeColor = Color(0xFF0369A1),
-                    badgeBg = Color(0xFFE0F2FE),
-                    cardContainerColor = Color(0xFFF0F9FF),
-                    cardBorderColor = Color(0xFFBAE6FD),
+                    iconBg = PeriwinklePillBg,
+                    badgeColor = PeriwinkleAccent,
+                    badgeBg = PeriwinklePillBg,
+                    cardContainerColor = PeriwinkleCardBg,
+                    cardBorderColor = PeriwinkleCardBorder,
                     onClick = onNavigateGrades,
                     modifier = Modifier
                         .weight(1f)
@@ -525,11 +548,11 @@ fun DashboardScreen(
                     title = "Kalender",
                     badgeText = if (calendarNotesCount > 0) "$calendarNotesCount Agenda" else "Hari Ini",
                     imageRes = R.drawable.img_menu_kalender,
-                    iconBg = Color(0xFFFEF3C7),
-                    badgeColor = Color(0xFFB45309),
-                    badgeBg = Color(0xFFFEF3C7),
-                    cardContainerColor = Color(0xFFFFFBEB),
-                    cardBorderColor = Color(0xFFFDE68A),
+                    iconBg = OrchidContainer,
+                    badgeColor = OrchidOnContainer,
+                    badgeBg = OrchidContainer,
+                    cardContainerColor = Color(0xFFFAF5FF),
+                    cardBorderColor = LavenderHighlight,
                     onClick = onNavigateCalendar,
                     modifier = Modifier
                         .weight(1f)
@@ -557,14 +580,14 @@ fun DashboardScreen(
                     id = "attendance",
                     label = "Absensi",
                     imageRes = R.drawable.img_menu_absensi,
-                    background = StatusHadirBg,
+                    background = LavenderContainer,
                     onClick = onNavigateAttendance
                 ),
                 SwipeMenuItem(
                     id = "liaison",
                     label = "Penghubung",
                     imageRes = R.drawable.img_menu_penghubung,
-                    background = StatusIzinBg,
+                    background = PeriwinklePillBg,
                     badgeCount = summary.pendingLiaisonCount,
                     onClick = onNavigateLiaison
                 ),
@@ -572,21 +595,21 @@ fun DashboardScreen(
                     id = "news_gallery",
                     label = "Berita & Galeri",
                     imageRes = R.drawable.img_menu_berita_1796841774470,
-                    background = StatusIzinBg,
+                    background = OrchidContainer,
                     onClick = onNavigateNewsGallery
                 ),
                 SwipeMenuItem(
                     id = "grades",
                     label = "Nilai",
                     imageRes = R.drawable.img_menu_nilai,
-                    background = StatusSakitBg,
+                    background = AmethystContainer,
                     onClick = onNavigateGrades
                 ),
                 SwipeMenuItem(
                     id = "chat",
                     label = "Chat Wali",
                     imageRes = R.drawable.img_menu_chat,
-                    background = StatusIzinBg,
+                    background = LavenderContainer,
                     badgeCount = summary.unreadChatCount,
                     onClick = onNavigateChat
                 ),
@@ -594,14 +617,14 @@ fun DashboardScreen(
                     id = "savings",
                     label = "Tabungan",
                     imageRes = R.drawable.img_menu_tabungan,
-                    background = StatusAlphaBg,
+                    background = OrchidContainer,
                     onClick = onNavigateSavings
                 ),
                 SwipeMenuItem(
                     id = "billing",
                     label = "Tagihan & SPP",
                     imageRes = R.drawable.img_menu_tagihan_1796871319208,
-                    background = Color(0xFFFEF3C7),
+                    background = AmethystContainer,
                     badgeCount = pendingBillingVerifyCount,
                     onClick = onNavigateBilling
                 ),
@@ -616,42 +639,42 @@ fun DashboardScreen(
                     id = "add_student",
                     label = "+ Siswa",
                     imageRes = R.drawable.img_menu_tambah_siswa,
-                    background = StatusSakitBg,
+                    background = LavenderContainer,
                     onClick = { showAddStudentDialog = true }
                 ),
                 SwipeMenuItem(
                     id = "class_recap",
                     label = "Rekap Kelas",
                     imageRes = R.drawable.img_menu_rekap,
-                    background = StatusIzinBg,
+                    background = PeriwinklePillBg,
                     onClick = { showClassRecapDialog = true }
                 ),
                 SwipeMenuItem(
                     id = "quick_note",
                     label = "Buat Catatan",
                     imageRes = R.drawable.img_menu_buat_catatan,
-                    background = StatusSakitBg,
+                    background = OrchidContainer,
                     onClick = { showQuickNoteDialog = true }
                 ),
                 SwipeMenuItem(
                     id = "roster",
                     label = "Daftar Siswa",
                     imageRes = R.drawable.img_menu_daftar_siswa,
-                    background = StatusHadirBg,
+                    background = LavenderContainer,
                     onClick = { showStudentDirectoryDialog = true }
                 ),
                 SwipeMenuItem(
                     id = "class_info",
                     label = "Info Kelas",
                     imageRes = R.drawable.img_menu_info_kelas,
-                    background = StatusAlphaBg,
+                    background = AmethystContainer,
                     onClick = { showEditClassDialog = true }
                 ),
                 SwipeMenuItem(
                     id = "cloud_sync",
                     label = if (isAuthenticated) "Akun Cloud" else "Sinkron",
                     imageRes = R.drawable.img_menu_sinkron,
-                    background = StatusIzinBg,
+                    background = PeriwinklePillBg,
                     onClick = onCloudActionClick
                 )
             )
@@ -673,8 +696,8 @@ fun DashboardScreen(
             Card(
                 shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(containerColor = Color.White),
-                border = BorderStroke(1.dp, Color(0xFFE6ECE8)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                border = BorderStroke(1.dp, LavenderOutlineVariant),
+                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
@@ -714,7 +737,7 @@ fun DashboardScreen(
                             .width(48.dp)
                             .height(4.dp)
                             .clip(RoundedCornerShape(50))
-                            .background(Color(0xFFE2E8F0))
+                            .background(LavenderContainer)
                     ) {
                         Box(
                             modifier = Modifier
@@ -722,7 +745,7 @@ fun DashboardScreen(
                                 .width(24.dp)
                                 .height(4.dp)
                                 .clip(RoundedCornerShape(50))
-                                .background(Color(0xFF0F766E))
+                                .background(LavenderRoyal)
                         )
                     }
                 }
@@ -961,7 +984,7 @@ private fun SchoolInfoBannerSection(
                 Icon(
                     imageVector = Icons.Filled.Campaign,
                     contentDescription = null,
-                    tint = Color(0xFFB45309),
+                    tint = LavenderRoyal,
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
@@ -969,12 +992,13 @@ private fun SchoolInfoBannerSection(
                     text = "Info Sekolah",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFF1E293B)
+                    color = AubergineInk
                 )
             }
             Surface(
                 shape = RoundedCornerShape(50),
-                color = Color(0xFFFEF3C7),
+                color = LavenderContainer,
+                border = BorderStroke(1.dp, LavenderCardBorder),
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .clickable(onClick = onOpenNewsGallery)
@@ -984,7 +1008,7 @@ private fun SchoolInfoBannerSection(
                     text = "Berita & Galeri →",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFF78350F),
+                    color = LavenderDeep,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                 )
             }
@@ -1043,30 +1067,30 @@ private fun SchoolInfoBannerCard(
 
     val (gradientStart, gradientEnd, badgeBg, badgeColor, imageRes) = when (style) {
         BannerThemeStyle.EMERALD -> BannerPalette(
-            start = Color(0xFFDCFCE7),
-            end = Color(0xFFBBF7D0),
-            badgeBg = Color(0xFF00AA13),
+            start = Color(0xFFEDE9FE),
+            end = Color(0xFFDDD6FE),
+            badgeBg = LavenderRoyal,
             badgeColor = Color.White,
             imageRes = R.drawable.img_menu_nilai
         )
         BannerThemeStyle.SKY -> BannerPalette(
-            start = Color(0xFFE0F2FE),
-            end = Color(0xFFBAE6FD),
-            badgeBg = Color(0xFF0284C7),
+            start = Color(0xFFEEF2FF),
+            end = Color(0xFFE0E7FF),
+            badgeBg = PeriwinkleAccent,
             badgeColor = Color.White,
             imageRes = R.drawable.img_menu_chat
         )
         BannerThemeStyle.AMBER -> BannerPalette(
-            start = Color(0xFFFEF3C7),
-            end = Color(0xFFFDE68A),
-            badgeBg = Color(0xFFD97706),
+            start = Color(0xFFF5F3FF),
+            end = Color(0xFFE9D5FF),
+            badgeBg = AmethystTertiary,
             badgeColor = Color.White,
             imageRes = R.drawable.img_menu_tabungan
         )
         BannerThemeStyle.TEAL -> BannerPalette(
-            start = Color(0xFFCCFBF1),
-            end = Color(0xFF99F6E4),
-            badgeBg = Color(0xFF0F766E),
+            start = Color(0xFFFAE8FF),
+            end = Color(0xFFF3E8FF),
+            badgeBg = LavenderDeep,
             badgeColor = Color.White,
             imageRes = R.drawable.img_menu_sinkron
         )

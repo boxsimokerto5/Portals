@@ -103,10 +103,10 @@ fun PortalAuthScreen(
     var showRegisterSchoolSheet by remember { mutableStateOf(false) }
     var showDatabaseSyncSheet by remember { mutableStateOf(false) }
 
-    val warmCreamBg = Color(0xFFFDFCFB)
-    val heroStart = Color(0xFF047857)
-    val heroMid = Color(0xFF0F766E)
-    val heroEnd = Color(0xFFB45309)
+    val warmCreamBg = Color(0xFFFAF8FF)
+    val heroStart = Color(0xFF4C1D95)
+    val heroMid = Color(0xFF6D28D9)
+    val heroEnd = Color(0xFFA78BFA)
 
     Scaffold { innerPadding ->
         BoxWithConstraints(
@@ -169,7 +169,7 @@ fun PortalAuthScreen(
                         Surface(
                             shape = CircleShape,
                             color = Color.White.copy(alpha = 0.96f),
-                            border = BorderStroke(2.5.dp, Color(0xFFFDE68A)),
+                            border = BorderStroke(2.5.dp, Color(0xFFE9D5FF)),
                             shadowElevation = 6.dp,
                             modifier = Modifier.size(84.dp)
                         ) {
@@ -199,7 +199,7 @@ fun PortalAuthScreen(
                                 text = "Satu sistem terpadu untuk Sekolah, Guru & Wali Murid",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFFFDE68A),
+                                color = Color(0xFFE9D5FF),
                                 textAlign = TextAlign.Center
                             )
                         }
@@ -385,8 +385,8 @@ fun PortalAuthScreen(
                     // Helper Card
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = Color(0xFFECFDF5),
-                        border = BorderStroke(1.dp, Color(0xFFA7F3D0)),
+                        color = Color(0xFFF5F3FF),
+                        border = BorderStroke(1.dp, Color(0xFFDDD6FE)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(

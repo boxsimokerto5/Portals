@@ -420,7 +420,7 @@ fun SchoolAdminScreen(
             contentAlignment = Alignment.TopCenter,
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFFFDFCFB))
+                .background(Color(0xFFFAF8FF))
                 .padding(innerPadding)
         ) {
             if (showNewsGalleryHub) {
@@ -616,8 +616,8 @@ fun SchoolAdminScreen(
 
                                 Surface(
                                     shape = RoundedCornerShape(18.dp),
-                                    color = Color(0xFFECFDF5),
-                                    border = BorderStroke(1.dp, Color(0xFFA7F3D0)),
+                                    color = Color(0xFFF5F3FF),
+                                    border = BorderStroke(1.dp, Color(0xFFDDD6FE)),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(14.dp)) {
@@ -625,12 +625,12 @@ fun SchoolAdminScreen(
                                             text = "Alur Pengelolaan Admin Sekolah",
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF047857)
+                                            color = Color(0xFF5B21B6)
                                         )
                                         Text(
                                             text = "1. Tambah atau Upload CSV Guru — sistem otomatis membuat username pendek (guru.nama.1) & password untuk langsung dikirim ke WA Guru.\n2. Upload CSV Siswa & Wali (atau tambah satuan) — otomatis membuat akun Wali Murid yang tertaut ke anak.\n3. Buka tab Kelas untuk mengatur Wali Kelas dan memasukkan daftar siswa ke masing-masing kelas.",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = Color(0xFF064E3B)
+                                            color = Color(0xFF3B0764)
                                         )
                                     }
                                 }
@@ -1305,8 +1305,8 @@ fun SchoolAdminScreen(
                         item {
                             Card(
                                 shape = RoundedCornerShape(18.dp),
-                                colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFBEB)),
-                                border = BorderStroke(1.dp, Color(0xFFFDE68A)),
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFFF5F3FF)),
+                                border = BorderStroke(1.dp, Color(0xFFDDD6FE)),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp)
@@ -1319,24 +1319,24 @@ fun SchoolAdminScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Icon(Icons.Filled.PhotoLibrary, contentDescription = null, tint = Color(0xFFB45309))
+                                        Icon(Icons.Filled.PhotoLibrary, contentDescription = null, tint = Color(0xFF6D28D9))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = "Pusat Berita, Album Foto & Mading Sekolah",
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.Bold,
-                                                color = Color(0xFF78350F)
+                                                color = Color(0xFF4C1D95)
                                             )
                                             Text(
                                                 text = "Kelola berita kegiatan, kurasi draf guru, papan prestasi, mading siswa, & ekspor buletin PDF.",
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = Color(0xFF92400E)
+                                                color = Color(0xFF5B21B6)
                                             )
                                         }
                                     }
                                     Button(
                                         onClick = { showNewsGalleryHub = true },
-                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB45309)),
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6D28D9)),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .heightIn(min = 48.dp)

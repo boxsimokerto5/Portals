@@ -56,53 +56,53 @@ import com.example.data.pocketbase.PocketBaseSession
 import com.example.ui.components.formatRupiah
 import com.example.ui.theme.JetBrainsMonoFamily
 
-// Warm Emerald-to-Amber Hero & Pastel Surface Palette for School Admin
-private val AdminHeroGradientStart = Color(0xFF047857)
-private val AdminHeroGradientMid = Color(0xFF0F766E)
-private val AdminHeroGradientEnd = Color(0xFFB45309)
+// Royal Lavender & Soft Lilac Hero & Pastel Surface Palette for School Admin
+private val AdminHeroGradientStart = Color(0xFF4C1D95)
+private val AdminHeroGradientMid = Color(0xFF6D28D9)
+private val AdminHeroGradientEnd = Color(0xFFA78BFA)
 
-private val AdminSheetCreamBg = Color(0xFFFDFCFB)
-private val AdminNoticeBg = Color(0xFFFFFBEB)
-private val AdminNoticeBorder = Color(0xFFF59E0B)
-private val AdminNoticeBadgeBg = Color(0xFFD97706)
-private val AdminNoticeIconBg = Color(0xFFFEF3C7)
-private val AdminNoticeIconTint = Color(0xFFB45309)
-private val AdminWarmHeadline = Color(0xFF9A3412)
+private val AdminSheetCreamBg = Color(0xFFFAF8FF)
+private val AdminNoticeBg = Color(0xFFF5F3FF)
+private val AdminNoticeBorder = Color(0xFFC4B5FD)
+private val AdminNoticeBadgeBg = Color(0xFF7C3AED)
+private val AdminNoticeIconBg = Color(0xFFEDE9FE)
+private val AdminNoticeIconTint = Color(0xFF5B21B6)
+private val AdminWarmHeadline = Color(0xFF4C1D95)
 
-private val MintTileBg = Color(0xFFECFDF5)
-private val MintTileBorder = Color(0xFFA7F3D0)
-private val MintPillBg = Color(0xFFD1FAE5)
-private val MintAccent = Color(0xFF047857)
+private val MintTileBg = Color(0xFFF5F3FF)
+private val MintTileBorder = Color(0xFFDDD6FE)
+private val MintPillBg = Color(0xFFEDE9FE)
+private val MintAccent = Color(0xFF6D28D9)
 
-private val RoseTileBg = Color(0xFFFFF1F2)
-private val RoseTileBorder = Color(0xFFFECDD3)
-private val RosePillBg = Color(0xFFFFE4E6)
-private val RoseAccent = Color(0xFFBE123C)
+private val RoseTileBg = Color(0xFFFDF2F8)
+private val RoseTileBorder = Color(0xFFFBCFE8)
+private val RosePillBg = Color(0xFFFCE7F3)
+private val RoseAccent = Color(0xFF9D174D)
 
-private val CreamTileBg = Color(0xFFFFFBEB)
-private val CreamTileBorder = Color(0xFFFDE68A)
-private val CreamPillBg = Color(0xFFFEF3C7)
-private val CreamAccent = Color(0xFFB45309)
+private val CreamTileBg = Color(0xFFFAF5FF)
+private val CreamTileBorder = Color(0xFFE9D5FF)
+private val CreamPillBg = Color(0xFFF3E8FF)
+private val CreamAccent = Color(0xFF6B21A8)
 
 private val LavenderTileBg = Color(0xFFF5F3FF)
 private val LavenderTileBorder = Color(0xFFDDD6FE)
 private val LavenderPillBg = Color(0xFFEDE9FE)
-private val LavenderAccent = Color(0xFF6D28D9)
+private val LavenderAccent = Color(0xFF5B21B6)
 
-private val SkyTileBg = Color(0xFFF0F9FF)
-private val SkyTileBorder = Color(0xFFBAE6FD)
-private val SkyPillBg = Color(0xFFE0F2FE)
-private val SkyAccent = Color(0xFF0369A1)
+private val SkyTileBg = Color(0xFFEEF2FF)
+private val SkyTileBorder = Color(0xFFC7D2FE)
+private val SkyPillBg = Color(0xFFE0E7FF)
+private val SkyAccent = Color(0xFF4338CA)
 
-private val PeachTileBg = Color(0xFFFFF7ED)
-private val PeachTileBorder = Color(0xFFFED7AA)
-private val PeachPillBg = Color(0xFFFFEDD5)
-private val PeachAccent = Color(0xFFC2410C)
+private val PeachTileBg = Color(0xFFFAE8FF)
+private val PeachTileBorder = Color(0xFFF0ABFC)
+private val PeachPillBg = Color(0xFFF5D0FE)
+private val PeachAccent = Color(0xFF86198F)
 
-private val TealTileBg = Color(0xFFF0FDFA)
-private val TealTileBorder = Color(0xFF99F6E4)
-private val TealPillBg = Color(0xFFCCFBF1)
-private val TealAccent = Color(0xFF0F766E)
+private val TealTileBg = Color(0xFFF3EFFE)
+private val TealTileBorder = Color(0xFFDCD3F2)
+private val TealPillBg = Color(0xFFEDE9FE)
+private val TealAccent = Color(0xFF7C3AED)
 
 private val IndigoTileBg = Color(0xFFEEF2FF)
 private val IndigoTileBorder = Color(0xFFC7D2FE)
@@ -206,7 +206,7 @@ fun SchoolAdminHeroHeader(
                         Icon(
                             imageVector = Icons.Filled.LocationOn,
                             contentDescription = null,
-                            tint = Color(0xFFFDE68A),
+                            tint = Color(0xFFE9D5FF),
                             modifier = Modifier.size(15.dp)
                         )
                         Text(
@@ -316,7 +316,7 @@ fun SchoolAdminHeroHeader(
                     Text(
                         text = "Admin: ${session.displayName} • $classesCount Kelas • $studentsCount Siswa",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFFECFDF5),
+                        color = Color(0xFFF3E8FF),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -505,7 +505,7 @@ fun SchoolAdminSummaryCard(
                             text = "$classesCount Kelas",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF78350F)
+                            color = CreamAccent
                         )
                     }
                 }

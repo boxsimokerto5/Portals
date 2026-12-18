@@ -117,6 +117,15 @@ import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.SavingsScreen
 import com.example.ui.screens.StudentDetailSheet
 import com.example.ui.screens.TeacherNotificationSheet
+import com.example.ui.theme.LavenderContainer
+import com.example.ui.theme.LavenderDeep
+import com.example.ui.theme.LavenderHighlight
+import com.example.ui.theme.LavenderMist
+import com.example.ui.theme.LavenderOutlineVariant
+import com.example.ui.theme.LavenderRoyal
+import com.example.ui.theme.LavenderSoft
+import com.example.ui.theme.LavenderVivid
+import com.example.ui.theme.PorcelainLavenderBg
 import com.example.ui.theme.StatusAlpha
 import com.example.ui.viewmodel.TeacherPortalViewModel
 import kotlinx.coroutines.launch
@@ -441,7 +450,7 @@ fun TeacherPortalApp(
         Row(modifier = Modifier.fillMaxSize()) {
             if (isWideScreen && !isInChatRoom) {
                 NavigationRail(
-                    containerColor = Color(0xFFFDFCFB),
+                    containerColor = PorcelainLavenderBg,
                     modifier = Modifier.fillMaxHeight()
                 ) {
                     Spacer(modifier = Modifier.padding(top = 12.dp))
@@ -456,11 +465,11 @@ fun TeacherPortalApp(
                             selected = selected,
                             onClick = { navigateToTab(tab.route) },
                             colors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = Color(0xFF78350F),
-                                selectedTextColor = Color(0xFF78350F),
-                                indicatorColor = Color(0xFFFEF3C7),
-                                unselectedIconColor = Color(0xFF475569),
-                                unselectedTextColor = Color(0xFF475569)
+                                selectedIconColor = LavenderDeep,
+                                selectedTextColor = LavenderDeep,
+                                indicatorColor = LavenderContainer,
+                                unselectedIconColor = Color(0xFF6B5F82),
+                                unselectedTextColor = Color(0xFF6B5F82)
                             ),
                             icon = {
                                 BadgedBox(
@@ -486,7 +495,7 @@ fun TeacherPortalApp(
             }
 
             Scaffold(
-                containerColor = Color(0xFFFDFCFB),
+                containerColor = PorcelainLavenderBg,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 topBar = {
@@ -497,9 +506,9 @@ fun TeacherPortalApp(
                                 .background(
                                     Brush.linearGradient(
                                         colors = listOf(
-                                            Color(0xFF047857),
-                                            Color(0xFF0F766E),
-                                            Color(0xFFB45309)
+                                            LavenderDeep,
+                                            LavenderRoyal,
+                                            LavenderSoft
                                         )
                                     )
                                 )
@@ -527,7 +536,7 @@ fun TeacherPortalApp(
                                             Icon(
                                                 imageVector = Icons.Filled.School,
                                                 contentDescription = null,
-                                                tint = Color(0xFF047857),
+                                                tint = LavenderRoyal,
                                                 modifier = Modifier.size(22.dp)
                                             )
                                         }
@@ -545,7 +554,7 @@ fun TeacherPortalApp(
                                             text = "Dasbor Guru • ${profile?.className ?: "Kelas 5A"}",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = Color(0xFFFDE68A),
+                                            color = LavenderHighlight,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -571,7 +580,7 @@ fun TeacherPortalApp(
                                                 Icon(
                                                     imageVector = Icons.Filled.CloudUpload,
                                                     contentDescription = "Hubungkan ke PocketBase",
-                                                    tint = Color(0xFF0F172A),
+                                                    tint = LavenderDeep,
                                                     modifier = Modifier.size(19.dp)
                                                 )
                                             }
@@ -591,7 +600,7 @@ fun TeacherPortalApp(
                                             Icon(
                                                 imageVector = Icons.AutoMirrored.Filled.Logout,
                                                 contentDescription = if (isAuthenticated) "Keluar akun PocketBase" else "Keluar ke halaman login",
-                                                tint = Color(0xFFB45309),
+                                                tint = LavenderRoyal,
                                                 modifier = Modifier.size(19.dp)
                                             )
                                         }
@@ -601,7 +610,7 @@ fun TeacherPortalApp(
 
                             Surface(
                                 shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-                                color = Color(0xFFFDFCFB),
+                                color = PorcelainLavenderBg,
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .fillMaxWidth()
@@ -1170,17 +1179,17 @@ private fun GojekStyleBottomBar(
     pendingLiaisonCount: Int,
     onSelectTab: (String) -> Unit
 ) {
-    val activePillBg = Color(0xFFFEF3C7)
-    val activeAccent = Color(0xFF78350F)
-    val unselectedTint = Color(0xFF475569)
+    val activePillBg = LavenderContainer
+    val activeAccent = LavenderDeep
+    val unselectedTint = Color(0xFF6B5F82)
 
     Surface(
-        color = Color(0xFFFDFCFB),
-        shadowElevation = 8.dp,
+        color = PorcelainLavenderBg,
+        shadowElevation = 10.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.navigationBarsPadding()) {
-            HorizontalDivider(color = Color(0xFFE6ECE8))
+            HorizontalDivider(color = LavenderOutlineVariant)
             Row(
                 horizontalArrangement = Arrangement.SpaceAround,
                 verticalAlignment = Alignment.CenterVertically,
@@ -1199,7 +1208,7 @@ private fun GojekStyleBottomBar(
                     }
 
                     if (isCenter) {
-                        // Elevated Emerald-to-Teal Center Tabungan Button matching Admin Hero colors
+                        // Elevated Deep-to-Light Lavender Center Tabungan Button
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
@@ -1213,12 +1222,12 @@ private fun GojekStyleBottomBar(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                shadowElevation = 4.dp,
+                                shadowElevation = 6.dp,
                                 border = BorderStroke(
-                                    2.dp,
-                                    if (selected) Color(0xFFD97706) else Color.White
+                                    2.5.dp,
+                                    if (selected) LavenderMist else Color.White
                                 ),
-                                modifier = Modifier.size(44.dp)
+                                modifier = Modifier.size(46.dp)
                             ) {
                                 Box(
                                     contentAlignment = Alignment.Center,
@@ -1227,8 +1236,9 @@ private fun GojekStyleBottomBar(
                                         .background(
                                             Brush.linearGradient(
                                                 colors = listOf(
-                                                    Color(0xFF047857),
-                                                    Color(0xFF0F766E)
+                                                    LavenderDeep,
+                                                    LavenderVivid,
+                                                    LavenderSoft
                                                 )
                                             )
                                         )
@@ -1246,7 +1256,7 @@ private fun GojekStyleBottomBar(
                                 text = tab.label,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) Color(0xFF047857) else unselectedTint,
+                                color = if (selected) LavenderDeep else unselectedTint,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )

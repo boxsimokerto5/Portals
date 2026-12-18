@@ -196,10 +196,10 @@ fun NewsGalleryHubScreen(
         }
     }
 
-    val warmCreamBg = Color(0xFFFDFCFB)
-    val warmHeroStart = Color(0xFF047857)
-    val warmHeroMid = Color(0xFF0F766E)
-    val warmHeroEnd = Color(0xFFB45309)
+    val warmCreamBg = Color(0xFFFAF8FF)
+    val warmHeroStart = Color(0xFF4C1D95)
+    val warmHeroMid = Color(0xFF6D28D9)
+    val warmHeroEnd = Color(0xFFA78BFA)
 
     val bentoTiles = remember(publishedPosts, pendingOrDraftCount, unreadCount, favoritesCount, viewerRole) {
         fun countCat(cat: NewsGalleryCategory): Int = publishedPosts.count { it.category == cat }
@@ -485,7 +485,7 @@ fun NewsGalleryHubScreen(
                                 Icon(
                                     imageVector = Icons.Filled.School,
                                     contentDescription = null,
-                                    tint = Color(0xFFFDE68A),
+                                    tint = Color(0xFFE9D5FF),
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -540,7 +540,7 @@ fun NewsGalleryHubScreen(
                         Surface(
                             shape = CircleShape,
                             color = Color(0xFFFFFBEB),
-                            border = BorderStroke(2.dp, Color(0xFFFDE68A)),
+                            border = BorderStroke(2.dp, Color(0xFFE9D5FF)),
                             shadowElevation = 4.dp,
                             modifier = Modifier.size(56.dp)
                         ) {
@@ -566,7 +566,7 @@ fun NewsGalleryHubScreen(
                             Text(
                                 text = "${publishedPosts.size} Publikasi Aktif • $effectiveClassName",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFFDE68A),
+                                color = Color(0xFFE9D5FF),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -586,7 +586,7 @@ fun NewsGalleryHubScreen(
                 Card(
                     shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFBEB)),
-                    border = BorderStroke(1.dp, Color(0xFFFDE68A)),
+                    border = BorderStroke(1.dp, Color(0xFFC4B5FD)),
                     onClick = {
                         if (pinnedHeadline != null) {
                             selectedPostForDetail = pinnedHeadline
@@ -870,8 +870,8 @@ fun NewsGalleryHubScreen(
                             onlyFavorites = false
                         },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0xFFD1FAE5),
-                            selectedLabelColor = Color(0xFF065F46)
+                            selectedContainerColor = Color(0xFFEDE9FE),
+                            selectedLabelColor = Color(0xFF4C1D95)
                         ),
                         label = { Text("Semua (${publishedPosts.size})") }
                     )

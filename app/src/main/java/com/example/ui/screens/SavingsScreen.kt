@@ -91,10 +91,10 @@ fun SavingsScreen(
         transactions.filter { it.txType == SavingsTxType.WITHDRAWAL.name }.sumOf { it.amount }
     }
 
-    val warmCreamBg = Color(0xFFFDFCFB)
-    val warmHeroStart = Color(0xFF047857)
-    val warmHeroMid = Color(0xFF0F766E)
-    val warmHeroEnd = Color(0xFFB45309)
+    val warmCreamBg = Color(0xFFFAF8FF)
+    val warmHeroStart = Color(0xFF4C1D95)
+    val warmHeroMid = Color(0xFF6D28D9)
+    val warmHeroEnd = Color(0xFFA78BFA)
 
     LazyColumn(
         modifier = Modifier
@@ -177,7 +177,7 @@ fun SavingsScreen(
                                 Icon(
                                     imageVector = Icons.Filled.School,
                                     contentDescription = null,
-                                    tint = Color(0xFFFDE68A),
+                                    tint = Color(0xFFE9D5FF),
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -226,7 +226,7 @@ fun SavingsScreen(
                         Surface(
                             shape = CircleShape,
                             color = Color(0xFFFFFBEB),
-                            border = BorderStroke(2.dp, Color(0xFFFDE68A)),
+                            border = BorderStroke(2.dp, Color(0xFFE9D5FF)),
                             shadowElevation = 4.dp,
                             modifier = Modifier.size(56.dp)
                         ) {
@@ -252,7 +252,7 @@ fun SavingsScreen(
                             Text(
                                 text = "Saldo: ${formatRupiah(totalClassSavings)} • ${students.size} Siswa ($className)",
                                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFamily),
-                                color = Color(0xFFFDE68A),
+                                color = Color(0xFFE9D5FF),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -265,7 +265,7 @@ fun SavingsScreen(
                     Card(
                         shape = RoundedCornerShape(20.dp),
                         colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFBEB)),
-                        border = BorderStroke(1.dp, Color(0xFFFDE68A)),
+                        border = BorderStroke(1.dp, Color(0xFFC4B5FD)),
                         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -397,8 +397,8 @@ fun SavingsScreen(
                         SavingsMetricBox(
                             value = formatRupiah(totalDeposits),
                             label = "Pemasukan (+)",
-                            valueColor = Color(0xFF047857),
-                            containerColor = Color(0xFFECFDF5),
+                            valueColor = Color(0xFF5B21B6),
+                            containerColor = Color(0xFFF5F3FF),
                             modifier = Modifier.weight(1f)
                         )
                         SavingsMetricBox(
@@ -437,10 +437,10 @@ fun SavingsScreen(
                         subtitle = "Catat Uang Tabungan",
                         badgeText = "Pemasukan",
                         imageRes = R.drawable.img_savings_deposit,
-                        cardBg = Color(0xFFECFDF5),
-                        cardBorder = Color(0xFFA7F3D0),
-                        badgeBg = Color(0xFFD1FAE5),
-                        badgeColor = Color(0xFF047857),
+                        cardBg = Color(0xFFF5F3FF),
+                        cardBorder = Color(0xFFDDD6FE),
+                        badgeBg = Color(0xFFEDE9FE),
+                        badgeColor = Color(0xFF5B21B6),
                         onClick = { activeSheet = SavingsActiveSheet.Transaction(SavingsTxType.DEPOSIT) },
                         modifier = Modifier
                             .weight(1f)

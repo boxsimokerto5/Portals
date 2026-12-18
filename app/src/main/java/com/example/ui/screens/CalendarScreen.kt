@@ -210,7 +210,7 @@ fun CalendarScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFFF6FBF8)),
+            .background(Color(0xFFFAF8FF)),
         contentPadding = PaddingValues(bottom = 18.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
@@ -231,8 +231,8 @@ fun CalendarScreen(
                             Brush.verticalGradient(
                                 0.0f to Color.White.copy(alpha = 0.34f),
                                 0.45f to Color.White.copy(alpha = 0.58f),
-                                0.84f to Color(0xFFF6FBF8).copy(alpha = 0.90f),
-                                1.0f to Color(0xFFF6FBF8)
+                                0.84f to Color(0xFFFAF8FF).copy(alpha = 0.90f),
+                                1.0f to Color(0xFFFAF8FF)
                             )
                         )
                 )

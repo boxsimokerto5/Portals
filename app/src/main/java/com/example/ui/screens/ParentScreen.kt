@@ -675,9 +675,9 @@ fun ParentScreen(
                                     .height(175.dp)
                                     .background(
                                         Brush.verticalGradient(
-                                            0.0f to Color(0xFF006629),
+                                            0.0f to Color(0xFF4C1D95),
                                             0.6f to MaterialTheme.colorScheme.primary,
-                                            1.0f to EmeraldBright.copy(alpha = 0.35f)
+                                            1.0f to EmeraldBright.copy(alpha = 0.40f)
                                         )
                                     )
                             )
@@ -697,7 +697,7 @@ fun ParentScreen(
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             StatusPill("WALI MURID", StarPillText, StarPillBg)
                                             if (session.schoolCode.isNotBlank()) {
-                                                StatusPill(session.schoolCode, Color(0xFF065F46), Color(0xFFD1FAE5))
+                                                StatusPill(session.schoolCode, Color(0xFF4C1D95), Color(0xFFEDE9FE))
                                             }
                                         }
                                         Spacer(modifier = Modifier.height(6.dp))
@@ -712,7 +712,7 @@ fun ParentScreen(
                                         Text(
                                             text = session.schoolName.ifBlank { "Portal Orang Tua & Sekolah" },
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = Color(0xFFD1FAE5)
+                                            color = Color(0xFFF3E8FF)
                                         )
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {

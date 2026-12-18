@@ -175,10 +175,10 @@ fun LiaisonScreen(
         activeReceiptNoteId?.let { id -> notes.firstOrNull { it.id == id } }
     }
 
-    val warmCreamBg = Color(0xFFFDFCFB)
-    val warmHeroStart = Color(0xFF047857)
-    val warmHeroMid = Color(0xFF0F766E)
-    val warmHeroEnd = Color(0xFFB45309)
+    val warmCreamBg = Color(0xFFFAF8FF)
+    val warmHeroStart = Color(0xFF4C1D95)
+    val warmHeroMid = Color(0xFF6D28D9)
+    val warmHeroEnd = Color(0xFFA78BFA)
 
     Box(
         modifier = Modifier
@@ -237,7 +237,7 @@ fun LiaisonScreen(
                                 Surface(
                                     shape = CircleShape,
                                     color = Color.White.copy(alpha = 0.96f),
-                                    border = BorderStroke(2.dp, Color(0xFFFDE68A)),
+                                    border = BorderStroke(2.dp, Color(0xFFE9D5FF)),
                                     shadowElevation = 3.dp,
                                     modifier = Modifier.size(50.dp)
                                 ) {
@@ -264,7 +264,7 @@ fun LiaisonScreen(
                                         text = "$schoolName • $className",
                                         style = MaterialTheme.typography.bodySmall,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xFFFDE68A),
+                                        color = Color(0xFFE9D5FF),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -359,9 +359,9 @@ fun LiaisonScreen(
                                     LiaisonSummaryPill(
                                         label = "Total Catatan",
                                         value = "${notes.size}",
-                                        bg = Color(0xFFECFDF5),
-                                        border = Color(0xFFA7F3D0),
-                                        valueColor = Color(0xFF047857),
+                                        bg = Color(0xFFF5F3FF),
+                                        border = Color(0xFFDDD6FE),
+                                        valueColor = Color(0xFF5B21B6),
                                         onClick = { statusFilter = LiaisonStatusFilter.ALL; selectedCategory = null },
                                         modifier = Modifier.weight(1f)
                                     )
@@ -378,7 +378,7 @@ fun LiaisonScreen(
                                         label = "Menunggu",
                                         value = "$pendingCount",
                                         bg = Color(0xFFFFFBEB),
-                                        border = Color(0xFFFDE68A),
+                                        border = Color(0xFFDDD6FE),
                                         valueColor = Color(0xFFB45309),
                                         onClick = { statusFilter = LiaisonStatusFilter.PENDING },
                                         modifier = Modifier.weight(1f)
@@ -828,9 +828,9 @@ fun LiaisonScreen(
                                         containerColor = StatusSakitBg,
                                         labelColor = StatusSakit,
                                         iconColor = StatusSakit,
-                                        selectedContainerColor = Color(0xFFECFDF5),
-                                        selectedLabelColor = Color(0xFF047857),
-                                        selectedLeadingIconColor = Color(0xFF047857)
+                                        selectedContainerColor = Color(0xFFEDE9FE),
+                                        selectedLabelColor = Color(0xFF4C1D95),
+                                        selectedLeadingIconColor = Color(0xFF5B21B6)
                                     ),
                                     border = FilterChipDefaults.filterChipBorder(
                                         enabled = true,
@@ -883,7 +883,7 @@ fun LiaisonScreen(
         Surface(
             shape = CircleShape,
             shadowElevation = 8.dp,
-            border = BorderStroke(2.dp, Color(0xFFFDE68A)),
+            border = BorderStroke(2.dp, Color(0xFFE9D5FF)),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 18.dp, bottom = 18.dp)

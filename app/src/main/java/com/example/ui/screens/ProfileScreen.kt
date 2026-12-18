@@ -196,15 +196,15 @@ fun ProfileScreen(
         onShowFeedback("Ringkasan laporan kelas disalin ke papan klip.")
     }
 
-    val warmCreamBg = Color(0xFFFDFCFB)
-    val warmHeroStart = Color(0xFF047857)
-    val warmHeroMid = Color(0xFF0F766E)
-    val warmHeroEnd = Color(0xFFB45309)
-    val warmMintBg = Color(0xFFECFDF5)
-    val warmMintBorder = Color(0xFFA7F3D0)
-    val warmMintAccent = Color(0xFF047857)
-    val warmCreamPillBg = Color(0xFFFEF3C7)
-    val warmCreamPillText = Color(0xFF78350F)
+    val warmCreamBg = Color(0xFFFAF8FF)
+    val warmHeroStart = Color(0xFF4C1D95)
+    val warmHeroMid = Color(0xFF6D28D9)
+    val warmHeroEnd = Color(0xFFA78BFA)
+    val warmMintBg = Color(0xFFF5F3FF)
+    val warmMintBorder = Color(0xFFDDD6FE)
+    val warmMintAccent = Color(0xFF6D28D9)
+    val warmCreamPillBg = Color(0xFFF3E8FF)
+    val warmCreamPillText = Color(0xFF4C1D95)
 
     LazyColumn(
         modifier = Modifier
@@ -265,7 +265,7 @@ fun ProfileScreen(
                                 text = "Pusat identitas, akun cloud, & laporan kelas",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Medium,
-                                color = Color(0xFFFDE68A),
+                                color = Color(0xFFE9D5FF),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -292,7 +292,7 @@ fun ProfileScreen(
                                     Icon(
                                         imageVector = if (isAuthenticated) Icons.Filled.CloudDone else Icons.Filled.CloudOff,
                                         contentDescription = null,
-                                        tint = if (isAuthenticated) Color(0xFFFDE68A) else warmCreamPillText,
+                                        tint = if (isAuthenticated) Color(0xFFE9D5FF) else warmCreamPillText,
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Spacer(modifier = Modifier.width(5.dp))
@@ -983,8 +983,8 @@ private fun TeacherInitialsBadge(name: String) {
 
     Surface(
         shape = CircleShape,
-        color = Color(0xFFECFDF5),
-        border = BorderStroke(2.dp, Color(0xFF047857).copy(alpha = 0.35f)),
+        color = Color(0xFFF5F3FF),
+        border = BorderStroke(2.dp, Color(0xFF6D28D9).copy(alpha = 0.40f)),
         modifier = Modifier.size(62.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {

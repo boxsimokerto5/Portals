@@ -143,7 +143,7 @@ internal fun ParentLiaisonPopupDialog(
                         .fillMaxWidth()
                         .background(
                             Brush.linearGradient(
-                                colors = listOf(Color(0xFF047857), Color(0xFF0F766E), Color(0xFFB45309))
+                                colors = listOf(Color(0xFF4C1D95), Color(0xFF6D28D9), Color(0xFFA78BFA))
                             )
                         )
                         .padding(horizontal = 16.dp, vertical = 14.dp)

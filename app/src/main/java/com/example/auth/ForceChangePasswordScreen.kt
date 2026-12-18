@@ -123,7 +123,7 @@ fun ForceChangePasswordScreen(
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
-                                    0.0f to Color(0xFF006629),
+                                    0.0f to Color(0xFF4C1D95),
                                     0.6f to MaterialTheme.colorScheme.primary,
                                     0.88f to EmeraldBright.copy(alpha = 0.45f),
                                     1.0f to MaterialTheme.colorScheme.background

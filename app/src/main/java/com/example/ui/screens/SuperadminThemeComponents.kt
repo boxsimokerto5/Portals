@@ -78,31 +78,31 @@ import com.example.data.pocketbase.PocketBaseSession
 import com.example.ui.components.PortalModalBottomSheet
 import com.example.ui.theme.JetBrainsMonoFamily
 
-// Shared Warm Emerald-to-Amber Hero & Cream/Pastel Palette matching School Admin theme
-internal val SuperadminHeroStart = Color(0xFF047857)
-internal val SuperadminHeroMid = Color(0xFF0F766E)
-internal val SuperadminHeroEnd = Color(0xFFB45309)
+// Royal Lavender & Soft Lilac Hero & Pastel Palette matching Portal Sekolah theme
+internal val SuperadminHeroStart = Color(0xFF4C1D95)
+internal val SuperadminHeroMid = Color(0xFF6D28D9)
+internal val SuperadminHeroEnd = Color(0xFFA78BFA)
 
-internal val SuperadminSheetCreamBg = Color(0xFFFDFCFB)
-internal val SuperadminCardBorder = Color(0xFFE6ECE8)
-internal val SuperadminNoticeBg = Color(0xFFFFFBEB)
-internal val SuperadminNoticeBorder = Color(0xFFF59E0B)
-internal val SuperadminNoticeBadgeBg = Color(0xFFD97706)
-internal val SuperadminNoticeIconBg = Color(0xFFFEF3C7)
-internal val SuperadminNoticeIconTint = Color(0xFFB45309)
-internal val SuperadminWarmHeadline = Color(0xFF9A3412)
+internal val SuperadminSheetCreamBg = Color(0xFFFAF8FF)
+internal val SuperadminCardBorder = Color(0xFFECE6FA)
+internal val SuperadminNoticeBg = Color(0xFFF5F3FF)
+internal val SuperadminNoticeBorder = Color(0xFFC4B5FD)
+internal val SuperadminNoticeBadgeBg = Color(0xFF7C3AED)
+internal val SuperadminNoticeIconBg = Color(0xFFEDE9FE)
+internal val SuperadminNoticeIconTint = Color(0xFF5B21B6)
+internal val SuperadminWarmHeadline = Color(0xFF4C1D95)
 
-internal val SaMintBg = Color(0xFFECFDF5)
-internal val SaMintPillBg = Color(0xFFD1FAE5)
-internal val SaMintAccent = Color(0xFF047857)
+internal val SaMintBg = Color(0xFFF5F3FF)
+internal val SaMintPillBg = Color(0xFFEDE9FE)
+internal val SaMintAccent = Color(0xFF6D28D9)
 
-internal val SaRoseBg = Color(0xFFFFF1F2)
-internal val SaRoseBorder = Color(0xFFFECDD3)
-internal val SaRosePillBg = Color(0xFFFFE4E6)
-internal val SaRoseAccent = Color(0xFFBE123C)
+internal val SaRoseBg = Color(0xFFFDF2F8)
+internal val SaRoseBorder = Color(0xFFFBCFE8)
+internal val SaRosePillBg = Color(0xFFFCE7F3)
+internal val SaRoseAccent = Color(0xFF9D174D)
 
-internal val SaCreamPillBg = Color(0xFFFEF3C7)
-internal val SaCreamAccent = Color(0xFFB45309)
+internal val SaCreamPillBg = Color(0xFFF3E8FF)
+internal val SaCreamAccent = Color(0xFF6B21A8)
 
 @Composable
 fun SuperadminHeroHeader(
@@ -177,7 +177,7 @@ fun SuperadminHeroHeader(
                         Icon(
                             imageVector = Icons.Filled.VerifiedUser,
                             contentDescription = null,
-                            tint = Color(0xFFFDE68A),
+                            tint = Color(0xFFE9D5FF),
                             modifier = Modifier.size(15.dp)
                         )
                         Text(
@@ -276,7 +276,7 @@ fun SuperadminHeroHeader(
                     Text(
                         text = "$schoolsCount Sekolah • $profilesCount Akun • $totalStudents Siswa",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFFECFDF5),
+                        color = Color(0xFFF3E8FF),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -464,7 +464,7 @@ fun SuperadminSummaryCard(
                             text = "$pendingProposalsCount Usulan",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF78350F)
+                            color = SaCreamAccent
                         )
                     }
                 }

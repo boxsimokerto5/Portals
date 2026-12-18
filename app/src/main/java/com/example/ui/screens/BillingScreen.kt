@@ -196,10 +196,10 @@ fun BillingScreen(
         BillingFeatureHelpers.formatPeriodLabel(BillingFeatureHelpers.currentMonthPeriodKey())
     }
 
-    val warmCreamBg = Color(0xFFFDFCFB)
-    val warmHeroStart = Color(0xFF047857)
-    val warmHeroMid = Color(0xFF0F766E)
-    val warmHeroEnd = Color(0xFFB45309)
+    val warmCreamBg = Color(0xFFFAF8FF)
+    val warmHeroStart = Color(0xFF4C1D95)
+    val warmHeroMid = Color(0xFF6D28D9)
+    val warmHeroEnd = Color(0xFFA78BFA)
 
     LazyColumn(
         modifier = Modifier
@@ -277,7 +277,7 @@ fun BillingScreen(
                                 Icon(
                                     imageVector = Icons.Filled.School,
                                     contentDescription = null,
-                                    tint = Color(0xFFFDE68A),
+                                    tint = Color(0xFFE9D5FF),
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -344,7 +344,7 @@ fun BillingScreen(
                         Surface(
                             shape = CircleShape,
                             color = Color(0xFFFFFBEB),
-                            border = BorderStroke(2.dp, Color(0xFFFDE68A)),
+                            border = BorderStroke(2.dp, Color(0xFFE9D5FF)),
                             shadowElevation = 4.dp,
                             modifier = Modifier.size(56.dp)
                         ) {
@@ -372,7 +372,7 @@ fun BillingScreen(
                             Text(
                                 text = "Terkumpul ${formatRupiah(summary.totalCollected)} • ${students.size} Siswa",
                                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFamily),
-                                color = Color(0xFFFDE68A),
+                                color = Color(0xFFE9D5FF),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -446,8 +446,8 @@ fun BillingScreen(
                         BillingMetricBox(
                             value = formatRupiah(summary.totalCollected),
                             label = "Terkumpul",
-                            valueColor = Color(0xFF047857),
-                            containerColor = Color(0xFFECFDF5),
+                            valueColor = Color(0xFF5B21B6),
+                            containerColor = Color(0xFFF5F3FF),
                             modifier = Modifier.weight(1f)
                         )
                         BillingMetricBox(
@@ -483,10 +483,10 @@ fun BillingScreen(
                         subtitle = "SPP, Gedung & Iuran",
                         badgeText = "Terbitkan",
                         icon = Icons.Filled.Add,
-                        cardBg = Color(0xFFECFDF5),
-                        cardBorder = Color(0xFFA7F3D0),
-                        badgeBg = Color(0xFFD1FAE5),
-                        badgeColor = Color(0xFF047857),
+                        cardBg = Color(0xFFF5F3FF),
+                        cardBorder = Color(0xFFDDD6FE),
+                        badgeBg = Color(0xFFEDE9FE),
+                        badgeColor = Color(0xFF5B21B6),
                         onClick = { activeSheet = BillingActiveSheet.CreateInvoice },
                         modifier = Modifier.weight(1f).testTag("billing_menu_create")
                     )
